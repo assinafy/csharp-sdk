@@ -8,13 +8,16 @@ updates:
     commit-message:
       prefix: ci
 
-  # Keep the global.json SDK pin on the latest .NET 10 patch.
+  # Keep the global.json SDK pin on the latest .NET 10 (LTS) patch; majors move by hand to the next LTS.
   - package-ecosystem: dotnet-sdk
     directory: "/"
     schedule:
       interval: weekly
     commit-message:
       prefix: deps
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # Keep NuGet dependencies (Microsoft.Extensions.*, test packages) current.
   - package-ecosystem: nuget
