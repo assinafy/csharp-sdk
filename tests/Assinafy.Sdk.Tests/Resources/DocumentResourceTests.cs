@@ -198,6 +198,45 @@ public sealed class DocumentResourceTests
         var result = await resource.ListStatusesAsync();
 
         result.Should().ContainSingle(s => s.Code == "uploaded");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/documents/statuses");
+    }
+
+    [Theory]
+    [InlineData("certificating")]
+    [InlineData("pending_identity_review")]
+    public async Task WaitUntilReady_ReturnsOnceSigningHasMovedPastProcessing(string status)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/documents/doc-1",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc-1", status }));
+
+        var result = await CreateResource(handler).WaitUntilReadyAsync(
+            "doc-1", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1));
+
+        result.Status.Should().Be(status);
+        handler.Requests.Should().ContainSingle()
+            .Which.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1");
+    }
+
+    [Theory]
+    [InlineData("rejected_by_signer")]
+    [InlineData("rejected_by_user")]
+    [InlineData("expired")]
+    [InlineData("failed")]
+    public async Task WaitUntilReady_ThrowsNamingTheTerminalStatus(string status)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/documents/doc-1",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc-1", status }));
+
+        var act = () => CreateResource(handler).WaitUntilReadyAsync(
+            "doc-1", TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1));
+
+        (await act.Should().ThrowAsync<ValidationException>())
+            .Which.Message.Should().Be($"Document reached terminal status: {status}");
+        handler.Requests.Should().ContainSingle();
     }
 
     [Fact]
@@ -246,6 +285,9 @@ public sealed class DocumentResourceTests
 
         result.Id.Should().Be("doc-1");
         result.CreatedAt.Should().Be("1767225600");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1");
     }
 
     [Fact]
@@ -337,11 +379,18 @@ public sealed class DocumentResourceTests
         handler.AddJsonResponse(HttpMethod.Get, "/documents/abc123/verify",
             FakeHttpMessageHandler.ApiOk(new { hash = "abc123", is_valid = true }));
 
-        var resource = CreateResource(handler);
+        var resource = new DocumentResource(
+            FakeHttpMessageHandler.CreateClient(handler),
+            "acc",
+            request => request.Headers.Add("X-Api-Key", "must-not-leak"));
         var result = await resource.VerifyAsync("abc123");
 
         result.IsValid.Should().BeTrue();
         result.AgreementCode.Should().BeNull();
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/documents/abc123/verify");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
     }
 
     [Fact]
@@ -374,6 +423,22 @@ public sealed class DocumentResourceTests
         handler.Requests.Should().Contain(r =>
             r.RequestUri!.PathAndQuery.Contains("/documents/doc-1") &&
             r.Method == HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task Cancel_PutsCancelEndpointWithoutBodyAndReturnsDocument()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Put, "/documents/doc%2F1/cancel",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc/1", name = "contract.pdf", status = "rejected_by_user" }));
+
+        var document = await CreateResource(handler).CancelAsync("doc/1");
+
+        document.Status.Should().Be("rejected_by_user");
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.Method.Should().Be(HttpMethod.Put);
+        request.RequestUri!.AbsolutePath.Should().EndWith("/v1/documents/doc%2F1/cancel");
+        request.Content.Should().BeNull();
     }
 
     private sealed class AlwaysFailingHandler : HttpMessageHandler

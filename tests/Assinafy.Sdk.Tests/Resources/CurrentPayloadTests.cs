@@ -77,7 +77,9 @@ public sealed class CurrentPayloadTests
     [Fact]
     public void ResendCost_LegacyInitializerAndSerializationPreserveBalance()
     {
+#pragma warning disable CS0618
         var original = new ResendCostEstimate { CreditBalance = 12.5m, TotalCredits = 0.45m };
+#pragma warning restore CS0618
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(original));
 
         json.RootElement.GetProperty("credit_balance").GetDecimal().Should().Be(12.5m);
@@ -85,7 +87,9 @@ public sealed class CurrentPayloadTests
         var restored = json.RootElement.Deserialize<ResendCostEstimate>()!;
         restored.CreditBalance.Should().Be(12.5m);
         restored.AvailableCreditBalance.Should().Be(12.5m);
+#pragma warning disable CS0618
         restored.TotalCredits.Should().Be(0.45m);
+#pragma warning restore CS0618
 
         var missing = JsonSerializer.Deserialize<ResendCostEstimate>("{\"total_credits\":0.45}")!;
         missing.AvailableCreditBalance.Should().BeNull();

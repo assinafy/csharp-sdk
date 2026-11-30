@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 
@@ -51,7 +52,7 @@ public sealed class EmbedResource : BaseResource
             cancellationToken: cancellationToken);
 
     /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions</c> — mint a five-minute, single-use iframe URL for an embedded signer. Requires Embed and an allowed origin; limited to 30 sessions per signer per hour.</summary>
-    /// <remarks>Mint a fresh URL whenever the page opens. The API returns 409 for unavailable documents, pending steps, completed signers, or missing origins. No SDK retries.</remarks>
+    /// <remarks>Mint a fresh URL whenever the page opens. The API returns 400 <c>embed_not_enabled_for_signer</c> for a signer not created with embedded set to true, 409 for unavailable documents, pending steps, completed signers, or missing origins, and 429 after 30 sessions for one signer in an hour. No SDK retries.</remarks>
     /// <param name="documentId">Document to sign.</param>
     /// <param name="assignmentId">Assignment containing the signer.</param>
     /// <param name="signerId">Signer created with embedded set to true.</param>
@@ -62,11 +63,12 @@ public sealed class EmbedResource : BaseResource
             HttpMethod.Post, cancellationToken: cancellationToken);
 
     /// <summary><c>POST /embed/sessions/{token}/exchange</c> — consume a session token and return its signer credential. Intended for Assinafy's embed page, not integrating backends. Sends no workspace credential.</summary>
-    /// <remarks>The token is consumed even on 409. Unknown, expired, or reused tokens return 410. Never retry the exchange.</remarks>
+    /// <remarks>Integrating backends must not call this: it is called by Assinafy's embed page, and calling it spends the single-use token so the iframe URL stops working. The token is consumed even on 409. Unknown, expired, or reused tokens return 410. Never retry the exchange.</remarks>
     /// <param name="token">The single-use token from the iframe URL.</param>
     /// <param name="parentOrigin">Optional embedding-page origin recorded by the API.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authorized signer session and allowed origins.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public Task<EmbedSessionExchange> ExchangeSessionAsync(string token, string? parentOrigin = null, CancellationToken cancellationToken = default)
     {
         if (parentOrigin is not null) ValidateOrigin(parentOrigin);

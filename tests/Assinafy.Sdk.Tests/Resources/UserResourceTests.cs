@@ -149,8 +149,10 @@ public sealed class UserResourceTests
         row.SignatureRequestsVerificationWhatsapp.Should().Be(6);
         row.SignatureRequestsVerificationBypass.Should().Be(3);
         row.SignatureRequestsVerificationDigitalCertificate.Should().Be(4);
+#pragma warning disable CS0618 // Aliases must keep mirroring the notification counters.
         row.SignatureRequestsEmail.Should().Be(55);
         row.SignatureRequestsWhatsapp.Should().Be(18);
+#pragma warning restore CS0618
         row.SignatureRequestsViewed.Should().Be(44);
         row.SignatureRequestsCompleted.Should().Be(52);
         row.DocumentsCertified.Should().Be(30);

@@ -1,3 +1,5 @@
+using Assinafy.Sdk.Resources;
+using System.Net;
 using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
@@ -23,7 +25,6 @@ public sealed class AssinafyClientTests
     {
         using var client = new AssinafyClient(new AssinafyClientOptions { ApiKey = "k", AccountId = "acc" });
 
-        client.Authentication.Should().NotBeNull();
         client.Accounts.Should().NotBeNull();
         client.Users.Should().NotBeNull();
         client.Documents.Should().NotBeNull();
@@ -238,7 +239,7 @@ public sealed class AssinafyClientTests
         result.Assignment.Id.Should().Be("assignment-1");
         handler.Requests.Select(request => request.Method)
             .Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Post);
-        using var signerBody = JsonDocument.Parse(handler.RequestBodies[1]);
+        using var signerBody = JsonDocument.Parse(handler.RequestBodies[0]);
         signerBody.RootElement.GetProperty("government_id").GetString().Should().Be("52998224725");
         using var assignmentBody = JsonDocument.Parse(handler.RequestBodies[2]);
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("verification_method").GetString()
@@ -278,7 +279,7 @@ public sealed class AssinafyClientTests
         result.Document.Status.Should().Be("metadata_ready");
         result.Document.Pages.Should().ContainSingle().Which.Id.Should().Be("page-1");
         handler.Requests.Select(request => request.Method)
-            .Should().Equal(HttpMethod.Post, HttpMethod.Get, HttpMethod.Post, HttpMethod.Post);
+            .Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Get, HttpMethod.Post);
     }
 
     [Fact]
@@ -436,5 +437,200 @@ public sealed class AssinafyClientTests
             }))).Should().ThrowAsync<ValidationException>();
 
         handler.Requests.Should().BeEmpty();
+    }
+
+    private static AssinafyClient Client(FakeHttpMessageHandler handler) =>
+        new(new AssinafyClientOptions { ApiKey = "key", AccountId = "acc" },
+            FakeHttpMessageHandler.CreateClient(handler));
+
+    [Theory]
+    [InlineData("https://user:pw@api.assinafy.com.br/v1/")]
+    [InlineData("https://api.assinafy.com.br/v1/#fragment")]
+    [InlineData("https://api.assinafy.com.br/v1")]
+    public void SuppliedHttpClient_RejectsBaseAddressThatIsNotExactlyTheBaseUrl(string baseAddress)
+    {
+        using var http = new HttpClient(new FakeHttpMessageHandler()) { BaseAddress = new Uri(baseAddress) };
+
+        var act = () => new AssinafyClient(new AssinafyClientOptions(), http);
+
+        act.Should().Throw<ValidationException>();
+    }
+
+    [Fact]
+    public async Task SuppliedHttpClient_AlreadyUsedWithoutBaseAddress_IsAValidationError()
+    {
+        using var http = new HttpClient(new FakeHttpMessageHandler());
+        using var _ = await http.GetAsync("https://api.assinafy.com.br/v1/documents/doc-1");
+
+        var act = () => new AssinafyClient(new AssinafyClientOptions(), http);
+
+        act.Should().Throw<ValidationException>().WithMessage("*BaseAddress*");
+    }
+
+    [Fact]
+    public async Task Requests_SendTheSdkUserAgentAndJsonAccept()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/documents/doc-1",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc-1" }));
+        using var client = Client(handler);
+
+        await client.Documents.GetAsync("doc-1");
+
+        var version = typeof(AssinafyClient).Assembly.GetName().Version!.ToString(3);
+        var request = handler.Requests.Single();
+        request.Headers.UserAgent.ToString().Should().Be($"assinafy-csharp-sdk/{version}");
+        request.Headers.Accept.ToString().Should().Be("application/json");
+    }
+
+    [Theory]
+    [InlineData("   ", null)]
+    [InlineData(" key", null)]
+    [InlineData("key ", null)]
+    [InlineData("k y", null)]
+    [InlineData("ké", null)]
+    [InlineData(null, "   ")]
+    [InlineData(null, " token")]
+    public void Credentials_RejectWhitespaceAndNonAsciiWithoutEchoingTheValue(string? apiKey, string? token)
+    {
+        var act = () => new AssinafyClient(new AssinafyClientOptions { ApiKey = apiKey, Token = token });
+
+        var message = act.Should().Throw<ValidationException>().Which.Message;
+        message.Should().NotContain((apiKey ?? token)!);
+    }
+
+    [Fact]
+    public void FromConfig_RejectsApiKeyTogetherWithToken()
+    {
+        var act = () => AssinafyClient.FromConfig(new Dictionary<string, string?>
+        {
+            ["api_key"] = "k",
+            ["token"] = "t",
+            ["account_id"] = "acc",
+        });
+
+        act.Should().Throw<ValidationException>().WithMessage("*mutually exclusive*");
+    }
+
+    [Fact]
+    public async Task UploadAndRequestSignatures_RejectsAnInvalidFileBeforeAnySignerRequest()
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var client = Client(handler);
+
+        var act = () => client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "contract.exe",
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Ana", Email = "ana@example.com" }],
+        });
+
+        await act.Should().ThrowAsync<ValidationException>();
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadAndRequestSignatures_TreatsAStoredContactWithoutANameAsAMismatch()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers?search=ana%40example.com",
+            FakeHttpMessageHandler.ApiOk(new[] { new { id = "signer-existing", full_name = (string?)null, email = "ana@example.com" } }));
+        using var client = Client(handler);
+
+        var act = () => client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "contract.pdf",
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Ana", Email = "ana@example.com" }],
+        });
+
+        await act.Should().ThrowAsync<ValidationException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UploadAndRequestSignatures_ReusesAnExistingContactByEmailBeforeUploading(bool exists)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers?search=ana%40example.com",
+            FakeHttpMessageHandler.ApiOk(exists
+                ? [new { id = "signer-existing", full_name = "ana", email = "ANA@example.com", whatsapp_phone_number = "+5511999998888", government_id = "123.456.789-09" }]
+                : Array.Empty<object>()));
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
+            FakeHttpMessageHandler.ApiOk(new { id = "signer-new", email = "ana@example.com" }));
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/documents",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc-1", status = "metadata_ready" }));
+        handler.AddJsonResponse(HttpMethod.Post, "/documents/doc-1/assignments",
+            FakeHttpMessageHandler.ApiOk(new { id = "assignment-1", method = "virtual" }));
+        using var client = Client(handler);
+
+        var result = await client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1, 2, 3]),
+            FileName = "contract.pdf",
+            WaitForReady = false,
+            Signers = [new UploadAndRequestSignaturesSigner
+            {
+                FullName = "Ana", Email = "ana@example.com", WhatsAppPhoneNumber = "(11) 99999-8888", GovernmentId = "12345678909",
+            }],
+        });
+
+        result.SignerIds.Should().Equal(exists ? "signer-existing" : "signer-new");
+        string[] expected = exists
+            ? ["GET /v1/accounts/acc/signers", "POST /v1/accounts/acc/documents", "POST /v1/documents/doc-1/assignments"]
+            : ["GET /v1/accounts/acc/signers", "POST /v1/accounts/acc/signers", "POST /v1/accounts/acc/documents", "POST /v1/documents/doc-1/assignments"];
+        handler.Requests.Select(request => $"{request.Method} {request.RequestUri!.AbsolutePath}")
+            .Should().Equal(expected);
+        using var assignment = JsonDocument.Parse(handler.RequestBodies[^1]);
+        assignment.RootElement.GetProperty("signers")[0].GetProperty("id").GetString()
+            .Should().Be(result.SignerIds[0]);
+    }
+
+    [Fact]
+    public async Task UploadAndRequestSignatures_SignerFailureLeavesNoDocument()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
+            new { status = 400, message = "Invalid signer" }, HttpStatusCode.BadRequest);
+        using var client = Client(handler);
+
+        var act = () => client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "contract.pdf",
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Ana" }],
+        });
+
+        await act.Should().ThrowAsync<ApiException>();
+        handler.Requests.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("Ana Souza", null, null)]
+    [InlineData("Ana", "+5521999998888", null)]
+    [InlineData("Ana", "8888", null)]
+    [InlineData("Ana", "999998888", null)]
+    [InlineData("Ana", null, "98765432100")]
+    public async Task UploadAndRequestSignatures_RejectsAnExistingContactWithDifferentIdentity(
+        string fullName, string? phone, string? governmentId)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers?search=ana%40example.com",
+            FakeHttpMessageHandler.ApiOk(new[]
+            {
+                new { id = "signer-existing", full_name = "Ana", email = "ana@example.com", whatsapp_phone_number = "+5511999998888", government_id = "12345678909" },
+            }));
+        using var client = Client(handler);
+
+        var act = () => client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "contract.pdf",
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = fullName, Email = "ana@example.com", WhatsAppPhoneNumber = phone, GovernmentId = governmentId }],
+        });
+
+        await act.Should().ThrowAsync<ValidationException>().WithMessage("*already exists with a different*");
+        handler.Requests.Should().ContainSingle().Which.Method.Should().Be(HttpMethod.Get);
     }
 }

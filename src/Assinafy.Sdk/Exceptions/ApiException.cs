@@ -24,6 +24,20 @@ public class ApiException : AssinafyException
     public JsonElement? Details { get; }
 
     /// <summary>
+    /// The machine-readable top-level error <c>code</c> from the response, such as
+    /// <c>DocumentClosed</c>, <c>CreditCeilingExceeded</c>, <c>EnvelopeOpen</c>,
+    /// <c>FreePlanSignerLimit</c>, or <c>FreePlanEmailLimit</c>; <see langword="null"/> when the
+    /// response carried none. A <c>429</c> is not always rate limiting: a plan limit such as
+    /// <c>FreePlanEmailLimit</c> also answers 429, and this code tells the two apart.
+    /// </summary>
+    public string? Code =>
+        Details is { ValueKind: JsonValueKind.Object } details &&
+        details.TryGetProperty("code", out var code) &&
+        code.ValueKind == JsonValueKind.String
+            ? code.GetString()
+            : null;
+
+    /// <summary>
     /// Requests allowed in the current rate-limit window, from the <c>X-Rate-Limit-Limit</c> response
     /// header; <see langword="null"/> when the response did not carry it.
     /// </summary>
@@ -43,7 +57,8 @@ public class ApiException : AssinafyException
 
     /// <summary>
     /// How long to wait before retrying, from the <c>Retry-After</c> header the API sends with
-    /// <c>429 Too Many Requests</c> (seconds, or an HTTP date converted to a delay);
+    /// <c>429 Too Many Requests</c> and with <c>503</c> <c>SignedRenderPending</c> on signed
+    /// thumbnail and page renders (seconds, or an HTTP date converted to a delay);
     /// <see langword="null"/> when the response did not carry it. The SDK never retries on its own.
     /// </summary>
     public TimeSpan? RetryAfter { get; internal set; }

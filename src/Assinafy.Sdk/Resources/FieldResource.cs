@@ -66,7 +66,7 @@ public sealed class FieldResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>PUT /accounts/{account_id}/fields/{field_id}</c> — update a field definition.</summary>
+    /// <summary><c>PUT /accounts/{account_id}/fields/{field_id}</c> — update a field definition's <c>name</c>, <c>regex</c>, and <c>is_active</c>; only the values set are sent.</summary>
     /// <param name="fieldId">Field definition to update.</param>
     /// <param name="request">New field-definition values.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
@@ -259,10 +259,6 @@ public sealed class FieldResource : BaseResource
         if (request.ClearRegex) body["regex"] = null;
         else if (request.Regex is not null) body["regex"] = request.Regex;
         if (request.IsActive.HasValue) body["is_active"] = request.IsActive.Value;
-
-        // Compatibility extensions supported by older deployments.
-        if (request.Type is not null) body["type"] = request.Type;
-        if (request.IsRequired.HasValue) body["is_required"] = request.IsRequired.Value;
         return body;
     }
 

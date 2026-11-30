@@ -5,19 +5,18 @@ using Assinafy.Sdk.Models;
 namespace Assinafy.Sdk.Resources;
 
 /// <summary>
-/// Authenticated-user profile, two-factor authentication, notification-preference, and cross-account KPI endpoints.
+/// Authenticated-user profile, notification-preference, and cross-account KPI endpoints.
 /// </summary>
 public sealed class UserResource : BaseResource
 {
     internal UserResource(HttpClient http, Action<HttpRequestMessage>? authenticate = null)
         : base(http, authenticate: authenticate) { }
 
-    /// <summary><c>GET /users/self</c> — retrieve the authenticated user's profile.</summary>
+    /// <summary><c>GET /users/self</c> — retrieve the authenticated user's profile. Not available to OAuth access tokens (403); an OAuth application reads the user's identity with <see cref="OAuthResource.GetUserInfoAsync"/>.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authenticated user's profile.</returns>
     /// <remarks>
-    /// Supports both the production response, whose envelope data is the user object directly,
-    /// and the sandbox's legacy envelope data containing <c>{ user, accounts }</c>.
+    /// The envelope data is the user object; the older <c>{ user, accounts }</c> data shape is also accepted.
     /// </remarks>
     public async Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)
     {
@@ -48,7 +47,7 @@ public sealed class UserResource : BaseResource
         }
     }
 
-    /// <summary><c>GET /users/self/notification-preferences</c> — retrieve document, signer, template, and contract email notification preferences.</summary>
+    /// <summary><c>GET /users/self/notification-preferences</c> — retrieve document, signer, template, and contract email notification preferences. Not available to third-party OAuth applications (403), whatever their scopes.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authenticated user's notification preferences.</returns>
     public Task<NotificationPreferences> GetNotificationPreferencesAsync(
@@ -60,7 +59,7 @@ public sealed class UserResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>PUT /users/self/notification-preferences</c> — merge selected email notification preferences and return the full updated map.</summary>
+    /// <summary><c>PUT /users/self/notification-preferences</c> — merge selected email notification preferences and return the full updated map. Not available to third-party OAuth applications (403), whatever their scopes.</summary>
     /// <param name="request">Preferences to change; null properties are omitted and keep their existing values.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The complete updated notification-preference map.</returns>
@@ -91,7 +90,7 @@ public sealed class UserResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>GET /users/self/stats</c> — retrieve document KPIs summed across all accounts the authenticated user belongs to.</summary>
+    /// <summary><c>GET /users/self/stats</c> — retrieve document KPIs summed across all accounts the authenticated user belongs to. Not available to OAuth access tokens (403); an OAuth application reads its workspace's figures with <see cref="AccountResource.GetStatsAsync"/>.</summary>
     /// <param name="parameters">Optional monthly or daily grouping and target month.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document KPI rows for the requested grouping.</returns>
@@ -106,102 +105,6 @@ public sealed class UserResource : BaseResource
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>GET /users/self/mfa</c> — list the authenticated user's enrolled two-factor methods and how many recovery codes remain.</summary>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The enrolled methods and the unused recovery-code count.</returns>
-    public Task<MfaMethodList> ListMfaMethodsAsync(CancellationToken cancellationToken = default)
-    {
-        return CallAsync<MfaMethodList>(
-            "users/self/mfa",
-            HttpMethod.Get,
-            cancellationToken: cancellationToken);
-    }
-
-    /// <summary>
-    /// <c>POST /users/self/mfa/totp</c> — create an unconfirmed authenticator method and return its shared secret,
-    /// which no other call returns. Two-factor authentication stays off until <see cref="ConfirmTotpEnrollmentAsync"/>.
-    /// </summary>
-    /// <param name="request">Optional device label; <see langword="null"/> sends an empty body.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The method ID, base32 secret, and <c>otpauth://</c> provisioning URI.</returns>
-    public Task<TotpEnrollment> StartTotpEnrollmentAsync(
-        StartTotpEnrollmentRequest? request = null,
-        CancellationToken cancellationToken = default)
-    {
-        return CallAsync<TotpEnrollment>(
-            "users/self/mfa/totp",
-            HttpMethod.Post,
-            request ?? new StartTotpEnrollmentRequest(),
-            cancellationToken: cancellationToken);
-    }
-
-    /// <summary>
-    /// <c>PUT /users/self/mfa/totp/confirm</c> — activate an enrollment with a live code from the new device. From
-    /// then on every login requires a second factor. Replacing an existing confirmed method also requires
-    /// <see cref="ConfirmTotpEnrollmentRequest.Password"/> or <see cref="ConfirmTotpEnrollmentRequest.ReauthCode"/>
-    /// and reissues the recovery codes.
-    /// </summary>
-    /// <param name="request">The enrollment ID, the new device's code, and re-authentication when replacing a method.</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The recovery codes, shown only once.</returns>
-    public Task<MfaRecoveryCodes> ConfirmTotpEnrollmentAsync(
-        ConfirmTotpEnrollmentRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.Id);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.Code);
-
-        return CallAsync<MfaRecoveryCodes>(
-            "users/self/mfa/totp/confirm",
-            HttpMethod.Put,
-            request,
-            cancellationToken: cancellationToken);
-    }
-
-    /// <summary><c>POST /users/self/mfa/recovery-codes</c> — issue ten fresh recovery codes and invalidate the previous set.</summary>
-    /// <param name="request">The current password, a live authenticator code, or an existing recovery code (which is consumed).</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The new recovery codes, shown only once.</returns>
-    public Task<MfaRecoveryCodes> RegenerateRecoveryCodesAsync(
-        MfaReauthenticationRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        AssertReauthentication(request);
-        return CallAsync<MfaRecoveryCodes>(
-            "users/self/mfa/recovery-codes",
-            HttpMethod.Post,
-            request,
-            cancellationToken: cancellationToken);
-    }
-
-    /// <summary>
-    /// <c>DELETE /users/self/mfa/{method_id}</c> — remove an enrolled two-factor method. Removing the last method
-    /// also discards the recovery codes.
-    /// </summary>
-    /// <param name="methodId">The <see cref="MfaMethod.Id"/> to remove.</param>
-    /// <param name="request">The current password, a live authenticator code, or an existing recovery code (which is consumed).</param>
-    /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>Whether two-factor authentication remains enabled.</returns>
-    public Task<MfaMethodRemoval> DeleteMfaMethodAsync(
-        string methodId,
-        MfaReauthenticationRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        AssertReauthentication(request);
-        return CallAsync<MfaMethodRemoval>(
-            $"users/self/mfa/{PathSegment(methodId, "MFA method ID")}",
-            HttpMethod.Delete,
-            request,
-            cancellationToken: cancellationToken);
-    }
-
-    private static void AssertReauthentication(MfaReauthenticationRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.Password) && string.IsNullOrWhiteSpace(request.Code))
-            throw new ValidationException("A password or a two-factor code is required.");
-    }
     /// <summary><c>GET /users/self/push-preferences</c> — read phone push preferences, separate from email. Unavailable to third-party OAuth applications.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>All push event codes and their enabled flags; new keys may be added.</returns>

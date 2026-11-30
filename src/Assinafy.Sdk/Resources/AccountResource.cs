@@ -26,6 +26,7 @@ public sealed class AccountResource : BaseResource
     }
 
     /// <summary><c>POST /accounts</c> — create a new workspace account owned by the authenticated user.</summary>
+    /// <remarks>Additional workspaces require ownership of a workspace with an active paid subscription or an active user contract; otherwise the API answers 403 <c>FreeWorkspaceLimit</c>.</remarks>
     /// <param name="request">New account details; <c>Name</c> is required.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The newly created account.</returns>
@@ -83,6 +84,12 @@ public sealed class AccountResource : BaseResource
     /// if the workspace has an active paid subscription; pass <see langword="true"/> to cancel any
     /// active subscription automatically and delete immediately.
     /// </summary>
+    /// <remarks>
+    /// Each <c>restrictions</c> entry names a blocker by code: <c>ActivePaidSubscription</c>, and
+    /// <c>PendingDocuments</c>, which only appears together with it. The list is preserved on
+    /// <see cref="Exceptions.ApiException.Details"/>. An OAuth application token, a deactivated
+    /// membership or a role without permission answers 403.
+    /// </remarks>
     /// <param name="force">When <see langword="true"/>, cancels any active paid subscription and deletes immediately; when <see langword="false"/> (default) the delete is refused with <c>400</c> if a paid subscription is active.</param>
     /// <param name="accountId">Account to delete; falls back to the client default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

@@ -1,15 +1,16 @@
-using Assinafy.Sdk.Exceptions;
+using System.Text.Json;
 using Assinafy.Sdk.Models;
 
 namespace Assinafy.Sdk.Resources;
 
-/// <summary>Scheduled assignments and envelopes. Available on staging; OAuth requires documents:write, including listing.</summary>
+/// <summary>Scheduled assignments and envelopes. OAuth requires documents:write, including listing.</summary>
 public sealed class ScheduledSendResource : BaseResource
 {
     internal ScheduledSendResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
 
     /// <summary><c>POST /documents/{documentId}/scheduled-sends</c> — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries.</summary>
+    /// <remarks>On a free plan whose daily signer e-mail limit has no room when due, the send stays pending with <see cref="ScheduledSend.NextAttemptAt"/> set, for up to 7 days after <c>send_at</c>, and then fails. Free workspaces can schedule assignments for up to three signers (403 <c>FreePlanSignerLimit</c>).</remarks>
     /// <param name="documentId">Unassigned document without another pending/processing scheduled send.</param>
     /// <param name="request">The normal assignment request, including any credit ceiling.</param>
     /// <param name="sendAt">One hour to ninety days ahead. Any expiration must be at least two hours later. The API checks these bounds.</param>
@@ -35,17 +36,11 @@ public sealed class ScheduledSendResource : BaseResource
         string? accountId = null, CancellationToken cancellationToken = default)
     {
         EnvelopeResource.ValidateRequest(request);
-        if (request.MaxTotalCredits < 0) throw new ValidationException("Credit ceiling must not be negative.");
+        RequireCeiling(request.MaxTotalCredits);
+        var body = JsonSerializer.SerializeToNode(request, JsonOptions)!.AsObject();
+        body["send_at"] = sendAt.ToUnixTimeSeconds();
         return CallAsync<ScheduledSend>($"accounts/{AccountId(accountId)}/scheduled-sends", HttpMethod.Post,
-            new
-            {
-                request.Name,
-                request.Message,
-                request.Signers,
-                request.Documents,
-                request.MaxTotalCredits,
-                SendAt = sendAt.ToUnixTimeSeconds()
-            }, cancellationToken: cancellationToken);
+            body, cancellationToken: cancellationToken);
     }
 
     /// <summary><c>GET /accounts/{accountId}/scheduled-sends</c> — list all scheduled-send states, newest first. Requires documents:write because failures can reveal balance and membership information.</summary>
@@ -67,6 +62,7 @@ public sealed class ScheduledSendResource : BaseResource
             cancellationToken: cancellationToken);
 
     /// <summary><c>PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/send</c> — send a pending request now as its scheduling member. Normal create checks and charges apply; refusal leaves it pending. No retries.</summary>
+    /// <remarks>Answers 429 <c>FreePlanEmailLimit</c> with <c>Retry-After</c> when the free plan's daily signer e-mail limit has no room (nothing is charged and the send stays pending), 400 when the scheduling member has left the workspace, and 404 when the document an assignment sends no longer exists.</remarks>
     /// <param name="scheduledSendId">Scheduled send identifier. Non-pending states return 409.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

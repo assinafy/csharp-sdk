@@ -151,6 +151,9 @@ public sealed class AccountResourceTests
         theme.AccountName.Should().Be("MT");
         theme.PrimaryColor.Should().Be("2072b9");
         theme.Logo.Should().BeNull();
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/theme");
     }
 
     [Fact]

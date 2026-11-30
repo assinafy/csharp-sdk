@@ -120,109 +120,46 @@ public sealed class UpdateNotificationPreferencesRequest
     public bool? ContractRenewed { get; set; }
 }
 
-/// <summary>The authenticated user's enrolled two-factor methods (<c>GET /users/self/mfa</c>).</summary>
-public sealed record MfaMethodList
+/// <summary>The authenticated user returned by <c>GET /users/self</c>.</summary>
+public sealed record UserProfile
 {
-    /// <summary>Enrolled two-factor methods.</summary>
-    [JsonPropertyName("methods")]
-    public IReadOnlyList<MfaMethod> Methods { get; init; } = [];
-
-    /// <summary>Number of unused recovery codes.</summary>
-    [JsonPropertyName("recovery_codes_remaining")]
-    public int RecoveryCodesRemaining { get; init; }
-}
-
-/// <summary>An enrolled two-factor method.</summary>
-public sealed record MfaMethod
-{
-    /// <summary>Method ID, used by <c>DeleteMfaMethodAsync</c>.</summary>
+    /// <summary>Unique user identifier.</summary>
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>Method type (e.g. <c>Totp</c>).</summary>
-    [JsonPropertyName("type")]
-    public string Type { get; init; } = string.Empty;
+    /// <summary>User's full name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
 
-    /// <summary>User-chosen label, or <see langword="null"/>.</summary>
-    [JsonPropertyName("label")]
-    public string? Label { get; init; }
+    /// <summary>User's email address.</summary>
+    [JsonPropertyName("email")]
+    public string Email { get; init; } = string.Empty;
 
-    /// <summary>ISO-8601 date-time when the enrollment was confirmed, or <see langword="null"/> while unconfirmed.</summary>
-    [JsonPropertyName("confirmed_at")]
-    public string? ConfirmedAt { get; init; }
+    /// <summary>User's telephone number, or <see langword="null"/> when not set.</summary>
+    [JsonPropertyName("telephone")]
+    public string? Telephone { get; init; }
 
-    /// <summary>ISO-8601 date-time of the last successful use, or <see langword="null"/>.</summary>
-    [JsonPropertyName("last_used_at")]
-    public string? LastUsedAt { get; init; }
-}
+    /// <summary>User's government ID (e.g. CPF/CNPJ), or <see langword="null"/> when not set.</summary>
+    [JsonPropertyName("government_id")]
+    public string? GovernmentId { get; init; }
 
-/// <summary>An unconfirmed authenticator enrollment (<c>POST /users/self/mfa/totp</c>). The secret is returned only once.</summary>
-public sealed record TotpEnrollment
-{
-    /// <summary>Method ID to confirm with <c>ConfirmTotpEnrollmentAsync</c>.</summary>
-    [JsonPropertyName("id")]
-    public string Id { get; init; } = string.Empty;
+    /// <summary>Whether the user's email address has been verified.</summary>
+    [JsonPropertyName("is_email_verified")]
+    public bool IsEmailVerified { get; init; }
 
-    /// <summary>Base32 shared secret for manual entry in an authenticator app.</summary>
-    [JsonPropertyName("secret")]
-    public string Secret { get; init; } = string.Empty;
+    /// <summary>Whether the user has accepted the terms of use.</summary>
+    [JsonPropertyName("has_accepted_terms")]
+    public bool HasAcceptedTerms { get; init; }
 
-    /// <summary><c>otpauth://</c> URI to render as a QR code.</summary>
-    [JsonPropertyName("provisioning_uri")]
-    public string ProvisioningUri { get; init; } = string.Empty;
+    /// <summary>Whether the user has a password set, or <see langword="null"/> when the endpoint does not report it.</summary>
+    [JsonPropertyName("is_password_set")]
+    public bool? IsPasswordSet { get; init; }
 
-    /// <summary>Returns a redacted representation that does not expose the enrollment secret.</summary>
-    public override string ToString() => $"{nameof(TotpEnrollment)} {{ <redacted> }}";
-}
+    /// <summary>User creation timestamp (ISO-8601 date-time).</summary>
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; init; } = string.Empty;
 
-/// <summary>A fresh set of recovery codes, shown only once.</summary>
-public sealed record MfaRecoveryCodes
-{
-    /// <summary>The recovery codes (e.g. <c>ABCD-EFGH-JKMN</c>).</summary>
-    [JsonPropertyName("recovery_codes")]
-    public IReadOnlyList<string> RecoveryCodes { get; init; } = [];
-
-    /// <summary>Returns a redacted representation that does not expose recovery codes.</summary>
-    public override string ToString() => $"{nameof(MfaRecoveryCodes)} {{ <redacted> }}";
-}
-
-/// <summary>Result of removing a two-factor method.</summary>
-public sealed record MfaMethodRemoval
-{
-    /// <summary>Whether the user still has two-factor authentication enabled.</summary>
-    [JsonPropertyName("is_mfa_enabled")]
-    public bool IsMfaEnabled { get; init; }
-}
-
-/// <summary>Body for <c>POST /users/self/mfa/totp</c> — start an authenticator enrollment.</summary>
-public sealed class StartTotpEnrollmentRequest
-{
-    /// <summary>Label for the device (e.g. <c>My phone</c>), or <see langword="null"/> to omit.</summary>
-    public string? Label { get; set; }
-}
-
-/// <summary>Body for <c>PUT /users/self/mfa/totp/confirm</c> — activate an authenticator enrollment.</summary>
-public sealed class ConfirmTotpEnrollmentRequest
-{
-    /// <summary>The <see cref="TotpEnrollment.Id"/> being confirmed.</summary>
-    public required string Id { get; set; }
-
-    /// <summary>A live code from the new device.</summary>
-    public required string Code { get; set; }
-
-    /// <summary>Current password; required only when replacing an existing confirmed method (alternative to <see cref="ReauthCode"/>).</summary>
-    public string? Password { get; set; }
-
-    /// <summary>A live code from the current device or a recovery code; required only when replacing an existing confirmed method (alternative to <see cref="Password"/>).</summary>
-    public string? ReauthCode { get; set; }
-}
-
-/// <summary>Re-authentication proof for regenerating recovery codes or removing a two-factor method: the current password, a live authenticator code, or a recovery code (which is consumed).</summary>
-public sealed class MfaReauthenticationRequest
-{
-    /// <summary>The user's current password.</summary>
-    public string? Password { get; set; }
-
-    /// <summary>A live 6-digit authenticator code, or one of the existing recovery codes.</summary>
-    public string? Code { get; set; }
+    /// <summary>Scheduled account-deletion timestamp (ISO-8601 date-time), or <see langword="null"/> when deletion is not scheduled.</summary>
+    [JsonPropertyName("to_be_deleted_at")]
+    public string? ToBeDeletedAt { get; init; }
 }

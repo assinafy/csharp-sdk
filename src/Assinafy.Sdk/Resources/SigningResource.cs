@@ -49,7 +49,16 @@ public sealed class SigningResource : BaseResource
     }
 
     /// <summary><c>GET /sign</c> — signer-facing endpoint: load the document and assignment data for the current signer access code.</summary>
-    /// <remarks>Returns 409 while the document is being prepared. Digital-certificate signers must confirm their data and accept terms before this call; the query flag does not bypass that requirement.</remarks>
+    /// <remarks>
+    /// Marks the document as viewed. The assignment carries only this signer's items. Returns 409 <c>DocumentNotReady</c>
+    /// while the document is being prepared (retry with backoff) and 409 <c>DocumentClosed</c> once it was declined,
+    /// cancelled, expired, or failed (do not retry). Gated signers get 400: <c>SignerDataUnconfirmed</c> or
+    /// <c>TermsNotAccepted</c> for a digital-certificate signer, who must confirm data and accept terms first (the query
+    /// flag is too late for that), and <c>EmailVerificationRequired</c>, <c>WhatsappVerificationRequired</c>, or
+    /// <c>IdentityVerificationRequired</c> while the signer's code or identity check is pending. A closed access code
+    /// returns only the ID, name, status, current signer, and certified-copy availability, with
+    /// <see cref="DocumentDetails.IsSignerAccessClosed"/> true. The SDK does not retry.
+    /// </remarks>
     /// <param name="signerAccessCode">The signer's access code identifying which assignment to load.</param>
     /// <param name="hasAcceptedTerms">When set, records whether the signer has accepted the terms of use; sent as the <c>has_accepted_terms</c> query flag.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -57,22 +66,20 @@ public sealed class SigningResource : BaseResource
     public Task<DocumentDetails> GetAsync(
         string signerAccessCode,
         bool? hasAcceptedTerms = null,
-        CancellationToken cancellationToken = default)
-    {
-        var code = RequireId(signerAccessCode, "Signer access code");
-        var query = AccessCodeQuery(code);
+        CancellationToken cancellationToken = default) =>
+        GetWithOptionsAsync(signerAccessCode, new SigningDocumentParams { HasAcceptedTerms = hasAcceptedTerms }, cancellationToken);
 
-        if (hasAcceptedTerms.HasValue)
-            query["has_accepted_terms"] = hasAcceptedTerms.Value ? "true" : "false";
-
-        return CallAsync<DocumentDetails>(
-            AppendQueryString("sign", query),
-            HttpMethod.Get,
-            cancellationToken: cancellationToken,
-            authenticate: false);
-    }
-
-    /// <summary><c>GET /sign</c> — load a signer's document with optional envelope expansion or navigation. Closed codes return a limited payload and certified-copy availability.</summary>
+    /// <summary><c>GET /sign</c> — load a signer's document with optional envelope expansion or navigation.</summary>
+    /// <remarks>
+    /// Marks the document as viewed. The assignment carries only this signer's items. Returns 409 <c>DocumentNotReady</c>
+    /// while the document is being prepared (retry with backoff) and 409 <c>DocumentClosed</c> once it was declined,
+    /// cancelled, expired, or failed (do not retry). Gated signers get 400: <c>SignerDataUnconfirmed</c> or
+    /// <c>TermsNotAccepted</c> for a digital-certificate signer, who must confirm data and accept terms first (the query
+    /// flag is too late for that), and <c>EmailVerificationRequired</c>, <c>WhatsappVerificationRequired</c>, or
+    /// <c>IdentityVerificationRequired</c> while the signer's code or identity check is pending. A closed access code
+    /// returns only the ID, name, status, current signer, and certified-copy availability, with
+    /// <see cref="DocumentDetails.IsSignerAccessClosed"/> true. The SDK does not retry.
+    /// </remarks>
     /// <param name="signerAccessCode">Required signer credential; workspace credentials are never sent.</param>
     /// <param name="parameters">Terms flag, envelope expansion, and optional envelope document to open.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -93,11 +100,15 @@ public sealed class SigningResource : BaseResource
     /// <param name="signerAccessCode">Required signer access code.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document, current signer, and envelope summary.</returns>
-    public Task<DocumentDetails> GetCurrentDocumentWithEnvelopeAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)
+    public Task<DocumentDetails> GetCurrentDocumentWithEnvelopeAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default) =>
+        CurrentDocumentAsync(signerId, signerAccessCode, expandEnvelope: true, cancellationToken);
+
+    private Task<DocumentDetails> CurrentDocumentAsync(string signerId, string signerAccessCode, bool expandEnvelope, CancellationToken cancellationToken)
     {
+        var signer = PathSegment(signerId, "Signer ID");
         var query = AccessCodeQuery(RequireId(signerAccessCode, "Signer access code"));
-        query["expand"] = "envelope";
-        return CallAsync<DocumentDetails>(AppendQueryString($"signers/{PathSegment(signerId, "Signer ID")}/document", query),
+        if (expandEnvelope) query["expand"] = "envelope";
+        return CallAsync<DocumentDetails>(AppendQueryString($"signers/{signer}/document", query),
             HttpMethod.Get, cancellationToken: cancellationToken, authenticate: false);
     }
 
@@ -154,20 +165,33 @@ public sealed class SigningResource : BaseResource
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The original document bytes.</returns>
     public Task<byte[]> DownloadOriginalAsync(string signerId, string documentId, string signerAccessCode, CancellationToken cancellationToken = default) =>
-        CallBinaryAsync(AppendQueryString($"signers/{PathSegment(signerId, "Signer ID")}/documents/{PathSegment(documentId, "Document ID")}/download/original",
-            AccessCodeQuery(RequireId(signerAccessCode, "Signer access code"))), HttpMethod.Get, cancellationToken, authenticate: false);
+        DownloadArtifactAsync(signerId, documentId, DocumentArtifactNames.Original, RequireId(signerAccessCode, "Signer access code"), cancellationToken);
+
+    /// <summary>Shared signer download call. Carries the access code when one is given and never the workspace credential.</summary>
+    private Task<byte[]> DownloadArtifactAsync(string signerId, string documentId, string artifactName, string? accessCode, CancellationToken cancellationToken) =>
+        CallBinaryAsync(AppendQueryString(
+            $"signers/{PathSegment(signerId, "Signer ID")}/documents/{PathSegment(documentId, "Document ID")}/download/{PathSegment(artifactName, "Artifact name")}",
+            accessCode is null ? null : AccessCodeQuery(accessCode)), HttpMethod.Get, cancellationToken, authenticate: false);
 
     /// <summary>
     /// <c>POST /documents/{documentId}/assignments/{assignmentId}?signer-access-code={code}</c>
-    /// — submit a signer's field values. For virtual assignments the signer must call
-    /// <see cref="SignerResource.ConfirmDataAsync"/> first; otherwise the API returns 400.
-    /// The body uses camelCase keys (<c>itemId</c>, <c>fieldId</c>, <c>pageId</c>, <c>value</c>)
-    /// per the Assinafy docs, which <see cref="SignAssignmentValue"/> applies automatically.
+    /// — sign by submitting the signer's item values. The body uses camelCase keys (<c>itemId</c>,
+    /// <c>fieldId</c>, <c>pageId</c>, <c>value</c>), which <see cref="SignAssignmentValue"/> applies automatically.
     /// </summary>
+    /// <remarks>
+    /// Virtual assignments ignore the body, so pass an empty list, and return 400 unless the signer called
+    /// <see cref="SignerResource.ConfirmDataAsync"/> first. Collect assignments return 400 unless the signer has
+    /// both a signature and an initial image stored (<see cref="SignatureResource"/> upload), even when the document
+    /// has no initial field. An item left out is filled when it can be (a read-only signature date; an optional one
+    /// stays empty) and refused when the signer must give it. <c>DigitalCertificate</c> signers get 400 and sign through
+    /// <see cref="StartCertificateAsync"/> and <see cref="CompleteCertificateAsync"/>. Signing again after signing
+    /// returns 200 and changes nothing. Returns 409 <c>DocumentNotReady</c> while the document cannot be signed yet
+    /// and 409 <c>DocumentClosed</c> once it closed (do not retry). The SDK does not retry.
+    /// </remarks>
     /// <param name="documentId">Document containing the assignment.</param>
     /// <param name="assignmentId">Assignment whose field values are being submitted.</param>
     /// <param name="signerAccessCode">The signer's access code authorizing the submission.</param>
-    /// <param name="values">Field values to submit, one entry per field; serialized with camelCase keys.</param>
+    /// <param name="values">Item values to submit, serialized with camelCase keys; an empty list for a virtual assignment.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the assignment has been signed.</returns>
     public Task SignAsync(
@@ -198,8 +222,7 @@ public sealed class SigningResource : BaseResource
     /// <c>POST /signers/certificate/start?signer-access-code={code}</c> — start an
     /// ICP-Brasil digital-certificate signature and return the Web PKI token to sign.
     /// This route is required for assignments whose verification method is
-    /// <c>DigitalCertificate</c>. It is a production-only deployed extension that is not
-    /// exposed by the sandbox or included in the published OpenAPI document.
+    /// <c>DigitalCertificate</c>. It is not included in the published OpenAPI document.
     /// </summary>
     /// <param name="signerAccessCode">The signer's access code authorizing the signature.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -222,8 +245,7 @@ public sealed class SigningResource : BaseResource
     /// <summary>
     /// <c>POST /signers/certificate/complete?signer-access-code={code}</c> — complete
     /// an ICP-Brasil digital-certificate signature using the signed Web PKI token returned by
-    /// <see cref="StartCertificateAsync"/>. It is a production-only deployed extension that is
-    /// not exposed by the sandbox or included in the published OpenAPI document.
+    /// <see cref="StartCertificateAsync"/>. It is not included in the published OpenAPI document.
     /// </summary>
     /// <param name="signerAccessCode">The signer's access code authorizing the signature.</param>
     /// <param name="token">The Web PKI token returned by <see cref="StartCertificateAsync"/> after it has been signed.</param>
@@ -289,24 +311,15 @@ public sealed class SigningResource : BaseResource
     public Task<DocumentDetails> GetCurrentDocumentAsync(
         string signerId,
         string signerAccessCode,
-        CancellationToken cancellationToken = default)
-    {
-        var signer = PathSegment(signerId, "Signer ID");
-        var code = RequireId(signerAccessCode, "Signer access code");
+        CancellationToken cancellationToken = default) =>
+        CurrentDocumentAsync(signerId, signerAccessCode, expandEnvelope: false, cancellationToken);
 
-        var path = AppendQueryString(
-            $"signers/{signer}/document",
-            AccessCodeQuery(code));
-
-        return CallAsync<DocumentDetails>(
-            path,
-            HttpMethod.Get,
-            cancellationToken: cancellationToken,
-            authenticate: false);
-    }
-
-    /// <summary><c>GET /signers/{signer_id}/documents?signer-access-code={code}</c> — list all documents associated with the signer, authenticating with the signer access code only.</summary>
+    /// <summary><c>GET /signers/{signer_id}/documents?signer-access-code={code}</c> — list the signer's documents whose signing step has been reached, authenticating with the signer access code only.</summary>
     /// <remarks>
+    /// The signer must be the access code's own (otherwise 403); the code of an envelope document lists only that
+    /// envelope's documents. Each assignment has no <c>signing_urls</c> and only the signer's own items; other signers
+    /// and copy receivers come with <c>email</c>, <c>whatsapp_phone_number</c>, and <c>government_id</c> null and an
+    /// empty <c>notification_history</c>.
     /// Workspace credentials are never sent. A null or blank access code is rejected rather than
     /// falling back to workspace access; use <see cref="ListDocumentsAsWorkspaceAsync"/> for that.
     /// Response <c>data</c>: an array of <see cref="DocumentListItem"/>, with <c>X-Pagination-*</c> headers in <see cref="PaginatedResult{T}.Meta"/>.
@@ -330,7 +343,7 @@ public sealed class SigningResource : BaseResource
     /// </summary>
     /// <remarks>Response <c>data</c>: an array of <see cref="DocumentListItem"/>, with <c>X-Pagination-*</c> headers in <see cref="PaginatedResult{T}.Meta"/>.</remarks>
     /// <param name="signerId">Signer whose documents to list.</param>
-    /// <param name="parameters">Optional pagination: <c>Page</c> and <c>PerPage</c> (max 100).</param>
+    /// <param name="parameters">Optional pagination: <c>Page</c> and <c>PerPage</c> (20 by default, at most 50; a larger value answers 50).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of documents associated with the signer.</returns>
     public Task<PaginatedResult<DocumentListItem>> ListDocumentsAsWorkspaceAsync(
@@ -460,28 +473,19 @@ public sealed class SigningResource : BaseResource
             authenticate: false);
     }
 
-    /// <summary><c>GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name}</c> — legacy link without a signer code. Production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync for downloads.</summary>
+    /// <summary><c>GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name}</c> — legacy link without a signer code. The API answers 302 to the expired-link page, surfaced as an API exception, and the route serves only <c>original</c>. Use <see cref="DownloadOriginalAsync"/> or <see cref="DownloadCertifiedCopyAsync"/>.</summary>
     /// <param name="signerId">Signer requesting the download.</param>
     /// <param name="documentId">Document to download.</param>
     /// <param name="artifactName">Which artifact to download; one of the <see cref="DocumentArtifactNames"/> values (<c>original</c>, <c>certificated</c>, <c>certificate-page</c>, <c>pades</c>, <c>bundle</c>). Defaults to <c>certificated</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The raw document artifact bytes.</returns>
+    [Obsolete("The API answers 302 without a signer access code. Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token.")]
     public Task<byte[]> DownloadPublicAsync(
         string signerId,
         string documentId,
         string artifactName = DocumentArtifactNames.Certificated,
-        CancellationToken cancellationToken = default)
-    {
-        var signer = PathSegment(signerId, "Signer ID");
-        var document = PathSegment(documentId, "Document ID");
-        var artifact = PathSegment(artifactName, "Artifact name");
-
-        return CallBinaryAsync(
-            $"signers/{signer}/documents/{document}/download/{artifact}",
-            HttpMethod.Get,
-            cancellationToken,
-            authenticate: false);
-    }
+        CancellationToken cancellationToken = default) =>
+        DownloadArtifactAsync(signerId, documentId, artifactName, null, cancellationToken);
 
     /// <summary>Legacy download overload. A supplied signer code authorizes only the original artifact; without a code, production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync.</summary>
     /// <param name="signerId">Signer requesting the download.</param>
@@ -496,15 +500,9 @@ public sealed class SigningResource : BaseResource
         string documentId,
         string? signerAccessCode = null,
         string artifactName = DocumentArtifactNames.Certificated,
-        CancellationToken cancellationToken = default)
-    {
-        if (signerAccessCode is null)
-            return DownloadPublicAsync(signerId, documentId, artifactName, cancellationToken);
-
-        return CallBinaryAsync(AppendQueryString(
-            $"signers/{PathSegment(signerId, "Signer ID")}/documents/{PathSegment(documentId, "Document ID")}/download/{PathSegment(artifactName, "Artifact name")}",
-            AccessCodeQuery(RequireId(signerAccessCode, "Signer access code"))), HttpMethod.Get, cancellationToken, authenticate: false);
-    }
+        CancellationToken cancellationToken = default) =>
+        DownloadArtifactAsync(signerId, documentId, artifactName,
+            signerAccessCode is null ? null : RequireId(signerAccessCode, "Signer access code"), cancellationToken);
 
     /// <summary>
     /// Build the shared signer-document query. Both the list and search routes accept the same keys;

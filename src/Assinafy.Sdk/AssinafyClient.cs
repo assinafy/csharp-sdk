@@ -4,6 +4,7 @@ using System.Security.Authentication;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 using Assinafy.Sdk.Resources;
+using Assinafy.Sdk.Support;
 
 namespace Assinafy.Sdk;
 
@@ -21,9 +22,6 @@ public sealed class AssinafyClient : IDisposable
     private readonly bool _ownsHttpClient;
 
     internal bool OwnsHttpClient => _ownsHttpClient;
-
-    /// <summary>Authentication and user API-key endpoints.</summary>
-    public AuthenticationResource Authentication { get; }
 
     /// <summary>
     /// OAuth 2.1 authorization-code flow with PKCE, for applications acting in another user's
@@ -43,7 +41,7 @@ public sealed class AssinafyClient : IDisposable
     /// <summary>Multi-document envelopes, cost estimates, activities, and ZIP downloads.</summary>
     public EnvelopeResource Envelopes { get; }
 
-    /// <summary>Schedule assignments and envelopes, list pending sends, cancel or send them now. Available on staging.</summary>
+    /// <summary>Schedule assignments and envelopes, list pending sends, cancel or send them now.</summary>
     public ScheduledSendResource ScheduledSends { get; }
 
     /// <summary>Allowed iframe origins and short-lived embedded signing sessions.</summary>
@@ -120,8 +118,6 @@ public sealed class AssinafyClient : IDisposable
 
             var authenticate = BuildAuthenticator(options);
             ConfigureHttpClient(_http, options, applyTimeout: ownsHttpClient);
-
-            Authentication = new AuthenticationResource(_http, authenticate);
             OAuth = new OAuthResource(_http, authenticate);
             Accounts = new AccountResource(_http, options.AccountId, authenticate);
             Users = new UserResource(_http, authenticate);
@@ -155,16 +151,16 @@ public sealed class AssinafyClient : IDisposable
     /// </summary>
     private static Action<HttpRequestMessage>? BuildAuthenticator(AssinafyClientOptions options)
     {
-        if (!string.IsNullOrWhiteSpace(options.ApiKey))
+        if (!string.IsNullOrEmpty(options.ApiKey))
         {
             var apiKey = options.ApiKey;
-            if (apiKey.Any(char.IsControl))
-                throw new ValidationException("ApiKey must not contain control characters.");
+            if (!HeaderValue.IsSafe(apiKey))
+                throw new ValidationException("ApiKey must be visible ASCII characters without whitespace.");
 
             return request => request.Headers.Add("X-Api-Key", apiKey);
         }
 
-        if (!string.IsNullOrWhiteSpace(options.Token))
+        if (!string.IsNullOrEmpty(options.Token))
         {
             var token = options.Token;
             var paddingIndex = token.IndexOf('=');
@@ -199,11 +195,21 @@ public sealed class AssinafyClient : IDisposable
             : options.BaseUrl).Trim();
         var baseAddress = ValidateBaseAddress(configuredBaseUrl);
 
-        if (http.BaseAddress is not null && http.BaseAddress != baseAddress)
+        // Uri equality ignores user info and fragment, so compare the complete serialized form.
+        if (http.BaseAddress is not null && http.BaseAddress.AbsoluteUri != baseAddress.AbsoluteUri)
             throw new ValidationException(
                 "The supplied HttpClient BaseAddress must match AssinafyClientOptions.BaseUrl.");
 
-        http.BaseAddress ??= baseAddress;
+        try
+        {
+            http.BaseAddress ??= baseAddress;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new ValidationException(
+                "The supplied HttpClient has already sent a request and has no BaseAddress. " +
+                "Set its BaseAddress to AssinafyClientOptions.BaseUrl before first use.", null, ex);
+        }
 
         if (applyTimeout)
         {
@@ -281,7 +287,8 @@ public sealed class AssinafyClient : IDisposable
     /// Build a client from a dictionary of configuration keys. Accepts both
     /// snake_case (<c>api_key</c>, <c>account_id</c>) and camelCase (<c>apiKey</c>,
     /// <c>accountId</c>) variants, plus <c>token</c>/<c>access_token</c>/<c>accessToken</c>
-    /// when no API key is provided, and an optional <c>base_url</c>/<c>baseUrl</c>.
+    /// and an optional <c>base_url</c>/<c>baseUrl</c>. An API key and a token are mutually
+    /// exclusive; configuring both throws <see cref="ValidationException"/>.
     /// </summary>
     /// <param name="config">Configuration keys and values used to construct the client options.</param>
     /// <returns>A client configured from the supplied key-value settings.</returns>
@@ -292,11 +299,9 @@ public sealed class AssinafyClient : IDisposable
         var options = new AssinafyClientOptions
         {
             ApiKey = TryGet(config, "api_key", "apiKey"),
+            Token = TryGet(config, "token", "access_token", "accessToken"),
             AccountId = TryGet(config, "account_id", "accountId"),
         };
-
-        if (string.IsNullOrWhiteSpace(options.ApiKey))
-            options.Token = TryGet(config, "token", "access_token", "accessToken");
 
         var baseUrl = TryGet(config, "base_url", "baseUrl");
         if (!string.IsNullOrWhiteSpace(baseUrl))
@@ -324,14 +329,20 @@ public sealed class AssinafyClient : IDisposable
     }
 
     /// <summary>
-    /// Convenience helper: upload a PDF, DOC, DOCX or ODT, optionally wait for it to be ready,
-    /// create signers, and create an assignment in a single call.
+    /// Convenience helper: resolve the signers, upload a PDF, DOC, DOCX or ODT, optionally wait for
+    /// it to be ready, and create an assignment in a single call.
     /// </summary>
     /// <remarks>
+    /// Signers are resolved before the upload, so a signer failure leaves no document behind. A signer
+    /// with an e-mail reuses the workspace contact that already has that e-mail, because the API refuses a
+    /// second contact with the same e-mail. The supplied name, WhatsApp number and CPF/CNPJ must match the
+    /// stored contact (ignoring case and formatting; omitted values are not compared), otherwise a
+    /// <see cref="ValidationException"/> is thrown and nothing is uploaded: the helper never updates or
+    /// silently replaces a contact's identity. Signers without an e-mail are created. No request is retried.
     /// The API has no transaction spanning these calls. If a later request fails, earlier documents
     /// and signers remain available to inspect or delete; the SDK does not destroy them automatically.
     /// For collect assignments whose entries reference signers created by this helper, use
-    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are created.
+    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are resolved.
     /// </remarks>
     /// <param name="options">File, signer, assignment, and optional account configuration for the operation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -341,7 +352,7 @@ public sealed class AssinafyClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.MaxTotalCredits is < 0) throw new ValidationException("Maximum total credits must be non-negative.");
+        BaseResource.RequireCeiling(options.MaxTotalCredits);
         ArgumentNullException.ThrowIfNull(options.FileStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.FileName);
         if (options.Signers is null || options.Signers.Count == 0)
@@ -357,21 +368,22 @@ public sealed class AssinafyClient : IDisposable
             options.Entries is not { Count: > 0 } && options.EntriesFactory is null)
             throw new ValidationException("Collect assignments require field entries.");
 
-        var document = await Documents.UploadAsync(
-            options.FileStream,
-            options.FileName,
-            options.AccountId,
-            cancellationToken).ConfigureAwait(false);
-
-        if (options.WaitForReady ?? true)
-            document = await Documents.WaitUntilReadyAsync(document.Id, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
+        // File checks are local; run them before any signer is looked up or created.
+        BaseResource.ValidateUpload(options.FileStream, options.FileName, "Document", allowOffice: true);
 
         var signerIds = new List<string>(options.Signers.Count);
         var signerRefs = new List<SignerRef>(options.Signers.Count);
         foreach (var signer in options.Signers)
         {
-            var created = await Signers.CreateAsync(
+            var existing = string.IsNullOrWhiteSpace(signer.Email)
+                ? null
+                : await Signers.FindByEmailAsync(signer.Email, options.AccountId, cancellationToken)
+                    .ConfigureAwait(false);
+            if (existing is not null && !MatchesStoredContact(existing, signer))
+                throw new ValidationException(
+                    "A workspace contact with this signer's e-mail already exists with a different name, WhatsApp number or CPF/CNPJ. " +
+                    "Update the contact with Signers.UpdateAsync, or pass its stored details.");
+            var created = existing ?? await Signers.CreateAsync(
                 new CreateSignerRequest
                 {
                     FullName = signer.FullName,
@@ -383,7 +395,7 @@ public sealed class AssinafyClient : IDisposable
                 cancellationToken).ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(created.Id))
-                throw new SerializationException("The API created a signer without returning its ID.");
+                throw new SerializationException("The API returned a signer without its ID.");
 
             signerIds.Add(created.Id);
             signerRefs.Add(new SignerRef
@@ -396,6 +408,16 @@ public sealed class AssinafyClient : IDisposable
                 SignAs = signer.SignAs,
             });
         }
+
+        var document = await Documents.UploadAsync(
+            options.FileStream,
+            options.FileName,
+            options.AccountId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (options.WaitForReady ?? true)
+            document = await Documents.WaitUntilReadyAsync(document.Id, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
 
         IReadOnlyList<AssignmentEntry>? entries = options.Entries;
         if (options.EntriesFactory is not null)
@@ -425,5 +447,19 @@ public sealed class AssinafyClient : IDisposable
             Assignment = assignment,
             SignerIds = signerIds,
         };
+    }
+
+    private static bool MatchesStoredContact(Signer stored, UploadAndRequestSignaturesSigner requested)
+    {
+        static string Normalize(string? value) =>
+            new((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+
+        var phone = Normalize(requested.WhatsAppPhoneNumber);
+        var storedPhone = Normalize(stored.WhatsAppPhoneNumber);
+        var governmentId = Normalize(requested.GovernmentId);
+        return string.Equals((stored.FullName ?? string.Empty).Trim(), requested.FullName.Trim(), StringComparison.OrdinalIgnoreCase) &&
+               // The API reads a number without "+" as Brazilian, so "+55" may be omitted; nothing else may.
+               (phone.Length == 0 || storedPhone == phone || storedPhone == "55" + phone) &&
+               (governmentId.Length == 0 || Normalize(stored.GovernmentId) == governmentId);
     }
 }

@@ -8,7 +8,7 @@ the signer-facing signing flow, signature images, tags, fields, webhooks, accoun
 OAuth 2.1 authorization-code flow — as strongly-typed resources on a single `AssinafyClient`, with
 one exception hierarchy, envelope handling, and pagination already taken care of.
 
-Targets `net8.0`, `net9.0`, and `net10.0`.
+Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth access token only.
 
 ## Contents
 
@@ -43,13 +43,11 @@ Targets `net8.0`, `net9.0`, and `net10.0`.
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 2.9.0
+dotnet add package Assinafy.Sdk --version 3.0.0
 ```
 
-Use .NET 10 LTS for supported production deployments. The package retains `net8.0` and `net9.0`
-compatibility targets, but Microsoft support for those runtimes ended on November 10, 2026.
-Contributors use .NET SDKs 8.0.426, 9.0.319, and 10.0.404; [`global.json`](global.json) selects .NET 10
-for repository commands.
+The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
+Contributors use the .NET SDK pinned in [`global.json`](global.json) (10.0.404).
 
 ## Credentials and environments
 
@@ -57,12 +55,13 @@ Assinafy accepts either credential:
 
 | Credential | Sent as | Obtained from | Use for |
 |---|---|---|---|
-| API key | `X-Api-Key` header | `Authentication.CreateApiKeyAsync` (or the web app) | Server-to-server integrations in **your own** workspace |
-| Access token | `Authorization: Bearer …` | `Authentication.LoginAsync` / `SocialLoginAsync` | Acting as a signed-in user |
+| API key | `X-Api-Key` header | The Assinafy web app (user settings) | Server-to-server integrations in **your own** workspace |
 | OAuth token | `Authorization: Bearer …` | `OAuth.ExchangeCodeAsync` | An app acting in **someone else's** workspace, with their permission |
 
-The first two are mutually exclusive; supplying both throws a `ValidationException`. An OAuth
-access token is supplied as `Token`, exactly like any other bearer credential — see
+`ApiKey` and `Token` are mutually exclusive; supplying both throws a `ValidationException`, as does a
+value with whitespace or non-ASCII characters. User login, passwords, two-factor authentication and
+API-key management belong to the Assinafy web app, not to integrations. An OAuth access token is
+supplied as `Token` — see
 [OAuth 2.1 for multi-workspace apps](#oauth-21-for-multi-workspace-apps). Create a *separate*
 user for an API-key integration so it can be granted only the access it needs, and never commit the
 key. Results carrying credentials or bearer links redact those values from `ToString()`.
@@ -494,7 +493,7 @@ Document activities are paginated. Use the `ActivitiesAsync` overload taking
 `DocumentActivityListParams` to retain pagination metadata; the legacy overload returns the first
 page as an array.
 
-Paging parameters are `page` (1-based) and `per-page` (max 100), alongside `search` and `sort`
+Paging parameters are `page` (1-based) and `per-page` (20 by default, at most 50), alongside `search` and `sort`
 where the endpoint supports them:
 
 ```csharp
@@ -536,9 +535,9 @@ Every SDK-specific exception derives from `AssinafyException`:
 | Exception | Raised when | Key members |
 |---|---|---|
 | `ValidationException` | The SDK rejects input before any HTTP call | `Code` (when present), `Details` (field-level) |
-| `ApiException` | The API returned an error status or envelope | `StatusCode`, `ApiMessage`, `Details` |
+| `ApiException` | The API returned an error status or envelope | `StatusCode`, `ApiMessage`, `Code` (API error code), `Details`, rate-limit headers |
 | `OAuthException` | The failure carries a machine-readable OAuth error code, from an OAuth endpoint or an `insufficient_scope` challenge on any endpoint. Derives from `ApiException` | `Error`, `ErrorDescription`, `Scope` |
-| `NetworkException` | Connection, DNS, or TLS failure, or a client-side timeout | `InnerException` |
+| `NetworkException` | Connection, DNS, or TLS failure, a timeout, or a cancellation the caller did not request | `InnerException` |
 | `SerializationException` | A body could not be serialized, or a success response did not match the expected envelope or payload | `InnerException` |
 
 Standard .NET argument, cancellation, disposal, and stream exceptions keep their platform types.
@@ -552,9 +551,13 @@ catch (ApiException ex) when (ex.StatusCode == 404)
 {
     Console.WriteLine($"Not found: {ex.ApiMessage}");
 }
+catch (ApiException ex) when (ex.Code == "FreePlanEmailLimit")
+{
+    // The free plan's daily signer e-mail allowance is spent; ex.RetryAfter says when it resets.
+}
 catch (ApiException ex) when (ex.StatusCode == 429)
 {
-    // Back off and retry.
+    // Rate limited: wait ex.RetryAfter before sending again. The SDK never retries.
 }
 catch (ApiException ex)
 {
@@ -687,9 +690,13 @@ var result = await client.UploadAndRequestSignaturesAsync(new UploadAndRequestSi
 // result.Document, result.Assignment, result.SignerIds
 ```
 
-The helper is deliberately **not** transactional, because the API has no transaction spanning
-upload, signer creation, and assignment creation. If a later request fails, the resources already
-created remain for you to inspect or clean up.
+The helper resolves every signer before it uploads. A signer with an e-mail reuses the workspace
+contact that already has that e-mail, because the API refuses a second contact with the same
+address; when the supplied name, WhatsApp number or CPF/CNPJ differs from the stored contact, the
+helper throws `ValidationException` and uploads nothing. Update the contact with
+`Signers.UpdateAsync` first when its details change. The helper is deliberately **not**
+transactional, because the API has no transaction spanning these calls. If a later request fails,
+the resources already created remain for you to inspect or clean up.
 
 ### Two assignment methods
 
@@ -734,7 +741,7 @@ var collect = await client.Assignments.CreateAsync(document.Id, new CreateAssign
 ```
 
 When the signers do not exist yet, `UploadAndRequestSignaturesAsync` exposes `EntriesFactory`,
-which runs after signer creation and receives the new IDs:
+which runs after the signers are resolved and receives their IDs:
 
 ```csharp
 EntriesFactory = signerIds =>
@@ -765,6 +772,9 @@ Console.WriteLine($"{estimate.TotalCredits} credits, {balance} available");
 `Documents.EstimateCostFromTemplateAsync` and `Assignments.EstimateResendCostAsync` do the same for
 the template and resend flows. `Envelopes.EstimateCostAsync` prices a multi-document envelope.
 `AvailableDocumentBalance` and `AvailableCreditBalance` distinguish unlimited (`null`) from zero.
+Reminder estimates have their own shape: read `Total` and `HasSufficientCredits`. Free plans allow
+at most three signers per request (403 `FreePlanSignerLimit`) and a daily signer e-mail allowance
+(429 `FreePlanEmailLimit`, with `Retry-After`); estimates do not check the e-mail allowance.
 Set `MaxTotalCredits` on assignment, template, envelope, or upload-helper requests to the approved
 nonnegative ceiling; zero allows only operations costing no credits. A higher actual cost returns
 409 `CreditCeilingExceeded` without creating or charging. Estimates ignore the ceiling and do not
@@ -794,9 +804,13 @@ var pades     = await client.Documents.DownloadAsync(document.Id, DocumentArtifa
 var thumbnail = await client.Documents.ThumbnailAsync(document.Id);
 var pageImage = await client.Documents.DownloadPageAsync(document.Id, details.Pages[0].Id);
 
-// Public verification of a signed document, by its signature hash — no credentials needed.
+// Public verification by signature hash or the document's VerificationCode — no credentials needed.
 var verification = await client.Documents.VerifyAsync(signatureHash);
 
+// Cancel a document out for signature and keep it (status rejected_by_user; signers are told).
+var cancelled = await client.Documents.CancelAsync(pendingDocumentId);
+
+// Delete cancels a pending document first, then removes it.
 await client.Documents.DeleteAsync(document.Id);
 ```
 
@@ -888,8 +902,10 @@ await client.Signers.DeleteAsync(signer.Id);
 ```
 
 `FindByEmailAsync` follows every result page and returns the first exact, case-insensitive match —
-the server-side `search` is a fuzzy filter, so it alone is not enough. Email and WhatsApp number
-cannot be changed while the signer has a verified channel on a document that is still in flight.
+the server-side `search` is a fuzzy filter, so it alone is not enough. Contact e-mails are unique in
+a workspace: creating a second contact with an existing e-mail answers 400, so look it up first.
+An undeliverable e-mail answers 400 `InvalidEmail`. Email and WhatsApp number cannot be changed
+while the signer has a verified channel on a document that is still in flight.
 
 ## Assignments
 
@@ -1035,7 +1051,7 @@ Completion-message links last seven days; links from send/resend requests last t
 per two minutes and ten per 24 hours; WhatsApp allows one per signature request. Copy receivers
 cannot request resends through this route (409). Unknown or expired downloads return a 302
 expired-link response, surfaced as `ApiException` because SDK redirects are disabled.
-The legacy `DownloadPublicAsync` has the same expired-link behavior without an access credential.
+The obsolete `DownloadPublicAsync` always receives a 302 redirect; use `DownloadOriginalAsync` or `DownloadCertifiedCopyAsync`.
 
 ### Digital-certificate signing
 
@@ -1442,10 +1458,8 @@ registered origins. Keep API credentials and signer access codes out of the embe
 
 ## Scheduled sends, watchers and delivery status
 
-These methods are available on the staging API at
-`https://api.angry-pisco.stage.assinafy.com.br/v1`. Configure that `BaseUrl` explicitly.
-The [staging reference](docs/STAGING.md) contains every request, response, error and allowed
-`sign_as` value; the production API does not yet publish these operations.
+[docs/API.md](docs/API.md) contains every request, response and error for these operations; the
+allowed `sign_as` values are the `SignerCapacities` constants.
 
 Upload and wait for the document, create or reuse its contacts, then estimate a normal assignment
 or envelope before scheduling it. Scheduling sends no invitation and charges nothing. The due
@@ -1461,7 +1475,7 @@ var request = new CreateAssignmentRequest
     Signers = [new SignerRef
     {
         Id = "signer-id", VerificationMethod = SignerChannels.Email,
-        NotificationMethods = [SignerChannels.Email], SignAs = "Witness",
+        NotificationMethods = [SignerChannels.Email], SignAs = SignerCapacities.Witness,
     }],
 };
 var estimate = await client.Assignments.EstimateCostAsync("document-id", request);
@@ -1591,7 +1605,7 @@ app.MapPost("/webhooks/assinafy", async (HttpRequest request) =>
     var rawBody = await reader.ReadToEndAsync();
 
     if (!WebhookSignature.Verify(
-            webhookSecret,                                   // "whsec_…" from GetEndpointSecretAsync
+            webhookSecret,                                   // "whsec_…" stored at creation or rotation
             request.Headers["webhook-id"],
             request.Headers["webhook-timestamp"],
             request.Headers["webhook-signature"],
@@ -1705,49 +1719,6 @@ identity-review email. `OwnersReceiveAll` extends owners' push alerts to other m
 subject to their own preferences. Push preferences apply to the user across all workspaces,
 independently of email preferences; unknown future keys are preserved when reading the map.
 
-### Two-factor authentication
-
-When a user has two-factor authentication enabled, `LoginAsync` returns an `MfaToken` instead of an
-access token. Complete the login within five minutes with an authenticator or recovery code:
-
-```csharp
-var login = await client.Authentication.LoginAsync(new LoginRequest { Email = "user@example.com", Password = password });
-if (login.MfaToken is not null)
-    login = await client.Authentication.VerifyMfaAsync(new VerifyMfaRequest { MfaToken = login.MfaToken, Code = code });
-```
-
-A signed-in user manages their own methods through `Users`. The enrollment secret and the recovery
-codes are each returned only once:
-
-```csharp
-var enrollment = await client.Users.StartTotpEnrollmentAsync(new StartTotpEnrollmentRequest { Label = "My phone" });
-// Render enrollment.ProvisioningUri as a QR code, then confirm with a code from the device.
-var codes = await client.Users.ConfirmTotpEnrollmentAsync(new ConfirmTotpEnrollmentRequest
-{
-    Id = enrollment.Id,
-    Code = codeFromDevice,
-});
-
-var methods = await client.Users.ListMfaMethodsAsync();      // methods + recovery codes remaining
-var fresh = await client.Users.RegenerateRecoveryCodesAsync(new MfaReauthenticationRequest { Password = password });
-await client.Users.DeleteMfaMethodAsync(methods.Methods[0].Id, new MfaReauthenticationRequest { Code = codeFromDevice });
-```
-
-Replacing an already-confirmed method also needs `Password` or `ReauthCode` on the confirm request.
-Regenerating codes and removing a method need the password, a live code, or a recovery code (which
-is consumed).
-
-### API keys
-
-API keys are managed through the `Authentication` resource. Generating a new key replaces the
-previous one, and the full value is shown only once:
-
-```csharp
-var created = await client.Authentication.CreateApiKeyAsync(new CreateApiKeyRequest { Password = password });
-var masked  = await client.Authentication.GetApiKeyAsync();
-await client.Authentication.DeleteApiKeyAsync();
-```
-
 ## Reference tables
 
 **Document artifacts** (`DocumentArtifactNames`)
@@ -1786,12 +1757,12 @@ channels or incompatible combinations return 400. Use the cost estimate for the 
 
 Document status codes are not fixed constants; retrieve the live list, with each status's deletion
 rule, from `Documents.ListStatusesAsync()`. The statuses `WaitUntilReadyAsync` treats as ready are
-`metadata_ready`, `pending_signature`, and `certificated`.
+`metadata_ready`, `pending_signature`, `pending_identity_review`, `certificating`, and `certificated`.
 
 ## Testing
 
 The regular suite runs on xUnit v3 over Microsoft.Testing.Platform against a stubbed HTTP transport,
-on every supported target framework. Arguments after `--` are runner options:
+on `net10.0`. Arguments after `--` are runner options:
 
 ```bash
 dotnet test --solution Assinafy.Sdk.sln -- --filter-not-trait "Category=Live"
@@ -1819,9 +1790,10 @@ flow needs a production certificate assignment and a browser-signed Web PKI toke
 
 | Target | .NET support | Ends |
 |---|---|---|
-| `net8.0` | Out of support; compatibility target | 2026-11-10 |
-| `net9.0` | Out of support; compatibility target | 2026-11-10 |
-| `net10.0` | LTS, active | 2028-11-14 |
+| `net10.0` | LTS, active (also runs on .NET 11) | 2028-11-14 |
+
+Version 3.0.0 removed the `net8.0` and `net9.0` targets after their end of support; applications
+on those runtimes stay on 2.9.0.
 
 The package has no NuGet dependencies, so it never constrains which `Microsoft.Extensions.*`
 version your application resolves.
@@ -1829,6 +1801,11 @@ version your application resolves.
 Versioning is semantic. .NET package validation runs at pack time, so a binary-breaking change
 cannot ship in a patch. Methods kept only for older call sites are marked `[Obsolete]` with the
 replacement named in the message.
+
+**Upgrading from 2.x:** 3.0.0 requires .NET 10 and removes `AssinafyClient.Authentication` and the
+`Users` two-factor methods; authenticate with an API key or an OAuth access token, and manage users
+and API keys in the Assinafy web app. Members marked `[Obsolete]` still compile and name their
+replacement.
 
 **Upgrading from 1.x:** `services.AddAssinafy(...)` was removed along with the SDK's
 `Microsoft.Extensions.*` dependencies. Replace it with the registration in
@@ -1838,7 +1815,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 147 production operations with request and response payloads, error bodies,
+  signature, and all 158 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

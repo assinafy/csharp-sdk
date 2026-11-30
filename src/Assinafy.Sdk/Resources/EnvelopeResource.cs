@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 
@@ -19,7 +20,7 @@ public sealed class EnvelopeResource : BaseResource
         CallListAsync<DocumentEnvelope>($"accounts/{AccountId(accountId)}/envelopes", queryParams, cancellationToken);
 
     /// <summary><c>POST /accounts/{accountId}/envelopes</c> — send processed documents to shared signers. Requires the Envelopes plan feature.</summary>
-    /// <remarks>Consumes one document allowance, notification/identity costs once per signer, and certificate costs per document. Notification failures are recorded without undoing creation. A credit ceiling refusal creates and charges nothing. No SDK retries.</remarks>
+    /// <remarks>Consumes one document allowance, notification/identity costs once per signer, and certificate costs per document. Notification failures are recorded without undoing creation. A credit ceiling refusal creates and charges nothing. Free workspaces can use up to three distinct signers across the envelope (403 <c>FreePlanSignerLimit</c>); a plan without Envelopes answers 403 <c>PlanRestricted</c>. No SDK retries.</remarks>
     /// <param name="request">Envelope name, signers and documents, with optional message and credit ceiling.</param>
     /// <param name="idempotencyKey">Optional case-sensitive workspace key. Reusing it returns the original envelope regardless of body; 409 IdempotencyKeyInUse means the first call is still running.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
@@ -29,13 +30,14 @@ public sealed class EnvelopeResource : BaseResource
         string? accountId = null, CancellationToken cancellationToken = default)
     {
         ValidateRequest(request);
-        if (request.MaxTotalCredits < 0) throw new ValidationException("Credit ceiling must not be negative.");
+        RequireCeiling(request.MaxTotalCredits);
         return CallAsync<DocumentEnvelope>($"accounts/{AccountId(accountId)}/envelopes", HttpMethod.Post, request,
             cancellationToken: cancellationToken,
             idempotencyKey: idempotencyKey);
     }
 
     /// <summary><c>POST /accounts/{accountId}/envelopes/estimate-cost</c> — validate and price an envelope without creating or charging anything.</summary>
+    /// <remarks>Checked as creation checks it: 403 <c>PlanRestricted</c> without the Envelopes feature, and 403 <c>FreePlanSignerLimit</c> above three distinct signers on free plans.</remarks>
     /// <param name="request">Creation body; the API ignores MaxTotalCredits when estimating.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -121,8 +123,9 @@ public sealed class EnvelopeResource : BaseResource
         CallAsync<EnvelopeResendResult>($"{EnvelopePath(envelopeId, accountId)}/signers/{PathSegment(signerId, "Signer ID")}/resend",
             HttpMethod.Put, cancellationToken: cancellationToken);
 
-    /// <summary><c>POST /accounts/{accountId}/envelopes/{envelopeId}/documents</c> — append a processed document to an open envelope for existing signers and send their updated invitations.</summary>
-    /// <param name="envelopeId">Envelope identifier; at most twenty documents are allowed.</param>
+    /// <summary><c>POST /accounts/{accountId}/envelopes/{envelopeId}/documents</c> — append a processed document to an open envelope for existing signers and send their updated invitations. Requires the Envelopes plan feature.</summary>
+    /// <remarks>An envelope holds up to 20 documents at once and 60 over its life, removed ones included; past either limit the API answers 400 and sends nothing. When every document of the envelope is closed it answers 409 <c>EnvelopeClosed</c>.</remarks>
+    /// <param name="envelopeId">Envelope identifier.</param>
     /// <param name="request">Document and existing envelope signers. Only certificate signatures incur new costs.</param>
     /// <param name="maxTotalCredits">Optional nonnegative credit ceiling; refusal returns 409 without creating or charging.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
@@ -132,10 +135,11 @@ public sealed class EnvelopeResource : BaseResource
         decimal? maxTotalCredits = null, string? accountId = null, CancellationToken cancellationToken = default)
     {
         ValidateDocument(request);
-        if (maxTotalCredits < 0) throw new ValidationException("Credit ceiling must not be negative.");
+        RequireCeiling(maxTotalCredits);
+        var body = JsonSerializer.SerializeToNode(request, JsonOptions)!.AsObject();
+        if (maxTotalCredits is not null) body["max_total_credits"] = maxTotalCredits;
         return CallAsync<DocumentEnvelope>($"{EnvelopePath(envelopeId, accountId)}/documents", HttpMethod.Post,
-            new { request.Id, request.SignerIds, request.Method, request.Entries, request.ExpiresAt, request.CopyReceiverIds, MaxTotalCredits = maxTotalCredits },
-            cancellationToken: cancellationToken);
+            body, cancellationToken: cancellationToken);
     }
 
     /// <summary><c>DELETE /accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}</c> — remove and cancel an open document, notifying its parties; the other documents carry on.</summary>
@@ -169,9 +173,10 @@ public sealed class EnvelopeResource : BaseResource
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Id) || request.SignerIds is not { Count: > 0 } || request.SignerIds.Any(string.IsNullOrWhiteSpace))
             throw new ValidationException("An envelope document ID and signer IDs are required.");
+        AssignmentResource.ValidateEntries(request.Entries, requireDisplaySettings: true);
     }
 
-    /// <summary><c>POST /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost</c> — estimate one reminder covering the whole envelope without sending or charging. Available on staging.</summary>
+    /// <summary><c>POST /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost</c> — estimate one reminder covering the whole envelope without sending or charging. It does not check whether the reminder would be accepted now.</summary>
     /// <param name="envelopeId">Envelope identifier.</param>
     /// <param name="signerId">An envelope signer.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>

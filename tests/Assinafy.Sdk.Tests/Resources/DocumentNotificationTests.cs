@@ -81,13 +81,13 @@ public sealed class DocumentNotificationTests
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Post, "/estimate-resend-cost", FakeHttpMessageHandler.ApiOk(new
         {
-            total_credits = 0,
+            total = 0,
             credit_balance = (decimal?)null,
             has_sufficient_credits = true,
         }));
         using var client = new AssinafyClient(new AssinafyClientOptions { ApiKey = "key", AccountId = "default" }, FakeHttpMessageHandler.CreateClient(handler));
         var result = await client.Envelopes.EstimateResendCostAsync("env/id", "signer/id", "acc/id");
-        result.TotalCredits.Should().Be(0);
+        result.Total.Should().Be(0);
         result.AvailableCreditBalance.Should().BeNull();
         handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc%2Fid/envelopes/env%2Fid/signers/signer%2Fid/estimate-resend-cost");
         handler.RequestBodies.Single().Should().BeEmpty();

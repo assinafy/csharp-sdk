@@ -24,6 +24,9 @@ public sealed class PublicDocumentResourceTests
 #pragma warning restore CS0618
 
         result.Name.Should().Be("contract.pdf");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/public/documents/doc-1");
     }
 
     [Fact]

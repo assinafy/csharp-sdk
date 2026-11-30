@@ -180,6 +180,23 @@ public sealed class OAuthResourceTests
     }
 
     [Fact]
+    public void BuildAuthorizationUrl_SendsAnExplicitResourceToACustomEndpoint()
+    {
+        var url = OAuthResource.BuildAuthorizationUrl(new OAuthAuthorizationRequest
+        {
+            ClientId = "client-1",
+            RedirectUri = "https://myapp.example.com/cb",
+            Scopes = [OAuthScopes.OpenId],
+            State = "s",
+            CodeChallenge = "c",
+            AuthorizationEndpoint = "https://auth.example.com/oauth/authorize",
+            Resource = "https://api.example.com",
+        });
+
+        HttpUtility.ParseQueryString(url.Query)["resource"].Should().Be("https://api.example.com");
+    }
+
+    [Fact]
     public void BuildAuthorizationUrl_RejectsMissingScopesAndNonHttpsEndpoint()
     {
         var baseRequest = () => new OAuthAuthorizationRequest

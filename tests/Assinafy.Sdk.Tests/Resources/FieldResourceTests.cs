@@ -25,9 +25,24 @@ public sealed class FieldResourceTests
         {
             Name = "CPF",
             Type = "cpf",
+            Regex = "^[0-9]+$",
+            IsRequired = true,
+#pragma warning disable CS0618 // Not part of the create request; must not be sent.
+            IsActive = false,
+#pragma warning restore CS0618
         });
 
         result.Id.Should().Be("field-1");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/fields");
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.EnumerateObject().Select(p => p.Name)
+            .Should().BeEquivalentTo("name", "type", "regex", "is_required");
+        body.RootElement.GetProperty("name").GetString().Should().Be("CPF");
+        body.RootElement.GetProperty("type").GetString().Should().Be("cpf");
+        body.RootElement.GetProperty("regex").GetString().Should().Be("^[0-9]+$");
+        body.RootElement.GetProperty("is_required").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
@@ -45,7 +60,7 @@ public sealed class FieldResourceTests
     }
 
     [Fact]
-    public async Task Update_CanSendExplicitNullRegexAndPreserveLegacyExtensions()
+    public async Task Update_SendsOnlyNameRegexAndIsActive()
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Put, "/accounts/acc/fields/field-1",
@@ -57,15 +72,21 @@ public sealed class FieldResourceTests
             Name = "Reference",
             ClearRegex = true,
             IsActive = false,
+#pragma warning disable CS0618 // Not part of the update request; must not be sent.
             Type = "text",
             IsRequired = true,
+#pragma warning restore CS0618
         });
 
-        var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/fields/field-1");
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.EnumerateObject().Select(p => p.Name)
+            .Should().BeEquivalentTo("name", "regex", "is_active");
+        body.RootElement.GetProperty("name").GetString().Should().Be("Reference");
         body.RootElement.GetProperty("regex").ValueKind.Should().Be(JsonValueKind.Null);
         body.RootElement.GetProperty("is_active").GetBoolean().Should().BeFalse();
-        body.RootElement.GetProperty("type").GetString().Should().Be("text");
-        body.RootElement.GetProperty("is_required").GetBoolean().Should().BeTrue();
 
         var invalid = () => resource.UpdateAsync("field-1", new UpdateFieldDefinitionRequest
         {
@@ -102,6 +123,9 @@ public sealed class FieldResourceTests
         var result = await resource.ListTypesAsync();
 
         result.Should().ContainSingle(t => t.Type == "text");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/field-types");
     }
 
     [Theory]

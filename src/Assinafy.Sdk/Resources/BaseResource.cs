@@ -55,6 +55,11 @@ public abstract class BaseResource
         return value;
     }
 
+    internal static void RequireCeiling(decimal? maxTotalCredits)
+    {
+        if (maxTotalCredits < 0) throw new ValidationException("Maximum total credits must be non-negative.");
+    }
+
     private protected static string PathSegment(
         string? value,
         string name,
@@ -84,7 +89,7 @@ public abstract class BaseResource
     /// <param name="subject">Noun used in the size-limit message, e.g. <c>Document</c> or <c>Template</c>.</param>
     /// <param name="allowOffice">Whether DOC, DOCX and ODT are accepted for conversion to PDF.</param>
     /// <returns>The MIME type matching the accepted file extension.</returns>
-    private protected static string ValidateUpload(Stream fileStream, string fileName, string subject, bool allowOffice = false)
+    internal static string ValidateUpload(Stream fileStream, string fileName, string subject, bool allowOffice = false)
     {
         ArgumentNullException.ThrowIfNull(fileStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
@@ -151,32 +156,16 @@ public abstract class BaseResource
         bool authenticate = true,
         string? idempotencyKey = null)
     {
-        if (idempotencyKey is not null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Any(char.IsControl)))
-            throw new ValidationException("Idempotency key must be nonempty and contain no control characters.");
+        if (idempotencyKey is not null && !HeaderValue.IsSafe(idempotencyKey, allowInnerSpaces: true))
+            throw new ValidationException(
+                "Idempotency key must be nonempty visible ASCII without leading or trailing whitespace.");
 
-        var result = await SendEnvelopeAsync<T>(
-            () =>
-            {
-                var request = BuildRequest(path, method, body);
-                try
-                {
-                    if (idempotencyKey is not null)
-                        request.Headers.Add("Idempotency-Key", idempotencyKey);
-                    return request;
-                }
-                catch (FormatException ex)
-                {
-                    request.Dispose();
-                    throw new ValidationException("Idempotency key is invalid.", null, ex);
-                }
-            },
-            cancellationToken,
-            authenticate,
-            requireData: true).ConfigureAwait(false);
+        var request = BuildRequest(path, method, body);
+        if (idempotencyKey is not null)
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
 
-        return result is null
-            ? throw new SerializationException("The API response did not contain the expected data payload.")
-            : result;
+        return await SendEnvelopeAsync<T>(request, cancellationToken, authenticate, requireData: true)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -191,7 +180,7 @@ public abstract class BaseResource
         bool authenticate = true)
     {
         var result = await SendEnvelopeAsync<List<T>>(
-            () => BuildRequest(path, method, body),
+            BuildRequest(path, method, body),
             cancellationToken,
             authenticate,
             requireData: true).ConfigureAwait(false);
@@ -207,15 +196,11 @@ public abstract class BaseResource
         bool authenticate = true)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var result = await SendEnvelopeAsync<T>(
-            () => BuildContentRequest(path, method, content),
+        return await SendEnvelopeAsync<T>(
+            BuildContentRequest(path, method, content),
             cancellationToken,
             authenticate,
             requireData: true).ConfigureAwait(false);
-
-        return result is null
-            ? throw new SerializationException("The API response did not contain the expected data payload.")
-            : result;
     }
 
     private protected Task CallContentVoidAsync(
@@ -227,7 +212,7 @@ public abstract class BaseResource
     {
         ArgumentNullException.ThrowIfNull(content);
         return SendEnvelopeAsync<object>(
-            () => BuildContentRequest(path, method, content),
+            BuildContentRequest(path, method, content),
             cancellationToken,
             authenticate,
             requireData: false);
@@ -241,7 +226,7 @@ public abstract class BaseResource
         bool authenticate = true)
     {
         return SendEnvelopeAsync<object>(
-            () => BuildRequest(path, method, body),
+            BuildRequest(path, method, body),
             cancellationToken,
             authenticate,
             requireData: false);
@@ -254,7 +239,7 @@ public abstract class BaseResource
         bool authenticate = true)
     {
         using var response = await SendAsync(
-            () => new HttpRequestMessage(method, NormalizePath(path)),
+            new HttpRequestMessage(method, NormalizePath(path)),
             cancellationToken,
             authenticate).ConfigureAwait(false);
 
@@ -281,7 +266,7 @@ public abstract class BaseResource
         var url = AppendQueryString(path, queryParams);
 
         using var response = await SendAsync(
-            () => new HttpRequestMessage(HttpMethod.Get, NormalizePath(url)),
+            new HttpRequestMessage(HttpMethod.Get, NormalizePath(url)),
             cancellationToken,
             authenticate).ConfigureAwait(false);
 
@@ -330,7 +315,7 @@ public abstract class BaseResource
         bool authenticate,
         bool requireBody)
     {
-        using var response = await SendAsync(requestFactory, cancellationToken, authenticate).ConfigureAwait(false);
+        using var response = await SendAsync(requestFactory(), cancellationToken, authenticate).ConfigureAwait(false);
         var json = await ReadResponseTextAsync(response, cancellationToken).ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -359,8 +344,9 @@ public abstract class BaseResource
 
     /// <summary>
     /// Map a flat OAuth error body to an <see cref="OAuthException"/>, falling back to a plain
-    /// <see cref="ApiException"/> when the body is not the documented <c>{ error, ... }</c> shape
-    /// (for example an HTML error page from an intermediary).
+    /// <see cref="ApiException"/> when the body is not the documented <c>{ error, ... }</c> shape:
+    /// an envelope-style error keeps its message and details, anything else (for example an HTML
+    /// error page from an intermediary) keeps only the status.
     /// </summary>
     private static ApiException UnwrappedError(HttpResponseMessage response, string json)
     {
@@ -372,10 +358,10 @@ public abstract class BaseResource
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("error", out var errorEl) ||
-                errorEl.ValueKind != JsonValueKind.String)
+            if (root.ValueKind != JsonValueKind.Object)
                 return ApiError(response, statusCode, response.ReasonPhrase, null);
+            if (!root.TryGetProperty("error", out var errorEl) || errorEl.ValueKind != JsonValueKind.String)
+                return ApiError(response, statusCode, ReadMessage(root) ?? response.ReasonPhrase, ReadErrorDetails(root));
 
             var description = root.TryGetProperty("error_description", out var descriptionEl) &&
                               descriptionEl.ValueKind == JsonValueKind.String
@@ -447,20 +433,22 @@ public abstract class BaseResource
             : null;
 
     private async Task<T> SendEnvelopeAsync<T>(
-        Func<HttpRequestMessage> requestFactory,
+        HttpRequestMessage request,
         CancellationToken cancellationToken,
         bool authenticate,
         bool requireData)
     {
-        using var response = await SendAsync(requestFactory, cancellationToken, authenticate).ConfigureAwait(false);
+        using var response = await SendAsync(request, cancellationToken, authenticate).ConfigureAwait(false);
         return await ParseEnvelopeAsync<T>(response, cancellationToken, requireData).ConfigureAwait(false);
     }
 
+    /// <summary>Send <paramref name="request"/> once and dispose it. Nothing is retried.</summary>
     private async Task<HttpResponseMessage> SendAsync(
-        Func<HttpRequestMessage> requestFactory,
+        HttpRequestMessage request,
         CancellationToken cancellationToken,
         bool authenticate)
     {
+        using var disposeRequest = request;
         try
         {
             if (_http.DefaultRequestHeaders.Contains("Authorization") ||
@@ -468,7 +456,6 @@ public abstract class BaseResource
                 _http.DefaultRequestHeaders.Contains("Cookie"))
                 throw new ValidationException("HttpClient default headers must not contain Authorization, X-Api-Key, or Cookie. Configure credentials through AssinafyClientOptions instead.");
 
-            using var request = requestFactory();
             if (authenticate)
                 _authenticate?.Invoke(request);
             return await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -480,7 +467,10 @@ public abstract class BaseResource
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new NetworkException("Request timed out", ex);
+            // HttpClient.Timeout, or a cancellation the caller did not request (handler or transport).
+            // The caller's own cancellation keeps its platform exception type.
+            throw new NetworkException(
+                ex.InnerException is TimeoutException ? "Request timed out" : "Request was canceled by the transport", ex);
         }
     }
 
@@ -514,14 +504,14 @@ public abstract class BaseResource
         return new HttpRequestMessage(method, NormalizePath(path)) { Content = content };
     }
 
-    private static string NormalizePath(string path)
+    internal static string NormalizePath(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new ValidationException("Request path is required.");
-        if (Uri.TryCreate(path, UriKind.Absolute, out _))
+        if (path[0] is '/' or '\\' || path.Contains("://", StringComparison.Ordinal))
             throw new ValidationException("Request path must be relative to the configured API base URL.");
 
-        return path.TrimStart('/');
+        return path;
     }
 
     private static async Task<T> ParseEnvelopeAsync<T>(
@@ -616,7 +606,8 @@ public abstract class BaseResource
             return default!;
         }
 
-        return dataEl.Deserialize<T>(JsonOptions)!;
+        return dataEl.Deserialize<T>(JsonOptions) ??
+               (requireData ? throw new JsonException("Expected the API success envelope to contain non-null data.") : default!);
     }
 
     private static string? ReadMessage(JsonElement root)

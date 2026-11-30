@@ -104,7 +104,7 @@ public sealed class SignerDocumentListParams
     /// <summary>1-based page number; documented for list and retained as a search compatibility extension.</summary>
     public int? Page { get; set; }
 
-    /// <summary>Items per page; documented for list and retained as a search compatibility extension.</summary>
+    /// <summary>Items per page: 20 by default, at most 50; a larger value answers 50. Documented for list and retained as a search compatibility extension.</summary>
     public int? PerPage { get; set; }
 }
 

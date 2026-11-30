@@ -92,13 +92,15 @@ public sealed class UpdateSignerRequest
 /// <summary>Body for <c>PUT /documents/{document_id}/signers/confirm-data</c>.</summary>
 public sealed class ConfirmSignerDataRequest
 {
-    /// <summary>Legacy name field retained for older deployments; current confirmation accepts contact details and terms only. Set the name through workspace signer management.</summary>
+    /// <summary>Not sent: confirmation reads only the contact details and terms acceptance. Set the name with <c>Signers.UpdateAsync</c> before creating the assignment.</summary>
+    [Obsolete("Not sent by ConfirmDataAsync. Set the name with Signers.UpdateAsync before creating the assignment.")]
     public string? FullName { get; set; }
 
     /// <summary>Signer's email address to confirm or supply, or <see langword="null"/> to omit.</summary>
     public string? Email { get; set; }
 
-    /// <summary>Legacy identity field retained for older deployments; set the government ID through workspace signer management.</summary>
+    /// <summary>Not sent: confirmation reads only the contact details and terms acceptance. Set the CPF/CNPJ with <c>Signers.UpdateAsync</c> before creating the assignment.</summary>
+    [Obsolete("Not sent by ConfirmDataAsync. Set the CPF/CNPJ with Signers.UpdateAsync before creating the assignment.")]
     public string? GovernmentId { get; set; }
 
     /// <summary>Required for WhatsApp verification or notification. Saved when absent; otherwise it must match the signer.</summary>
@@ -112,6 +114,7 @@ public sealed class ConfirmSignerDataRequest
 }
 
 /// <summary>Legacy verification response model retained for compatibility. The current verification endpoint returns an envelope without data.</summary>
+[Obsolete("Use Signers.VerifyAsync. The API returns no data for a verification.")]
 public sealed record VerifyEmailResult
 {
     /// <summary>Whether the signer's email address is verified.</summary>

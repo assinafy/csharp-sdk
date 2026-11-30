@@ -14,9 +14,7 @@ public static class AccountNotificationSenderTypes
 
 /// <summary>
 /// A workspace account (organization). Returned by the account endpoints
-/// (<c>GET/POST /accounts</c>, <c>GET/PUT /accounts/{account_id}</c>). This is the
-/// full workspace object; the lighter <see cref="UserAccount"/> is the membership
-/// summary returned inside the login response.
+/// (<c>GET/POST /accounts</c>, <c>GET/PUT /accounts/{account_id}</c>).
 /// </summary>
 public sealed record Account
 {

@@ -181,9 +181,22 @@ public sealed class AssignmentResourceTests
         });
 
         result.Id.Should().Be("assignment-1");
-        var postBody = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
-        postBody.RootElement.GetProperty("method").GetString().Should().Be("virtual");
-        postBody.RootElement.GetProperty("signers").EnumerateArray().Should().HaveCount(2);
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1/assignments");
+        using var postBody = JsonDocument.Parse(handler.RequestBodies.Single());
+        postBody.RootElement.GetRawText().Should().Be("""{"method":"virtual","signers":[{"id":"s1"},{"id":"s2"}]}""");
+    }
+
+    [Fact]
+    public void SignerCapacities_MatchTheApiEnum()
+    {
+        typeof(SignerCapacities).GetFields().Select(field => (string)field.GetRawConstantValue()!).Should().Equal(
+            "Sign", "Approve", "Acknowledge", "Party", "Witness", "Intervening", "Receipt",
+            "IssuerEndorserGuarantor", "IssuerEndorserGuarantorSurety", "Surety", "PartySurety", "JointDebtor",
+            "PartyJointDebtor", "ContractingParty", "ContractedParty", "Landlord", "Tenant", "Buyer", "Seller",
+            "AttorneyInFact", "LegalRepresentative", "Employer", "Employee");
+        typeof(SignerCapacities).GetFields().Should().OnlyContain(field => field.Name == (string)field.GetRawConstantValue()!);
     }
 
     [Fact]
@@ -315,21 +328,5 @@ public sealed class AssignmentResourceTests
 
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
         body.RootElement.GetProperty("expires_at").ValueKind.Should().Be(JsonValueKind.Null);
-    }
-
-    [Fact]
-    public async Task ListWhatsAppNotifications_CallsDocumentedEndpoint()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Get, "/whatsapp-notifications",
-            FakeHttpMessageHandler.ApiOk(new[]
-            {
-                new { sent_at = 1710000000, header = "H", body = "B", buttons = Array.Empty<object>(), phone_number = "+5511999990001", signer_id = "s1" },
-            }));
-
-        var resource = CreateResource(handler);
-        var result = await resource.ListWhatsAppNotificationsAsync("doc-1", "assignment-1");
-
-        result.Should().ContainSingle(n => n.SignerId == "s1");
     }
 }

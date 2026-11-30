@@ -16,8 +16,8 @@ internal sealed class FlexibleStringJsonConverter : JsonConverter<string>
         {
             JsonTokenType.String => reader.GetString(),
             JsonTokenType.Number => ReadNumber(ref reader),
-            JsonTokenType.True => bool.TrueString,
-            JsonTokenType.False => bool.FalseString,
+            JsonTokenType.True => "true",
+            JsonTokenType.False => "false",
             JsonTokenType.Null => null,
             _ => throw new JsonException($"Cannot convert {reader.TokenType} to string."),
         };

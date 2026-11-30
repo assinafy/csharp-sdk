@@ -159,6 +159,42 @@ public sealed class EnvelopeResourceTests
         body.RootElement.GetProperty("id").GetString().Should().Be("doc");
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
         body.RootElement.GetProperty("signer_ids")[0].GetString().Should().Be("signer");
+        body.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "id", "signer_ids", "method", "expires_at", "copy_receiver_ids", "max_total_credits");
+    }
+
+    [Fact]
+    public async Task AddDocument_OmitsAnUnsetCeiling()
+    {
+        var handler = new FakeHttpMessageHandler();
+        Respond(handler, HttpMethod.Post, "/documents");
+        using var client = Client(handler);
+
+        await client.Envelopes.AddDocumentAsync("env", new() { Id = "doc", SignerIds = ["signer"] });
+
+        handler.RequestBodies.Single().Should().Be("""{"id":"doc","signer_ids":["signer"]}""");
+    }
+
+    [Fact]
+    public async Task CollectEntries_AreValidatedBeforeHttp()
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var client = Client(handler);
+        EnvelopeDocumentRequest Document(AssignmentEntryField field) => new()
+        {
+            Id = "doc", SignerIds = ["signer"], Method = "collect",
+            Entries = [new() { PageId = "page", Fields = [field] }],
+        };
+        var settings = new DisplaySettings { Left = 1, Top = 1, Width = 10, Height = 10, FontSize = 12 };
+
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.AddDocumentAsync("env",
+            Document(new() { SignerId = "signer", FieldId = "field" })));
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.AddDocumentAsync("env",
+            Document(new() { SignerId = " ", FieldId = "field", DisplaySettings = settings })));
+        var request = Request();
+        request.Documents = [Document(new() { SignerId = "signer", FieldId = "field", DisplaySettings = new() { Left = 1, Top = 1, Width = 0, Height = 10, FontSize = 12 } })];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
+        handler.Requests.Should().BeEmpty();
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public sealed partial class SignerResource : BaseResource
         : base(http, defaultAccountId, authenticate) { }
 
     /// <summary><c>POST /accounts/{account_id}/signers</c> — create a signer within the workspace.</summary>
+    /// <remarks>An undeliverable e-mail returns 400 <c>InvalidEmail</c>; an e-mail already used by another contact of the workspace returns 400.</remarks>
     /// <param name="request">New signer details; <c>FullName</c> is required and, when present, <c>Email</c> must be a valid address.</param>
     /// <param name="accountId">Workspace account to create the signer in; falls back to the client default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -66,6 +67,7 @@ public sealed partial class SignerResource : BaseResource
     }
 
     /// <summary><c>PUT /accounts/{account_id}/signers/{signer_id}</c> — update a signer. Verification integrity rules may block changing email or WhatsApp phone for in-flight signers.</summary>
+    /// <remarks>An undeliverable new e-mail returns 400 <c>InvalidEmail</c>; an e-mail already used by another contact of the workspace returns 400.</remarks>
     /// <param name="signerId">Signer to update.</param>
     /// <param name="request">Fields to update; when present, <c>Email</c> must be a valid address.</param>
     /// <param name="accountId">Workspace account that owns the signer; falls back to the client default.</param>
@@ -107,7 +109,7 @@ public sealed partial class SignerResource : BaseResource
 
     /// <summary>
     /// Convenience helper: page through <see cref="ListAsync"/> filtered by the email
-    /// (a server-side fuzzy <c>search</c>) and return the first exact, case-insensitive
+    /// (a server-side fuzzy <c>search</c>, 50 per page, the API maximum) and return the first exact, case-insensitive
     /// email match across all result pages, or <see langword="null"/> if none exists.
     /// </summary>
     /// <param name="email">Exact email address to match (case-insensitive); also used as the server-side search term.</param>
@@ -131,7 +133,7 @@ public sealed partial class SignerResource : BaseResource
                 new Dictionary<string, string?>
                 {
                     ["search"] = email,
-                    ["per-page"] = "100",
+                    ["per-page"] = "50",
                     ["page"] = page.ToString(),
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -219,6 +221,7 @@ public sealed partial class SignerResource : BaseResource
     /// <param name="verificationCode">The one-time code that was emailed to the signer.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A compatibility result reporting successful verification. The current operation returns no data.</returns>
+    [Obsolete("Use VerifyAsync. The API returns no data, so this result is not read from the response.")]
     public async Task<VerifyEmailResult> VerifyEmailAsync(
         string signerAccessCode,
         string verificationCode,
@@ -236,7 +239,8 @@ public sealed partial class SignerResource : BaseResource
     /// <c>PUT /documents/{document_id}/signers/confirm-data</c> — signer-facing endpoint:
     /// confirm the signer's email or WhatsApp number and optionally record terms acceptance.
     /// Virtual assignments require this call to succeed before <see cref="SigningResource.SignAsync"/>.
-    /// Set the name and government ID through workspace signer management; their request fields are retained for older deployments.
+    /// Only <c>email</c>, <c>whatsapp_phone_number</c>, and <c>has_accepted_terms</c> are sent. Set the name and
+    /// CPF/CNPJ with <see cref="UpdateAsync"/> before creating the assignment.
     /// </summary>
     /// <param name="documentId">Document the signer is party to.</param>
     /// <param name="signerAccessCode">The signer's per-assignment access code (issued with the signing link) that authorizes this self-service call.</param>
@@ -255,9 +259,7 @@ public sealed partial class SignerResource : BaseResource
         AssertOptionalEmail(request.Email);
 
         var body = new Dictionary<string, object?>();
-        if (request.FullName is not null) body["full_name"] = request.FullName;
         if (request.Email is not null) body["email"] = request.Email;
-        if (request.GovernmentId is not null) body["government_id"] = request.GovernmentId;
         if (request.WhatsAppPhoneNumber is not null) body["whatsapp_phone_number"] = request.WhatsAppPhoneNumber;
         if (request.HasAcceptedTerms.HasValue) body["has_accepted_terms"] = request.HasAcceptedTerms.Value;
 

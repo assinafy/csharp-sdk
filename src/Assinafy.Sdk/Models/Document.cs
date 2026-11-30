@@ -152,7 +152,7 @@ public record DocumentListItem
     [JsonPropertyName("declined_by")]
     public Signer? DeclinedBy { get; init; }
 
-    /// <summary>Workspace tags attached to the document.</summary>
+    /// <summary>Workspace tags attached to the document. Always empty when the signer reads it with their access code.</summary>
     [JsonPropertyName("tags")]
     public IReadOnlyList<Tag> Tags { get; init; } = [];
 
@@ -162,8 +162,8 @@ public record DocumentListItem
 
 /// <summary>
 /// Full document payload returned by single-document endpoints. Extends
-/// <see cref="DocumentListItem"/> with the detail-only <c>activities</c> and
-/// <c>current_signer</c> fields.
+/// <see cref="DocumentListItem"/> with the envelope expansion and, on signer reads, the
+/// <c>current_signer</c>, closed-access flag, and certified-copy availability.
 /// </summary>
 public sealed record DocumentDetails : DocumentListItem
 {
@@ -187,11 +187,12 @@ public sealed record DocumentDetails : DocumentListItem
     [JsonPropertyName("has_contract")]
     public bool? HasContract { get; init; }
 
-    /// <summary>The document's recorded activity (audit-log) entries, or <see langword="null"/> when not included.</summary>
+    /// <summary>Not part of the document payload; read the activity log with <c>Documents.ActivitiesAsync</c>.</summary>
+    [Obsolete("The document payload carries no activities. Use Documents.ActivitiesAsync.")]
     [JsonPropertyName("activities")]
     public IReadOnlyList<DocumentActivity>? Activities { get; init; }
 
-    /// <summary>The signer whose turn it currently is to sign, or <see langword="null"/> when none applies.</summary>
+    /// <summary>On signer reads, the access code's own signer with its <c>verification_method</c>, <c>notification_methods</c>, and <c>completed</c> (whether they have signed); a closed code returns only the ID and those fields. <see langword="null"/> on workspace reads.</summary>
     [JsonPropertyName("current_signer")]
     public AssignmentSigner? CurrentSigner { get; init; }
 
@@ -251,18 +252,18 @@ public sealed record PublicDocumentInfo
     public string? CreatedBy { get; init; }
 }
 
-/// <summary>Result of sending a one-time access token for a public document.</summary>
+/// <summary>Result of <c>PUT /v1/public/documents/{document_id}/send-token</c>: the signature request was accepted for resending, which does not confirm delivery.</summary>
 public sealed record SendDocumentTokenResult
 {
-    /// <summary>The public document the token grants access to.</summary>
+    /// <summary>The document whose signature request was resent.</summary>
     [JsonPropertyName("document")]
     public PublicDocumentInfo? Document { get; init; }
 
-    /// <summary>Delivery channel the token was sent over (<c>email</c>).</summary>
+    /// <summary>Delivery channel used (<c>email</c>).</summary>
     [JsonPropertyName("channel")]
     public string Channel { get; init; } = string.Empty;
 
-    /// <summary>The signer email address the token was sent to.</summary>
+    /// <summary>The signer e-mail address the request was resent to.</summary>
     [JsonPropertyName("recipient")]
     public string Recipient { get; init; } = string.Empty;
 }
@@ -383,12 +384,12 @@ public sealed class TemplateEditorField
 }
 
 /// <summary>
-/// Request to send a one-time access token for a public document
-/// (<c>PUT /v1/public/documents/{document_id}/send-token</c>).
+/// Body for <c>PUT /v1/public/documents/{document_id}/send-token</c>, which resends a signer
+/// this document's signature request by e-mail with its existing link.
 /// </summary>
 public sealed class SendDocumentTokenRequest
 {
-    /// <summary>Required. Email address of a signer of the document who has not signed yet.</summary>
+    /// <summary>Required. E-mail address of a signer of the document who has not signed yet and whose turn has come.</summary>
     public required string Recipient { get; set; }
 
     /// <summary>Required. Delivery channel; <see cref="SendDocumentTokenChannels.Email"/> is the only value the API accepts.</summary>
@@ -404,7 +405,7 @@ public sealed class DocumentActivityListParams
     /// <summary>1-based page number.</summary>
     public int? Page { get; set; }
 
-    /// <summary>Items per page, up to 100.</summary>
+    /// <summary>Items per page: 20 by default, at most 50; a larger value answers 50.</summary>
     public int? PerPage { get; set; }
 }
 

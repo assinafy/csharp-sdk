@@ -96,11 +96,30 @@ public sealed class WebhookResourceTests
             PerPage = 20,
         });
 
-        handler.Requests.Should().Contain(r => r.RequestUri!.PathAndQuery.Contains("/accounts/acc/webhooks"));
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/webhooks?per-page=20&delivered=false");
         result.Meta!.CurrentPage.Should().Be(1);
         result.Meta.PerPage.Should().Be(20);
         result.Meta.Total.Should().Be(2);
         result.Meta.LastPage.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RetryDispatch_PostsToTheEscapedDispatchAndReturnsIt()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, "/retry",
+            FakeHttpMessageHandler.ApiOk(new { id = "dispatch/1", @event = "document_ready" }));
+
+        var result = await CreateResource(handler).RetryDispatchAsync("dispatch/1");
+
+        result.Id.Should().Be("dispatch/1");
+        result.Event.Should().Be("document_ready");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/webhooks/dispatch%2F1/retry");
+        handler.RequestBodies.Single().Should().BeEmpty();
     }
 
     [Fact]

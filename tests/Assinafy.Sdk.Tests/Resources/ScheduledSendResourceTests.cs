@@ -87,6 +87,10 @@ public sealed class ScheduledSendResourceTests
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
         body.RootElement.GetProperty("documents")[0].GetProperty("copy_receiver_ids")[0].GetString().Should().Be("copy");
         body.RootElement.GetProperty("signers")[0].GetProperty("embedded").GetBoolean().Should().BeTrue();
+        body.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "name", "message", "signers", "documents", "max_total_credits", "send_at");
+        body.RootElement.GetProperty("documents")[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "id", "signer_ids", "copy_receiver_ids");
         body.RootElement.GetProperty("send_at").GetInt64().Should().Be(
             new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds());
     }
@@ -97,7 +101,7 @@ public sealed class ScheduledSendResourceTests
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/scheduled-sends", FakeHttpMessageHandler.ApiOk(new[]
         {
-            new { id = "scheduled", status = "failed", failure_reason = "No documents left" },
+            new { id = "scheduled", status = "failed", failure_reason = "No documents left", next_attempt_at = "2026-12-02T12:00:00Z" },
         }), headers: new Dictionary<string, string> { ["x-pagination-total-count"] = "21" });
         handler.AddJsonResponse(HttpMethod.Put, "/scheduled%2Fid/cancel",
             FakeHttpMessageHandler.ApiOk(new { id = "scheduled/id", status = "cancelled", processed_at = "2026-12-01T12:00:00Z" }));
@@ -108,6 +112,7 @@ public sealed class ScheduledSendResourceTests
         var page = await client.ScheduledSends.ListAsync(new Dictionary<string, string?> { ["document_id"] = "doc/id", ["page"] = "2" });
         page.Meta!.Total.Should().Be(21);
         page.Data.Single().FailureReason.Should().Be("No documents left");
+        page.Data.Single().NextAttemptAt.Should().Be("2026-12-02T12:00:00Z");
         (await client.ScheduledSends.CancelAsync("scheduled/id")).Status.Should().Be("cancelled");
         (await client.ScheduledSends.SendNowAsync("scheduled/id")).AssignmentId.Should().Be("assignment");
         handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(

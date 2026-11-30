@@ -124,32 +124,6 @@ public sealed class EndpointCoverageTests
         uri.Query.Should().Contain("search=c");
     }
 
-    [Fact]
-    public async Task Authentication_LinkSocialLogin_PostsProviderAndToken()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/auth/link-social-login",
-            FakeHttpMessageHandler.ApiOk(new { }));
-
-        var resource = new AuthenticationResource(Client(handler));
-        await resource.LinkSocialLoginAsync(new LinkSocialLoginRequest { Provider = "google", Token = "tok" });
-
-        var request = handler.Requests.Single(r => r.Method == HttpMethod.Post);
-        request.RequestUri!.AbsolutePath.Should().EndWith("/auth/link-social-login");
-        var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
-        body.RootElement.GetProperty("provider").GetString().Should().Be("google");
-        body.RootElement.GetProperty("token").GetString().Should().Be("tok");
-    }
-
-    [Fact]
-    public async Task Authentication_LinkSocialLogin_RequiresProviderAndToken()
-    {
-        var handler = new FakeHttpMessageHandler();
-        var resource = new AuthenticationResource(Client(handler));
-        await ((Func<Task>)(() => resource.LinkSocialLoginAsync(new LinkSocialLoginRequest { Provider = "", Token = "t" })))
-            .Should().ThrowAsync<ArgumentException>();
-    }
-
     // ---- Previously-untested methods ------------------------------------------------
 
     [Fact]
@@ -216,20 +190,6 @@ public sealed class EndpointCoverageTests
     }
 
     [Fact]
-    public async Task Authentication_RequestPasswordReset_PutsEmail()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Put, "/authentication/request-password-reset",
-            FakeHttpMessageHandler.ApiOk(new { email = "user@example.com" }));
-        var resource = new AuthenticationResource(Client(handler));
-
-        var result = await resource.RequestPasswordResetAsync(new RequestPasswordResetRequest { Email = "user@example.com" });
-
-        result.Email.Should().Be("user@example.com");
-        handler.Requests.Should().Contain(r => r.Method == HttpMethod.Put);
-    }
-
-    [Fact]
     public async Task Webhooks_Inactivate_PutsToInactivatePath()
     {
         var handler = new FakeHttpMessageHandler();
@@ -276,7 +236,9 @@ public sealed class EndpointCoverageTests
             "acc",
             request => request.Headers.Add("X-Api-Key", "must-not-leak"));
 
+#pragma warning disable CS0618 // Compatibility method must remain operational.
         var result = await resource.VerifyEmailAsync("code-1", "123456");
+#pragma warning restore CS0618
 
         result.IsEmailVerified.Should().BeTrue();
         result.Email.Should().BeNull();

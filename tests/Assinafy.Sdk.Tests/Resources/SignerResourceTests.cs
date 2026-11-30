@@ -124,18 +124,20 @@ public sealed class SignerResourceTests
         var resource = CreateResource(handler);
         var result = await resource.ConfirmDataWithResultAsync("doc-1", "access", new ConfirmSignerDataRequest
         {
+#pragma warning disable CS0618 // Not read by the confirmation; must not be sent.
             FullName = "John Doe",
-            Email = "john@example.com",
             GovernmentId = "12345678900",
+#pragma warning restore CS0618
+            Email = "john@example.com",
             WhatsAppPhoneNumber = "+5548999990000",
             HasAcceptedTerms = true,
         });
 
         result.GovernmentId.Should().Be("12345678900");
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
-        body.RootElement.GetProperty("full_name").GetString().Should().Be("John Doe");
+        body.RootElement.TryGetProperty("full_name", out _).Should().BeFalse();
         body.RootElement.GetProperty("email").GetString().Should().Be("john@example.com");
-        body.RootElement.GetProperty("government_id").GetString().Should().Be("12345678900");
+        body.RootElement.TryGetProperty("government_id", out _).Should().BeFalse();
         body.RootElement.GetProperty("whatsapp_phone_number").GetString()
             .Should().Be("+5548999990000");
         body.RootElement.GetProperty("has_accepted_terms").GetBoolean().Should().BeTrue();
@@ -170,6 +172,10 @@ public sealed class SignerResourceTests
 
         result.Should().NotBeNull();
         result!.Id.Should().Be("1");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be(
+            "/v1/accounts/test-account/signers?search=john%40example.com&per-page=50&page=1");
     }
 
     [Fact]
@@ -190,11 +196,17 @@ public sealed class SignerResourceTests
         handler.AddJsonResponse(HttpMethod.Get, "signer-access-code=access",
             FakeHttpMessageHandler.ApiOk(new { id = "signer-1", full_name = "Signer", has_signature = true }));
 
-        var resource = CreateResource(handler);
+        var resource = new SignerResource(
+            FakeHttpMessageHandler.CreateClient(handler),
+            "test-account",
+            request => request.Headers.Add("X-Api-Key", "must-not-leak"));
         var result = await resource.GetSelfAsync("access");
 
         result.HasSignature.Should().BeTrue();
-        handler.Requests.Should().Contain(r => r.RequestUri!.PathAndQuery.Contains("/signers/self"));
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/signers/self?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
     }
 
     [Fact]
@@ -239,5 +251,24 @@ public sealed class SignerResourceTests
         sent.RequestUri!.PathAndQuery.Should().Be(
             "/v1/documents/doc-1/signers/confirm-data?signer-access-code=access");
         sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CreateSigner_SendsGovernmentId()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
+            FakeHttpMessageHandler.ApiOk(new { id = "s1", full_name = "Ana", government_id = "12345678901" }));
+
+        var signer = await CreateResource(handler, "acc").CreateAsync(new CreateSignerRequest
+        {
+            FullName = "Ana",
+            Email = "ana@example.com",
+            GovernmentId = "123.456.789-01",
+        });
+
+        using var body = System.Text.Json.JsonDocument.Parse(handler.RequestBodies[^1]);
+        body.RootElement.GetProperty("government_id").GetString().Should().Be("123.456.789-01");
+        signer.GovernmentId.Should().Be("12345678901");
     }
 }

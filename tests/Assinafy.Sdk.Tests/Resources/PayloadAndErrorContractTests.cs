@@ -100,17 +100,15 @@ public sealed class PayloadAndErrorContractTests
         handler.AddJsonResponse(HttpMethod.Post, "/estimate-resend-cost",
             FakeHttpMessageHandler.ApiOk(new
             {
-                documents = 1,
-                credits = 0.45m,
-                total_credits = 0.45m,
-                has_sufficient_resources = true,
+                total = 0.45m,
+                has_sufficient_credits = true,
             }));
 
         var resource = new AssignmentResource(Client(handler));
         var result = await resource.EstimateResendCostAsync("doc-1", "asg-1", "sgn-1");
 
-        result.TotalCredits.Should().Be(0.45m);
-        result.HasSufficientResources.Should().BeTrue();
+        result.Total.Should().Be(0.45m);
+        result.HasSufficientCredits.Should().BeTrue();
         var request = handler.Requests.Last();
         request.Method.Should().Be(HttpMethod.Post);
         request.RequestUri!.PathAndQuery.Should().EndWith("/signers/sgn-1/estimate-resend-cost");
@@ -221,44 +219,6 @@ public sealed class PayloadAndErrorContractTests
         var resource = new SigningResource(Client(new FakeHttpMessageHandler()));
         var act = () => resource.DeclineMultipleAsync("code", Array.Empty<string>(), "reason");
         await act.Should().ThrowAsync<ValidationException>();
-    }
-
-    // ---- Authentication: api-keys CRUD + reset-password contract ----
-
-    [Fact]
-    public async Task ApiKeys_CrudHitDocumentedEndpoints()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/users/api-keys", FakeHttpMessageHandler.ApiOk(new { api_key = "new-key" }));
-        handler.AddJsonResponse(HttpMethod.Get, "/users/api-keys", FakeHttpMessageHandler.ApiOk(new { api_key = "masked" }));
-        handler.AddJsonResponse(HttpMethod.Delete, "/users/api-keys", FakeHttpMessageHandler.ApiOk(new { }));
-
-        var resource = new AuthenticationResource(Client(handler));
-        (await resource.CreateApiKeyAsync(new CreateApiKeyRequest { Password = "p" })).ApiKey.Should().Be("new-key");
-        (await resource.GetApiKeyAsync()).ApiKey.Should().Be("masked");
-        await resource.DeleteApiKeyAsync();
-
-        handler.Requests.Select(r => r.Method).Should()
-            .Contain(new[] { HttpMethod.Post, HttpMethod.Get, HttpMethod.Delete });
-    }
-
-    [Fact]
-    public async Task ResetPassword_AllowsOmittedToken()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Put, "/authentication/reset-password",
-            FakeHttpMessageHandler.ApiOk(new { email = "user@example.com" }));
-        var resource = new AuthenticationResource(Client(handler));
-
-        var result = await resource.ResetPasswordAsync(new ResetPasswordRequest
-        {
-            Email = "user@example.com",
-            NewPassword = "secret",
-        });
-
-        result.Email.Should().Be("user@example.com");
-        JsonDocument.Parse(handler.RequestBodies.Last()).RootElement.TryGetProperty("token", out _)
-            .Should().BeFalse();
     }
 
     // ---- Webhooks: null events guard ----

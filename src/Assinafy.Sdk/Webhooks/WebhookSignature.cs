@@ -19,7 +19,7 @@ public static class WebhookSignature
     /// Returns <see langword="true"/> when a delivery was signed with <paramref name="secret"/> and its
     /// timestamp falls within <paramref name="tolerance"/> of the current time.
     /// </summary>
-    /// <param name="secret">The endpoint's signing secret (<c>whsec_…</c>) from <c>GetEndpointSecretAsync</c>.</param>
+    /// <param name="secret">The endpoint's signing secret (<c>whsec_…</c>): returned when the endpoint is created, signing is enabled, or the secret is rotated, or read with an API key or user session.</param>
     /// <param name="webhookId">The <c>webhook-id</c> request header.</param>
     /// <param name="webhookTimestamp">The <c>webhook-timestamp</c> request header (Unix seconds).</param>
     /// <param name="signatureHeader">The <c>webhook-signature</c> request header: one or more space-separated <c>v1,&lt;base64&gt;</c> entries.</param>

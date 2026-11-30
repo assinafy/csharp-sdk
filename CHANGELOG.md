@@ -1,11 +1,45 @@
 # Changelog
 
+## [3.0.0] - 2026-11-30
+
+### Removed
+
+- The `net8.0` and `net9.0` targets. The package targets `net10.0` (.NET 10 LTS); .NET 8 and .NET 9
+  reached end of support on 2026-11-10.
+- `AssinafyClient.Authentication` with user login, password, two-factor, social-login and API-key
+  methods, and the `Users` two-factor methods with their models. Authenticate with an API key or an
+  OAuth access token; manage users and API keys in the Assinafy web app.
+
+### Added
+
+- `Documents.CancelAsync` cancels a document out for signature and keeps it.
+- `ApiException.Code` exposes the API error code, such as `DocumentClosed` or `FreePlanEmailLimit`.
+- `ScheduledSend.NextAttemptAt` and `SignerCapacities` constants for `SignAs`.
+
+### Changed
+
+- Scheduled sends, watchers, signer capacities, notification history and envelope reminder
+  estimates are documented as production operations.
+- `UploadAndRequestSignaturesAsync` resolves signers before uploading and reuses the workspace
+  contact with the same e-mail; a differing name, WhatsApp number or CPF/CNPJ throws
+  `ValidationException`.
+- `Documents.WaitUntilReadyAsync` treats `certificating` as ready and names terminal statuses.
+- `Signers.ConfirmDataAsync` sends only e-mail, WhatsApp number and terms acceptance; field
+  definition writes send only the documented properties. Unused request members are obsolete.
+- Credentials and idempotency keys must be visible ASCII; `FromConfig` rejects an API key together
+  with a token; a supplied `HttpClient` must use exactly the configured base address.
+- OAuth-route errors without an OAuth `error` keep the API message and details.
+- JSON booleans read into string properties are `true`/`false`; envelope collect entries are
+  validated before sending.
+- Response members the API does not return, `Signers.VerifyEmailAsync` and
+  `Signing.DownloadPublicAsync` are obsolete.
+
 ## [2.9.0] - 2026-11-24
 
 ### Added
 
-- Staging scheduled assignments and envelopes, with listing, cancellation and immediate sending.
-- Staging document watchers, signer capacities, delivery timestamps and envelope reminder estimates.
+- Scheduled assignments and envelopes, with listing, cancellation and immediate sending.
+- Document watchers, signer capacities, delivery timestamps and envelope reminder estimates.
 - Assignment signer capacities in creation, estimates and the upload helper.
 
 ### Fixed

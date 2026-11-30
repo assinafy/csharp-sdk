@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Net;
 using System.Text;
 using Assinafy.Sdk.Exceptions;
@@ -123,6 +124,128 @@ public sealed class TransportEdgeCaseTests
             response.Content.Headers.ContentType!.CharSet = "unsupported-charset";
             response.Headers.TryAddWithoutValidation("Retry-After", "30");
             return Task.FromResult(response);
+        }
+    }
+
+    [Theory]
+    [InlineData("/documents/doc-1")]
+    [InlineData("\\documents\\doc-1")]
+    [InlineData("https://other.example.com/v1/documents")]
+    public void RequestPath_MustBeRelativeOnEveryPlatform(string path)
+    {
+        var act = () => BaseResource.NormalizePath(path);
+
+        act.Should().Throw<ValidationException>();
+        BaseResource.NormalizePath("documents/doc-1?page=1").Should().Be("documents/doc-1?page=1");
+    }
+
+    [Fact]
+    public void BooleanCoercedToString_UsesJsonSpelling()
+    {
+        JsonSerializer.Deserialize<string>("true", BaseResource.JsonOptions).Should().Be("true");
+        JsonSerializer.Deserialize<string>("false", BaseResource.JsonOptions).Should().Be("false");
+    }
+
+    [Fact]
+    public async Task HttpClientTimeout_SurfacesNetworkException()
+    {
+        using var http = new HttpClient(new NeverRespondingHandler())
+        {
+            BaseAddress = new Uri("https://api.assinafy.com.br/v1/"),
+            Timeout = TimeSpan.FromMilliseconds(50),
+        };
+
+        var act = () => new DocumentResource(http, "acc").GetAsync("doc-1");
+
+        await act.Should().ThrowAsync<NetworkException>().WithMessage("Request timed out");
+    }
+
+    [Fact]
+    public async Task CallerCancellation_KeepsOperationCanceledException()
+    {
+        using var http = new HttpClient(new NeverRespondingHandler())
+        {
+            BaseAddress = new Uri("https://api.assinafy.com.br/v1/"),
+        };
+        using var cancellation = new CancellationTokenSource();
+        var call = new DocumentResource(http, "acc").GetAsync("doc-1", cancellationToken: cancellation.Token);
+        cancellation.Cancel();
+
+        await ((Func<Task>)(() => call)).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task TransportCancellation_NotRequestedByTheCaller_IsANetworkException()
+    {
+        using var http = new HttpClient(new CancellingHandler()) { BaseAddress = new Uri("https://api.assinafy.com.br/v1/") };
+
+        var act = () => new DocumentResource(http, "acc").GetAsync("doc-1");
+
+        await act.Should().ThrowAsync<NetworkException>().WithMessage("Request was canceled by the transport");
+    }
+
+    [Fact]
+    public async Task OAuthRoute_EnvelopeStyleError_KeepsMessageAndCode()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, "/oauth/token",
+            new { status = 429, message = "Too many attempts", code = "FreePlanEmailLimit" },
+            HttpStatusCode.TooManyRequests);
+
+        var act = () => new OAuthResource(FakeHttpMessageHandler.CreateClient(handler)).RefreshTokenAsync(
+            new OAuthRefreshRequest { RefreshToken = "refresh", ClientId = "client-1" });
+
+        var error = (await act.Should().ThrowAsync<ApiException>()).Which;
+        error.Should().NotBeOfType<OAuthException>();
+        error.StatusCode.Should().Be(429);
+        error.ApiMessage.Should().Be("Too many attempts");
+        error.Code.Should().Be("FreePlanEmailLimit");
+    }
+
+    [Theory]
+    [InlineData("{\"status\":400,\"message\":\"Closed\",\"code\":\"DocumentClosed\"}", "DocumentClosed")]
+    [InlineData("{\"status\":400,\"message\":\"Closed\",\"code\":7}", null)]
+    [InlineData("{\"status\":400,\"message\":\"Closed\",\"data\":[]}", null)]
+    [InlineData("{\"status\":400,\"message\":\"Closed\"}", null)]
+    public async Task ApiException_ExposesTheTopLevelErrorCode(string body, string? expected)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddRawResponse(HttpMethod.Get, "/documents/doc-1", body, HttpStatusCode.BadRequest);
+
+        var act = () => new DocumentResource(FakeHttpMessageHandler.CreateClient(handler), "acc").GetAsync("doc-1");
+
+        (await act.Should().ThrowAsync<ApiException>()).Which.Code.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task RetryAfter_AcceptsAnHttpDate()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/documents/doc-1",
+            new { status = 503, message = "Rendering", code = "SignedRenderPending" },
+            HttpStatusCode.ServiceUnavailable,
+            new Dictionary<string, string> { ["Retry-After"] = DateTimeOffset.UtcNow.AddDays(1).ToString("R") });
+
+        var act = () => new DocumentResource(FakeHttpMessageHandler.CreateClient(handler), "acc").GetAsync("doc-1");
+
+        var error = (await act.Should().ThrowAsync<ApiException>()).Which;
+        error.RetryAfter.Should().BeGreaterThan(TimeSpan.FromHours(23));
+        error.Code.Should().Be("SignedRenderPending");
+    }
+
+    private sealed class CancellingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new TaskCanceledException("handler gave up");
+    }
+
+    private sealed class NeverRespondingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("unreachable");
         }
     }
 }

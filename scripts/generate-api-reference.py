@@ -77,7 +77,7 @@ def generate(spec, previous):
 
 
 if __name__ == "__main__":
-    specification = json.loads(SPEC_PATH.read_text())
-    output = generate(specification, REFERENCE.read_text())
+    specification = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+    output = generate(specification, REFERENCE.read_text(encoding="utf-8"))
     assert generate(specification, output) == output, "Generation must be idempotent"
-    REFERENCE.write_text(output)
+    REFERENCE.write_text(output, encoding="utf-8")

@@ -8,6 +8,14 @@ updates:
     commit-message:
       prefix: ci
 
+  # Keep the global.json SDK pin on the latest .NET 10 patch.
+  - package-ecosystem: dotnet-sdk
+    directory: "/"
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+
   # Keep NuGet dependencies (Microsoft.Extensions.*, test packages) current.
   - package-ecosystem: nuget
     directory: "/"
@@ -24,7 +32,7 @@ updates:
       # README documents); the shipped package has no dependencies. Majors move by hand
       # with the .NET LTS the tests target; patches still auto-bump.
       - dependency-name: Microsoft.Extensions.*
-        update-types: [version-update:semver-major]
+        update-types: ["version-update:semver-major"]
     groups:
       microsoft-extensions:
         patterns:

@@ -87,7 +87,7 @@ public sealed record SignerCapacity
     [JsonPropertyName("signer_id")]
     public string SignerId { get; init; } = string.Empty;
 
-    /// <summary>Capacity set at assignment creation; Sign when none was specified.</summary>
+    /// <summary>Capacity from <see cref="SignerCapacities"/> set at assignment creation; Sign when none was specified.</summary>
     [JsonPropertyName("sign_as")]
     public string SignAs { get; init; } = string.Empty;
 }
@@ -247,6 +247,83 @@ public static class SignerChannels
 }
 
 /// <summary>
+/// Allowed values for a signer's <c>sign_as</c> capacity (see <see cref="SignerRef.SignAs"/>). Any value
+/// other than <c>Sign</c> prints on the signer's row of the certificate page as the sender's statement.
+/// Values are matched exactly; anything else answers 400.
+/// </summary>
+public static class SignerCapacities
+{
+    /// <summary>Plain signing; the default when no capacity is sent.</summary>
+    public const string Sign = "Sign";
+
+    /// <summary>Signs to approve.</summary>
+    public const string Approve = "Approve";
+
+    /// <summary>Signs to acknowledge.</summary>
+    public const string Acknowledge = "Acknowledge";
+
+    /// <summary>Signs as a party.</summary>
+    public const string Party = "Party";
+
+    /// <summary>Signs as a witness.</summary>
+    public const string Witness = "Witness";
+
+    /// <summary>Signs as an intervening party.</summary>
+    public const string Intervening = "Intervening";
+
+    /// <summary>Signs to acknowledge receipt.</summary>
+    public const string Receipt = "Receipt";
+
+    /// <summary>Signs as issuer, endorser or guarantor.</summary>
+    public const string IssuerEndorserGuarantor = "IssuerEndorserGuarantor";
+
+    /// <summary>Signs as issuer, endorser, guarantor or surety.</summary>
+    public const string IssuerEndorserGuarantorSurety = "IssuerEndorserGuarantorSurety";
+
+    /// <summary>Signs as a surety.</summary>
+    public const string Surety = "Surety";
+
+    /// <summary>Signs as a party and surety.</summary>
+    public const string PartySurety = "PartySurety";
+
+    /// <summary>Signs as a joint debtor.</summary>
+    public const string JointDebtor = "JointDebtor";
+
+    /// <summary>Signs as a party and joint debtor.</summary>
+    public const string PartyJointDebtor = "PartyJointDebtor";
+
+    /// <summary>Signs as the contracting party.</summary>
+    public const string ContractingParty = "ContractingParty";
+
+    /// <summary>Signs as the contracted party.</summary>
+    public const string ContractedParty = "ContractedParty";
+
+    /// <summary>Signs as the landlord.</summary>
+    public const string Landlord = "Landlord";
+
+    /// <summary>Signs as the tenant.</summary>
+    public const string Tenant = "Tenant";
+
+    /// <summary>Signs as the buyer.</summary>
+    public const string Buyer = "Buyer";
+
+    /// <summary>Signs as the seller.</summary>
+    public const string Seller = "Seller";
+
+    /// <summary>Signs as an attorney-in-fact.</summary>
+    public const string AttorneyInFact = "AttorneyInFact";
+
+    /// <summary>Signs as a legal representative.</summary>
+    public const string LegalRepresentative = "LegalRepresentative";
+
+    /// <summary>Signs as the employer.</summary>
+    public const string Employer = "Employer";
+
+    /// <summary>Signs as the employee.</summary>
+    public const string Employee = "Employee";
+}
+
+/// <summary>
 /// Reference to an existing signer to include in a <see cref="CreateAssignmentRequest"/>, with
 /// optional per-signer verification, notification, and ordering settings. A bare signer-ID string
 /// converts implicitly to a <see cref="SignerRef"/>.
@@ -256,7 +333,7 @@ public sealed class SignerRef
     /// <summary>The ID of an existing signer in the account.</summary>
     public string? Id { get; set; }
 
-    /// <summary>Capacity printed on the certificate page as the sender's statement, for example Witness or LegalRepresentative. Null means Sign. Staging availability; fixed at assignment creation.</summary>
+    /// <summary>Capacity from <see cref="SignerCapacities"/>, printed on the certificate page as the sender's statement. Null means Sign. Matched exactly; anything else answers 400. Fixed at assignment creation.</summary>
     public string? SignAs { get; set; }
 
     /// <summary>Verification method from <see cref="SignerChannels"/>. Inferred from the notification method when omitted; defaults to <c>Email</c> when neither is specified. <c>DigitalCertificate</c> requires a <c>virtual</c> assignment.</summary>
@@ -462,28 +539,32 @@ public sealed record ResendNotificationResult
 /// <summary>
 /// Cost estimate for resending a signature request: total credits, their breakdown, the available
 /// credit balance, and whether it is sufficient. A reminder consumes no document.
-/// Other cost fields are retained for deployments returning the assignment-cost shape.
 /// </summary>
 public sealed record ResendCostEstimate
 {
     /// <summary>Documents consumed from the plan allowance.</summary>
     [JsonPropertyName("documents")]
+    [Obsolete("A reminder consumes no document; this is never returned.")]
     public int Documents { get; init; }
 
     /// <summary>Total notification credits needed.</summary>
     [JsonPropertyName("credits")]
+    [Obsolete("Never returned for a reminder; use Total.")]
     public decimal Credits { get; init; }
 
     /// <summary>Whether an extra document must be charged from credits.</summary>
     [JsonPropertyName("needs_extra_document")]
+    [Obsolete("A reminder consumes no document; this is never returned.")]
     public bool NeedsExtraDocument { get; init; }
 
     /// <summary>Credits charged for an extra document.</summary>
     [JsonPropertyName("extra_document_cost")]
+    [Obsolete("A reminder consumes no document; this is never returned.")]
     public decimal ExtraDocumentCost { get; init; }
 
     /// <summary>Total credits required.</summary>
     [JsonPropertyName("total_credits")]
+    [Obsolete("Never returned for a reminder; use Total.")]
     public decimal TotalCredits { get; init; }
 
     /// <summary>Total credits needed for the reminder, equal to the sum of the breakdown costs.</summary>
@@ -496,6 +577,7 @@ public sealed record ResendCostEstimate
 
     /// <summary>The account's current document balance.</summary>
     [JsonPropertyName("document_balance")]
+    [Obsolete("A reminder consumes no document; use AvailableCreditBalance.")]
     public decimal DocumentBalance { get; init; }
 
     /// <summary>The account's available credits, or <see langword="null"/> when credits are unlimited or the balance is not reported.</summary>
@@ -512,6 +594,7 @@ public sealed record ResendCostEstimate
 
     /// <summary>Whether the account has enough documents and credits.</summary>
     [JsonPropertyName("has_sufficient_resources")]
+    [Obsolete("Never returned for a reminder; use HasSufficientCredits.")]
     public bool HasSufficientResources { get; init; }
 
     /// <summary>Whether the account has enough credits for the reminder, including unlimited-credit plans.</summary>
@@ -520,10 +603,12 @@ public sealed record ResendCostEstimate
 
     /// <summary>Machine-readable reason resources are insufficient, or <see langword="null"/>.</summary>
     [JsonPropertyName("blocking_reason")]
+    [Obsolete("Never returned for a reminder; use HasSufficientCredits.")]
     public string? BlockingReason { get; init; }
 
     /// <summary>Human-readable explanation accompanying the estimate, or <see langword="null"/>.</summary>
     [JsonPropertyName("message")]
+    [Obsolete("Never returned for a reminder; use HasSufficientCredits.")]
     public string? Message { get; init; }
 }
 
@@ -587,7 +672,7 @@ public sealed record WhatsAppNotificationButton
     [JsonPropertyName("text")]
     public string Text { get; init; } = string.Empty;
 
-    /// <summary>The link the button opens (in sandbox/stage this includes access/verification codes for simulating the signing flow), or <see langword="null"/>.</summary>
+    /// <summary>The link the button opens, or <see langword="null"/>. It can carry signer access or verification codes; never log it.</summary>
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 

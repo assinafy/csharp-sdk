@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `5822edb443591eca587ed893b1741e5b02f42e65ccfb73828099e1c0012efe85`
+- Snapshot SHA-256: `b1be82b59fa19f60878b2fb76506a20fd77bf3fdf83a3e33aff598141909641b`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 147 documented production operations across 112 paths, 62 component schemas, and 31 webhook event payloads.
+- API surface: 158 documented production operations across 121 paths, 63 component schemas, and 35 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -91,8 +91,11 @@ An API key is a long-lived secret with full workspace access. Use it only from a
 | C# / .NET | `Assinafy.Sdk` | `dotnet add package Assinafy.Sdk` | [csharp-sdk](https://github.com/assinafy/csharp-sdk) |
 | Java | `com.assinafy:assinafy-sdk` | GitHub Packages — see below | [java-sdk](https://github.com/assinafy/java-sdk) |
 | PHP | `assinafy/php-sdk` | `composer require assinafy/php-sdk` | [php-sdk](https://github.com/assinafy/php-sdk) |
+| Object Pascal | `assinafy/object-pascal-sdk` | Clone the repository and add `src` to your compiler's unit and include paths | [object-pascal-sdk](https://github.com/assinafy/object-pascal-sdk) |
 
 Runtime floors are current-generation: Node 22+, Python 3.10+, Ruby 3.2+, Go 1.26+, Rust 1.86+, .NET 8+, JDK 25, PHP 8.2+.
+
+The Object Pascal SDK is distributed directly through GitHub and tested with Free Pascal 3.2.2 on Linux and macOS. Support for Delphi 12 or later on Windows is experimental.
 
 ### Which Java package?
 
@@ -380,6 +383,8 @@ https://auth.assinafy.com.br/oauth/authorize
 | `resource` | `https://api.assinafy.com.br`, naming the API the token is for. Recommended |
 | `nonce` | Optional, echoed in the `id_token` when you request `openid` |
 
+A user who has no Assinafy account yet creates one in the Assinafy web app first: signup is not an API call an application can make, as a captcha protects it. Then send them to the authorization server again. In a mobile app, open the signup page and the authorization URL in the system browser (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), never in an embedded web view.
+
 If the `client_id` or `redirect_uri` is wrong, the user is **not** sent back to you: the authorization server shows an error on its own page, because redirecting to an unverified address would be unsafe. Users reporting that they are stuck on an Assinafy error page usually means one of those two values is wrong.
 
 #### 3. Handle the return
@@ -654,7 +659,7 @@ When you create the assignment, mark each signer that will sign inside your app 
 }
 ```
 
-- Embedded signers use the `Email` or `Whatsapp` verification method.
+- Embedded signers use the `Email` or `Whatsapp` verification method. A digital certificate or an identity check doesn't run inside a frame, so a signer verified that way can't be embedded: the request answers `400`.
 - In the assignment's `signing_urls`, your backend gets no link for an embedded signer. Their entry looks like this:
 
 ```json
@@ -848,8 +853,8 @@ The SDK hands these events to your `on` handlers with the same names and payload
 | Event | Payload | When |
 |---|---|---|
 | `ready` | `{document_id, signer_id}` | The handshake passed: the frame verified your origin and now shows the code screen or the signing screen. Posted again after the frame reloads |
-| `signed` | `{document_id, signer_id, via}` | The signer completed. `via` is `"embed"` when they signed in the frame or `"external"` when they finished elsewhere, for example from the invitation |
-| `declined` | `{document_id, signer_id, via}` | The signer declined, or the document was declined by someone else |
+| `signed` | `{document_id, signer_id, via, document_ids?}` | The signer completed. `via` is `"embed"` when they signed in the frame or `"external"` when they finished elsewhere, for example from the invitation. `document_ids` comes only with an envelope session the signer finished in the frame: the documents they signed there |
+| `declined` | `{document_id, signer_id, via, document_ids?}` | The signer declined, or the document was declined by someone else. `document_ids` as for `signed`: the documents they declined there |
 | `resize` | `{height}` | The content height changed |
 | `error` | `{code, message}` | See the codes below |
 
@@ -908,7 +913,7 @@ Send several documents to the same signers at once. Each document keeps its own 
 
 ### Availability
 
-Creating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.
+Creating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. Scheduling an envelope (**Schedule an envelope**, `POST /v1/accounts/{accountId}/scheduled-sends`) needs it when scheduled and again when the envelope is sent. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.
 
 ### Creating
 
@@ -916,7 +921,7 @@ Creating an envelope needs the Envelopes feature on the workspace's plan (added 
 
 ### Invitations and signing
 
-One invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.
+One invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` prices that reminder first, sending nothing: one document's reminder, whatever the number of documents, free by e-mail and charged by WhatsApp unless the plan prices them otherwise. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.
 
 ### Embedded signers
 
@@ -928,7 +933,7 @@ A signer sent with `embedded: true` signs inside your app, as on an assignment, 
 
 ### Changing and deleting
 
-`PATCH /v1/accounts/{accountId}/envelopes/{envelopeId}` renames an envelope, changes its message or puts its documents in a new order (`document_ids`). Nothing is sent: the reads and every notice from then on follow the change. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents` adds a document to an open envelope for some of its signers, checked as on creation and charging only its digital-certificate signatures (the envelope paid for its document and its signers' notifications and identity checks), up to 20 documents in all: each of them is sent the envelope's invitation again, with the link of their first invitation, now listing it (`409` with code `EnvelopeClosed` once every document is closed). No one new joins an envelope once it was sent. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` takes an open document out: it is cancelled, its people are told, and the other documents carry on (`409` with code `DocumentClosed` for a document already closed). The links sent from it keep opening the rest. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}` deletes an envelope once every document of it is closed (`409` with code `EnvelopeOpen` before): its documents stay as ordinary documents.
+`PATCH /v1/accounts/{accountId}/envelopes/{envelopeId}` renames an envelope, changes its message or puts its documents in a new order (`document_ids`). Nothing is sent: the reads and every notice from then on follow the change. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents` adds a document to an open envelope for some of its signers, checked as on creation and charging only its digital-certificate signatures (the envelope paid for its document and its signers' notifications and identity checks), up to 20 documents at a time and 60 over its life, ones taken out included: each of them is sent the envelope's invitation again, with the link of their first invitation, now listing it (`409` with code `EnvelopeClosed` once every document is closed). No one new joins an envelope once it was sent. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` takes an open document out: it is cancelled, its people are told, and the other documents carry on (`409` with code `DocumentClosed` for a document already closed). The links sent from it keep opening the rest. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}` deletes an envelope once every document of it is closed (`409` with code `EnvelopeOpen` before): its documents stay as ordinary documents.
 
 ### Deleting the workspace
 
@@ -1015,6 +1020,8 @@ The notification method is what delivers the signing invitation to the signer. E
 |------|------------------|
 | Pro | 0.4 credits |
 | Other plans and enterprise contracts | 0.45 credits |
+
+**Requests sent by email also appear in the signer's Assinafy account.** Anyone who logs in to Assinafy and has confirmed their email address by typing the code Assinafy sends to it sees, in their account, the signature requests sent by `Email` to that address, from every workspace. The confirmation is needed once, and the link in the same email does not give it; a password reset or a change of address ends it, and requests that ended before it are not listed. A request verified by `Email` can be signed from there without the emailed code: the signer's logged-in Assinafy session confirms their identity instead, and the certificate page records it that way. Requests with any other verification method still go through that method's check. The assignment itself is unchanged, but a signer who signs this way sends no `signer_email_verified` webhook, since they never type the code: rely on `signer_signed_document` rather than on the verification.
 
 ### Coupling rules
 
@@ -1221,70 +1228,61 @@ User account endpoints.
 
 ## SDK method index
 
-Staging methods and payloads are documented in [STAGING.md](STAGING.md).
-
 | Resource | Method | Full signature | Summary |
 |---|---|---|---|
 | AccountResource | `ListAsync` | `Task<IReadOnlyList<Account>> ListAsync(CancellationToken cancellationToken = default)` | GET /accounts — list the workspace accounts the authenticated user belongs to. |
-| AccountResource | `CreateAsync` | `Task<Account> CreateAsync( CreateAccountRequest request, CancellationToken cancellationToken = default)` | POST /accounts — create a new workspace account owned by the authenticated user. |
-| AccountResource | `GetAsync` | `Task<Account> GetAsync( string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id} — retrieve a workspace account the user belongs to. |
-| AccountResource | `UpdateAsync` | `Task<Account> UpdateAsync( UpdateAccountRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id} — update a workspace account's profile. Only non-null request properties are sent. |
-| AccountResource | `DeleteAsync` | `Task DeleteAsync( bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id} — delete a workspace account. When is (default) the API returns 400 with a restrictions list if the workspace has an active paid subscription; pass to cancel any active subscription automatically and delete immediately. |
-| AccountResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync( string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/theme — retrieve the account's branding theme (name, colors, and logo URL). |
-| AccountResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync( DocumentStatsParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/stats — retrieve the account's document KPI series. |
-| AccountResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync( string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/logo — download the account logo image binary. Throws 404 when no logo is set. |
-| AccountResource | `UploadLogoAsync` | `Task UploadLogoAsync( Stream imageStream, string fileName, string contentType = "image/png", string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/logo — upload or replace the account logo image (multipart file field). |
-| AccountResource | `DeleteLogoAsync` | `Task DeleteLogoAsync( string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/logo — remove the account logo image. |
+| AccountResource | `CreateAsync` | `Task<Account> CreateAsync(CreateAccountRequest request, CancellationToken cancellationToken = default)` | POST /accounts — create a new workspace account owned by the authenticated user. |
+| AccountResource | `GetAsync` | `Task<Account> GetAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id} — retrieve a workspace account the user belongs to. |
+| AccountResource | `UpdateAsync` | `Task<Account> UpdateAsync(UpdateAccountRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id} — update a workspace account's profile. Only non-null request properties are sent. |
+| AccountResource | `DeleteAsync` | `Task DeleteAsync(bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id} — delete a workspace account. When force is false (default) the API returns 400 with a restrictions list if the workspace has an active paid subscription; pass true to cancel any active subscription automatically and delete immediately. |
+| AccountResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/theme — retrieve the account's branding theme (name, colors, and logo URL). |
+| AccountResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync(DocumentStatsParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/stats — retrieve the account's document KPI series. |
+| AccountResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/logo — download the account logo image binary. Throws 404 when no logo is set. |
+| AccountResource | `UploadLogoAsync` | `Task UploadLogoAsync(Stream imageStream, string fileName, string contentType = "image/png", string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/logo — upload or replace the account logo image (multipart file field). |
+| AccountResource | `DeleteLogoAsync` | `Task DeleteLogoAsync(string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/logo — remove the account logo image. |
 | AccountResource | `GetWithSigningFeaturesAsync` | `Task<Account> GetWithSigningFeaturesAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}?expand=signing_features — read the workspace and the signing features its plan allows. |
 | AccountResource | `GetUsageAsync` | `Task<AccountUsage> GetUsageAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/usage — read plan and allowance balances, without prices or payments. Third-party OAuth applications receive 403. |
 | AccountResource | `GetNotificationPolicyAsync` | `Task<NotificationPolicy> GetNotificationPolicyAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/notification-policy — read workspace notification rules and whether the user can edit them. Unavailable to third-party OAuth applications. |
 | AccountResource | `UpdateNotificationPolicyAsync` | `Task<NotificationPolicy> UpdateNotificationPolicyAsync(UpdateNotificationPolicyRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/notification-policy — merge selected workspace notification rules. Owners only; third-party OAuth applications receive 403. |
-| AssignmentResource | `ListAsync` | `Task<PaginatedResult<Assignment>> ListAsync( AssignmentListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /assignments — list workspace assignments, oldest first by default. Sends the explicit or configured account ID; an OAuth token can supply its bound workspace when neither is set. Non-OAuth requests require an account ID. |
-| AssignmentResource | `CreateAsync` | `Task<Assignment> CreateAsync( string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{document_id}/assignments — create a signature assignment binding signers to a document. |
-| AssignmentResource | `EstimateCostAsync` | `Task<AssignmentCostEstimate> EstimateCostAsync( string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/estimate-cost — preview the credit cost of CreateAsync before committing. |
-| AssignmentResource | `ResetExpirationAsync` | `Task<Assignment> ResetExpirationAsync( string documentId, string assignmentId, string? expiresAt, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reset-expiration — set or clear the assignment's expiration date. |
-| AssignmentResource | `ResendNotificationAsync` | `Task<ResendNotificationResult> ResendNotificationAsync( string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend — resend the signature notification (email or WhatsApp) for a specific signer. |
-| AssignmentResource | `EstimateResendCostAsync` | `Task<ResendCostEstimate> EstimateResendCostAsync( string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost — preview the credit cost of ResendNotificationAsync. |
-| AssignmentResource | `ListWhatsAppNotificationsAsync` | `Task<IReadOnlyList<WhatsAppNotification>> ListWhatsAppNotificationsAsync( string documentId, string assignmentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications — list the rendered WhatsApp template messages dispatched for an assignment. |
-| AssignmentResource | `GetIdentityReviewAsync` | `Task<SignerIdentityReview> GetIdentityReviewAsync( string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification — get the account-facing identity review, evidence summary, checks, and available image names. |
-| AssignmentResource | `DownloadIdentityReviewImageAsync` | `Task<byte[]> DownloadIdentityReviewImageAsync( string documentId, string assignmentId, string signerId, string name, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name} — fetch evidence directly from the provider while the verification is InReview. Returns 404 after a decision. Third-party OAuth applications cannot fetch evidence. |
-| AssignmentResource | `DecideIdentityReviewAsync` | `Task<SignerIdentityReview> DecideIdentityReviewAsync( string documentId, string assignmentId, string signerId, DecideIdentityReviewRequest request, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review — approve or reject an InReview verification on a pending_signature or pending_identity_review document. |
-| AuthenticationResource | `LoginAsync` | `Task<AuthenticationResult> LoginAsync( LoginRequest request, CancellationToken cancellationToken = default)` | POST /login — exchange email and password for an access token and account list. For a user with two-factor enabled the result carries AuthenticationResult.MfaToken instead; complete it with VerifyMfaAsync. |
-| AuthenticationResource | `VerifyMfaAsync` | `Task<AuthenticationResult> VerifyMfaAsync( VerifyMfaRequest request, CancellationToken cancellationToken = default)` | POST /authentication/mfa/verify — exchange the AuthenticationResult.MfaToken from login and an authenticator or recovery code for an access token. The challenge is single-use and expires five minutes after login; 401 means it expired, was used, or too many codes were tried. |
-| AuthenticationResource | `SocialLoginAsync` | `Task<AuthenticationResult> SocialLoginAsync( SocialLoginRequest request, CancellationToken cancellationToken = default)` | POST /authentication/social-login — exchange a third-party provider token (e.g. Google) for an Assinafy access token. |
-| AuthenticationResource | `LinkSocialLoginAsync` | `Task LinkSocialLoginAsync( LinkSocialLoginRequest request, CancellationToken cancellationToken = default)` | POST /auth/link-social-login — link a social-login provider (e.g. Google) to the currently authenticated user. The API accepts either a bearer token or an API key. |
-| AuthenticationResource | `CreateApiKeyAsync` | `Task<ApiKeyResult> CreateApiKeyAsync( CreateApiKeyRequest request, CancellationToken cancellationToken = default)` | POST /users/api-keys — generate a personal API key. Replaces any previous key for the user. |
-| AuthenticationResource | `GetApiKeyAsync` | `Task<ApiKeyResult> GetApiKeyAsync(CancellationToken cancellationToken = default)` | GET /users/api-keys — fetch a masked representation of the user's current API key. |
-| AuthenticationResource | `DeleteApiKeyAsync` | `Task DeleteApiKeyAsync(CancellationToken cancellationToken = default)` | DELETE /users/api-keys — revoke the user's current API key. |
-| AuthenticationResource | `ChangePasswordAsync` | `Task<EmailResult> ChangePasswordAsync( ChangePasswordRequest request, CancellationToken cancellationToken = default)` | PUT /authentication/change-password — change the user's password while authenticated. |
-| AuthenticationResource | `RequestPasswordResetAsync` | `Task<EmailResult> RequestPasswordResetAsync( RequestPasswordResetRequest request, CancellationToken cancellationToken = default)` | PUT /authentication/request-password-reset — email the user a password reset token. |
-| AuthenticationResource | `ResetPasswordAsync` | `Task<EmailResult> ResetPasswordAsync( ResetPasswordRequest request, CancellationToken cancellationToken = default)` | PUT /authentication/reset-password — set a new password, optionally using the reset token from RequestPasswordResetAsync. |
-| ContractResource | `ListAsync` | `Task<PaginatedResult<DocumentContract>> ListAsync( IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/contracts — list tracked contracts, including after the plan lapses. |
+| AssignmentResource | `ListAsync` | `Task<PaginatedResult<Assignment>> ListAsync(AssignmentListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /assignments — list workspace assignments, oldest first by default. Sends the explicit or configured account ID; an OAuth token can supply its bound workspace when neither is set. Non-OAuth requests require an account ID. |
+| AssignmentResource | `CreateAsync` | `Task<Assignment> CreateAsync(string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{document_id}/assignments — create a signature assignment binding signers to a document. |
+| AssignmentResource | `EstimateCostAsync` | `Task<AssignmentCostEstimate> EstimateCostAsync(string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/estimate-cost — preview the credit cost of CreateAsync before committing. |
+| AssignmentResource | `ResetExpirationAsync` | `Task<Assignment> ResetExpirationAsync(string documentId, string assignmentId, string? expiresAt, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reset-expiration — set or clear the assignment's expiration date. |
+| AssignmentResource | `ResendNotificationAsync` | `Task<ResendNotificationResult> ResendNotificationAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend — resend the signature notification (email or WhatsApp) to a signer who has not signed yet, while the document is pending signature. Paid notification methods are charged for each message sent. |
+| AssignmentResource | `EstimateResendCostAsync` | `Task<ResendCostEstimate> EstimateResendCostAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost — preview the credit cost of ResendNotificationAsync. |
+| AssignmentResource | `ListWhatsAppNotificationsAsync` | `Task<IReadOnlyList<WhatsAppNotification>> ListWhatsAppNotificationsAsync(string documentId, string assignmentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications — list the rendered WhatsApp template messages dispatched for an assignment. |
+| AssignmentResource | `GetIdentityReviewAsync` | `Task<SignerIdentityReview> GetIdentityReviewAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification — get the account-facing identity review, evidence summary, checks, and available image names. |
+| AssignmentResource | `DownloadIdentityReviewImageAsync` | `Task<byte[]> DownloadIdentityReviewImageAsync(string documentId, string assignmentId, string signerId, string name, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name} — fetch evidence directly from the provider while the verification is InReview. Returns 404 after a decision. Third-party OAuth applications cannot fetch evidence. |
+| AssignmentResource | `DecideIdentityReviewAsync` | `Task<SignerIdentityReview> DecideIdentityReviewAsync(string documentId, string assignmentId, string signerId, DecideIdentityReviewRequest request, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review — approve or reject an InReview verification on a pending_signature or pending_identity_review document. |
+| AssignmentResource | `GetSignerCapacitiesAsync` | `Task<IReadOnlyList<SignerCapacity>> GetSignerCapacitiesAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/signer-capacities — read capacities in assignment signer order; empty before assignment. Requires documents:read. |
+| AssignmentResource | `GetNotificationHistoryAsync` | `Task<IReadOnlyList<SignerNotificationHistory>> GetNotificationHistoryAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/notification-history — read each signer's delivery and open times; empty before assignment. Requires documents:read. |
+| ContractResource | `ListAsync` | `Task<PaginatedResult<DocumentContract>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/contracts — list tracked contracts, including after the plan lapses. |
 | ContractResource | `GetAsync` | `Task<ContractRecord> GetAsync(string documentId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/documents/{documentId}/contract — read terms or an amendment; 404 when absent. |
 | ContractResource | `SetAsync` | `Task<ContractRecord> SetAsync(string documentId, IDictionary<string, object?> terms, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/documents/{documentId}/contract — set only the supplied terms. Omitted keys stay unchanged; explicit null clears a term, except auto_renew resets to false, currency resets to BRL while a value exists, and status rejects null. Metadata and external references replace their whole collections. With parent_document_id and relation_type, link an amendment, renewal, or termination instrument instead. A pending amendment's null removes a delta key; parent_document_id: null unlinks it. Applied amendments are read-only. Send the read updated_at to reject stale writes with 409. Cancelled, declined, or expired documents refuse new terms/links; already-certificated documents accept them. |
 | ContractResource | `GetRelatedAsync` | `Task<DocumentContract> GetRelatedAsync(string documentId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/documents/{documentId}/contract/related — read the root contract and all its instruments from any family document. |
 | ContractResource | `GetRelatedWithOptionsAsync` | `Task<DocumentContract> GetRelatedWithOptionsAsync(string documentId, bool expandDocument, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/documents/{documentId}/contract/related — read the family with optional document expansion. |
 | ContractResource | `RenewAsync` | `Task<DocumentContract> RenewAsync(string documentId, IDictionary<string, object?> request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/documents/{documentId}/contract/renew — start the next term, reopening an expired contract. Terminated contracts are refused. Supply the current term or a later end_date so a repeated call cannot renew twice. The SDK never retries. |
 | ContractResource | `TerminateAsync` | `Task<DocumentContract> TerminateAsync(string documentId, IDictionary<string, object?>? request = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/documents/{documentId}/contract/terminate — close a contract and stop its lifecycle alerts. |
-| DocumentResource | `ListStatusesAsync` | `Task<IReadOnlyList<DocumentStatusInfo>> ListStatusesAsync( CancellationToken cancellationToken = default)` | GET /documents/statuses — list all possible document status codes and whether each is deletable. |
-| DocumentResource | `UploadAsync` | `Task<DocumentDetails> UploadAsync( Stream fileStream, string fileName, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/documents — upload a PDF, DOC, DOCX or ODT to a workspace; office formats are converted to PDF. This method validates the file extension and, for seekable streams, the 25MB cap against the bytes remaining from the current position. The API enforces size for every stream and additionally enforces a 2000-page limit server-side. |
-| DocumentResource | `ListAsync` | `Task<PaginatedResult<DocumentListItem>> ListAsync( IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents — list documents in the workspace with optional filters (status, method, search, sort, page, per-page). |
+| DocumentResource | `ListStatusesAsync` | `Task<IReadOnlyList<DocumentStatusInfo>> ListStatusesAsync(CancellationToken cancellationToken = default)` | GET /documents/statuses — list all possible document status codes and whether each is deletable. |
+| DocumentResource | `UploadAsync` | `Task<DocumentDetails> UploadAsync(Stream fileStream, string fileName, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/documents — upload a PDF, DOC, DOCX or ODT to a workspace. Office documents are converted to PDF. This method validates the file extension and, for seekable streams, the 25MB cap against the bytes remaining from the current position. The API enforces size for every stream and additionally enforces a 2000-page limit server-side. |
+| DocumentResource | `ListAsync` | `Task<PaginatedResult<DocumentListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents — list documents in the workspace with optional filters (status, method, search, sort, page, per-page). |
 | DocumentResource | `GetAsync` | `Task<DocumentDetails> GetAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{document_id} — fetch full document details including assignment and artifacts. |
-| DocumentResource | `DeleteAsync` | `Task DeleteAsync(string documentId, CancellationToken cancellationToken = default)` | DELETE /documents/{documentId} — delete a document. Only certain status codes are deletable (see ListStatusesAsync). |
-| DocumentResource | `RenameAsync` | `Task<DocumentDetails> RenameAsync( string documentId, string name, CancellationToken cancellationToken = default)` | PATCH /documents/{document_id} — rename a document. Only permitted before any assignment exists (status uploaded or metadata_ready with no signers); once signing has started or the document is certificated the name is locked. The server normalizes the name (diacritics are removed and unsupported characters are replaced with dashes), so the returned name may differ. |
-| DocumentResource | `SearchAsync` | `Task<PaginatedResult<DocumentListItem>> SearchAsync( string? search = null, string? status = null, int? page = null, int? perPage = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents/search — search documents by name, returning a compact representation (without the expanded assignment and pages that ListAsync includes). Use ListAsync when you need the full document shape. |
-| DocumentResource | `SearchAsync` | `Task<PaginatedResult<DocumentListItem>> SearchAsync( string? search, string? status, int? page, int? perPage, string? accountId, string? sort, CancellationToken cancellationToken)` | GET /accounts/{account_id}/documents/search — search documents by name with an explicit sort order, returning compact document records. |
-| DocumentResource | `DownloadAsync` | `Task<byte[]> DownloadAsync( string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | GET /documents/{document_id}/download/{artifact_name} — download a document artifact. |
+| DocumentResource | `DeleteAsync` | `Task DeleteAsync(string documentId, CancellationToken cancellationToken = default)` | DELETE /documents/{documentId} — delete a document in a deletable status (see ListStatusesAsync). A pending_signature or pending_identity_review document is cancelled first, exactly as CancelAsync does, and its signers and owner are told. A document of an envelope cannot be deleted while any envelope document is open; cancel the envelope first. |
+| DocumentResource | `CancelAsync` | `Task<DocumentDetails> CancelAsync(string documentId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/cancel — cancel a pending_signature or pending_identity_review document and keep it. It moves to rejected_by_user; signers and the owner are told, and the document, files and history stay. A document not out for signature answers 400; a document every signer signed answers 409 DocumentClosed; a document of an open envelope answers 409 EnvelopeOpen (cancel the envelope or remove the document from it instead). Requires documents:write. |
+| DocumentResource | `RenameAsync` | `Task<DocumentDetails> RenameAsync(string documentId, string name, CancellationToken cancellationToken = default)` | PATCH /documents/{document_id} — rename a document. Only permitted before any assignment exists (status uploaded or metadata_ready with no signers); once signing has started or the document is certificated the name is locked. The server normalizes the name (diacritics are removed and unsupported characters are replaced with dashes), so the returned name may differ. |
+| DocumentResource | `SearchAsync` | `Task<PaginatedResult<DocumentListItem>> SearchAsync(string? search = null, string? status = null, int? page = null, int? perPage = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents/search — search documents by name, returning a compact representation (without the expanded assignment and pages that ListAsync includes). Use ListAsync when you need the full document shape. |
+| DocumentResource | `SearchAsync` | `Task<PaginatedResult<DocumentListItem>> SearchAsync(string? search, string? status, int? page, int? perPage, string? accountId, string? sort, CancellationToken cancellationToken)` | GET /accounts/{account_id}/documents/search — search documents by name with an explicit sort order, returning compact document records. |
+| DocumentResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | GET /documents/{document_id}/download/{artifact_name} — download a document artifact. |
 | DocumentResource | `ThumbnailAsync` | `Task<byte[]> ThumbnailAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{document_id}/thumbnail — download the first-page thumbnail image. |
-| DocumentResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync( string documentId, string pageId, CancellationToken cancellationToken = default)` | GET /documents/{document_id}/pages/{page_id}/download — download a single page rendering. |
-| DocumentResource | `ActivitiesAsync` | `Task<IReadOnlyList<DocumentActivity>> ActivitiesAsync( string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/activities — fetch the timeline of events recorded against this document. |
-| DocumentResource | `ActivitiesAsync` | `Task<PaginatedResult<DocumentActivity>> ActivitiesAsync( string documentId, DocumentActivityListParams? parameters, CancellationToken cancellationToken)` | GET /documents/{documentId}/activities — fetch a page of document activity with its pagination metadata. |
-| DocumentResource | `WaitUntilReadyAsync` | `Task<DocumentDetails> WaitUntilReadyAsync( string documentId, TimeSpan? maxWait = null, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default)` | Convenience helper: poll GetAsync until the document reaches a "ready" status (metadata_ready, pending_signature, or certificated), throws if it lands in a failed/expired state, or throws on timeout. |
-| DocumentResource | `IsFullySignedAsync` | `Task<bool> IsFullySignedAsync( string documentId, CancellationToken cancellationToken = default)` | Convenience helper: returns true if the document is fully signed by every signer. |
-| DocumentResource | `GetSigningProgressAsync` | `Task<SigningProgress> GetSigningProgressAsync( string documentId, CancellationToken cancellationToken = default)` | Convenience helper: returns a (signed / total / pending / percentage) snapshot. |
-| DocumentResource | `CreateFromTemplateAsync` | `Task<DocumentDetails> CreateFromTemplateAsync( string templateId, IReadOnlyList<TemplateSigner> signers, CreateDocumentFromTemplateOptions? options = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates/{template_id}/documents — create a document by binding signers to template roles. |
-| DocumentResource | `EstimateCostFromTemplateAsync` | `Task<AssignmentCostEstimate> EstimateCostFromTemplateAsync( string templateId, IReadOnlyList<TemplateSigner> signers, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates/{template_id}/documents/estimate-cost — preview the credit cost of CreateFromTemplateAsync. |
-| DocumentResource | `VerifyAsync` | `Task<DocumentVerificationResult> VerifyAsync( string signatureHash, CancellationToken cancellationToken = default)` | GET /documents/{signature_hash}/verify — verify a document's signature hash and return validity metadata. |
+| DocumentResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync(string documentId, string pageId, CancellationToken cancellationToken = default)` | GET /documents/{document_id}/pages/{page_id}/download — download a single page rendering. |
+| DocumentResource | `ActivitiesAsync` | `Task<IReadOnlyList<DocumentActivity>> ActivitiesAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/activities — fetch the timeline of events recorded against this document. |
+| DocumentResource | `ActivitiesAsync` | `Task<PaginatedResult<DocumentActivity>> ActivitiesAsync(string documentId, DocumentActivityListParams? parameters, CancellationToken cancellationToken)` | GET /documents/{documentId}/activities — fetch a page of document activity with its pagination metadata. |
+| DocumentResource | `WaitUntilReadyAsync` | `Task<DocumentDetails> WaitUntilReadyAsync(string documentId, TimeSpan? maxWait = null, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default)` | Convenience helper: poll GetAsync until the document reaches a ready status (metadata_ready, pending_signature, pending_identity_review, certificating, or certificated), throws if it reaches a terminal status (failed, rejected_by_signer, rejected_by_user, or expired), or throws on timeout. |
+| DocumentResource | `IsFullySignedAsync` | `Task<bool> IsFullySignedAsync(string documentId, CancellationToken cancellationToken = default)` | Convenience helper: returns true if the document is fully signed by every signer. |
+| DocumentResource | `GetSigningProgressAsync` | `Task<SigningProgress> GetSigningProgressAsync(string documentId, CancellationToken cancellationToken = default)` | Convenience helper: returns a (signed / total / pending / percentage) snapshot. |
+| DocumentResource | `CreateFromTemplateAsync` | `Task<DocumentDetails> CreateFromTemplateAsync(string templateId, IReadOnlyList<TemplateSigner> signers, CreateDocumentFromTemplateOptions? options = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates/{template_id}/documents — create a document by binding signers to template roles. |
+| DocumentResource | `EstimateCostFromTemplateAsync` | `Task<AssignmentCostEstimate> EstimateCostFromTemplateAsync(string templateId, IReadOnlyList<TemplateSigner> signers, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates/{template_id}/documents/estimate-cost — preview the credit cost of CreateFromTemplateAsync. |
+| DocumentResource | `VerifyAsync` | `Task<DocumentVerificationResult> VerifyAsync(string signatureHash, CancellationToken cancellationToken = default)` | GET /documents/{signature_hash}/verify — verify a signed document and return its certification details. Public: no credentials are sent. |
 | DocumentResource | `GetExpandedAsync` | `Task<DocumentDetails> GetExpandedAsync(string documentId, string expand = "envelope_id,envelope", CancellationToken cancellationToken = default)` | GET /documents/{documentId}?expand=... — read workspace document details with envelope metadata. |
 | DocumentResource | `SearchWithOptionsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchWithOptionsAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/documents/search — search compact document records, including an envelope_id filter. |
 | DocumentResource | `ThumbnailWithOptionsAsync` | `Task<byte[]> ThumbnailWithOptionsAsync(string documentId, bool signed, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/thumbnail?artifact=certificated — read a workspace thumbnail with signatures and stamps. |
@@ -1293,12 +1291,14 @@ Staging methods and payloads are documented in [STAGING.md](STAGING.md).
 | DocumentResource | `DownloadAsSignerAsync` | `Task<byte[]> DownloadAsSignerAsync(string documentId, string signerAccessCode, string artifactName = DocumentArtifactNames.Original, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/download/{artifactName}?signer-access-code=... — download the original using only the signer credential. |
 | DocumentResource | `ThumbnailAsSignerAsync` | `Task<byte[]> ThumbnailAsSignerAsync(string documentId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/thumbnail?signer-access-code=... — read the original thumbnail using only the signer credential. |
 | DocumentResource | `DownloadPageAsSignerAsync` | `Task<byte[]> DownloadPageAsSignerAsync(string documentId, string pageId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/pages/{pageId}/download?signer-access-code=... — read an original page using only the signer credential. |
+| DocumentResource | `ListWatchersAsync` | `Task<IReadOnlyList<Signer>> ListWatchersAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/watchers — list contacts following the document without signing. API key/user session only. |
+| DocumentResource | `SetWatchersAsync` | `Task<IReadOnlyList<Signer>> SetWatchersAsync(string documentId, IReadOnlyList<string> watcherIds, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/watchers — replace up to ten workspace contacts who receive an email when the document ends. Empty clears; closed documents refuse changes. API key/user session only. |
 | EmbedResource | `ListOriginsAsync` | `Task<IReadOnlyList<EmbedOrigin>> ListOriginsAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/embed-origins — list allowed origins, oldest first. Requires the Embed feature; unavailable to OAuth applications. |
 | EmbedResource | `AddOriginAsync` | `Task<EmbedOrigin> AddOriginAsync(string origin, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/embed-origins — allow an exact HTTPS origin, or HTTP localhost/127.0.0.1. Maximum ten origins; duplicates return 400. Requires Embed; unavailable to OAuth applications. |
 | EmbedResource | `UpdateOriginAsync` | `Task<EmbedOrigin> UpdateOriginAsync(string originId, string origin, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/embed-origins/{originId} — replace an origin while retaining its ID. The same origin rules as creation apply; unavailable to OAuth applications. |
 | EmbedResource | `DeleteOriginAsync` | `Task DeleteOriginAsync(string originId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/embed-origins/{originId} — remove an allowed origin. Removing the last prevents new sessions; unavailable to OAuth applications. |
 | EmbedResource | `CreateSessionAsync` | `Task<EmbedSession> CreateSessionAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions — mint a five-minute, single-use iframe URL for an embedded signer. Requires Embed and an allowed origin; limited to 30 sessions per signer per hour. |
-| EmbedResource | `ExchangeSessionAsync` | `Task<EmbedSessionExchange> ExchangeSessionAsync(string token, string? parentOrigin = null, CancellationToken cancellationToken = default)` | POST /embed/sessions/{token}/exchange — consume a session token and return its signer credential. Intended for Assinafy's embed page, not integrating backends. Sends no workspace credential. |
+| EmbedResource | `ExchangeSessionAsync` | `Task<EmbedSessionExchange> ExchangeSessionAsync(string token, string? parentOrigin = null, CancellationToken cancellationToken = default)` | Not for integrating backends. POST /embed/sessions/{token}/exchange — consume a session token and return its signer credential. Intended for Assinafy's embed page, not integrating backends. Sends no workspace credential. |
 | EnvelopeResource | `ListAsync` | `Task<PaginatedResult<DocumentEnvelope>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/envelopes — list envelopes newest first, with document statuses and signers. |
 | EnvelopeResource | `CreateAsync` | `Task<DocumentEnvelope> CreateAsync(CreateEnvelopeRequest request, string? idempotencyKey = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes — send processed documents to shared signers. Requires the Envelopes plan feature. |
 | EnvelopeResource | `EstimateCostAsync` | `Task<AssignmentCostEstimate> EstimateCostAsync(CreateEnvelopeRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/estimate-cost — validate and price an envelope without creating or charging anything. |
@@ -1309,49 +1309,56 @@ Staging methods and payloads are documented in [STAGING.md](STAGING.md).
 | EnvelopeResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string envelopeId, string artifactName = DocumentArtifactNames.Certificated, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName} — download a ZIP of the chosen artifact, in document order. |
 | EnvelopeResource | `CancelAsync` | `Task<IReadOnlyList<EnvelopeCancellationResult>> CancelAsync(string envelopeId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/envelopes/{envelopeId}/cancel — cancel cancellable documents and notify their owners, signers and copy receivers. |
 | EnvelopeResource | `ResendNotificationAsync` | `Task<EnvelopeResendResult> ResendNotificationAsync(string envelopeId, string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend — send one reminder for all documents still awaiting this signer; paid channels are charged once. |
-| EnvelopeResource | `AddDocumentAsync` | `Task<DocumentEnvelope> AddDocumentAsync(string envelopeId, EnvelopeDocumentRequest request, decimal? maxTotalCredits = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/{envelopeId}/documents — append a processed document to an open envelope for existing signers and send their updated invitations. |
+| EnvelopeResource | `AddDocumentAsync` | `Task<DocumentEnvelope> AddDocumentAsync(string envelopeId, EnvelopeDocumentRequest request, decimal? maxTotalCredits = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/{envelopeId}/documents — append a processed document to an open envelope for existing signers and send their updated invitations. Requires the Envelopes plan feature. |
 | EnvelopeResource | `RemoveDocumentAsync` | `Task<DocumentEnvelope> RemoveDocumentAsync(string envelopeId, string documentId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId} — remove and cancel an open document, notifying its parties; the other documents carry on. |
-| FieldResource | `CreateAsync` | `Task<FieldDefinition> CreateAsync( CreateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields — create a workspace-scoped field definition. |
-| FieldResource | `ListAsync` | `Task<PaginatedResult<FieldDefinition>> ListAsync( FieldListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields — list field definitions. Use FieldListParams to include inactive or standard built-ins. |
-| FieldResource | `GetAsync` | `Task<FieldDefinition> GetAsync( string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields/{field_id} — fetch a single field definition. |
-| FieldResource | `UpdateAsync` | `Task<FieldDefinition> UpdateAsync( string fieldId, UpdateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/fields/{field_id} — update a field definition. |
-| FieldResource | `DeleteAsync` | `Task DeleteAsync( string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/fields/{field_id} — delete a field definition. Will fail if the field has already been used on a document. |
-| FieldResource | `ValidateAsync` | `Task<FieldValidationResult> ValidateAsync( string fieldId, ValidateFieldValueRequest request, string? signerAccessCode = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate?signer-access-code={code} — validate a single value against a field definition on a signer's behalf. Only the access code authenticates the call; workspace credentials are never sent. |
-| FieldResource | `ValidateAsWorkspaceAsync` | `Task<FieldValidationResult> ValidateAsWorkspaceAsync( string fieldId, ValidateFieldValueRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate — validate a single value against a field definition with the client's workspace credentials (API key or bearer token). |
-| FieldResource | `ValidateMultipleAsync` | `Task<IReadOnlyList<FieldValidationResult>> ValidateMultipleAsync( IReadOnlyList<ValidateFieldValueItem> values, string? signerAccessCode = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/validate-multiple?signer-access-code={code} — validate multiple values at once on a signer's behalf. Only the access code authenticates the call; workspace credentials are never sent. |
-| FieldResource | `ValidateMultipleAsWorkspaceAsync` | `Task<IReadOnlyList<FieldValidationResult>> ValidateMultipleAsWorkspaceAsync( IReadOnlyList<ValidateFieldValueItem> values, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/validate-multiple — validate multiple values at once with the client's workspace credentials (API key or bearer token). |
-| FieldResource | `ListTypesAsync` | `Task<IReadOnlyList<FieldTypeInfo>> ListTypesAsync( CancellationToken cancellationToken = default)` | GET /field-types — list the platform-supported field input types. |
-| OAuthResource | `CreatePkcePair` | `static OAuthPkcePair CreatePkcePair()` | Create a fresh PKCE verifier/challenge pair for one connection attempt, using 256 bits from a cryptographic RNG. |
-| OAuthResource | `CreateState` | `static string CreateState()` | Create an opaque random state value (128 bits) for one connection attempt. Store it in the user's session and reject any redirect whose state differs. |
-| OAuthResource | `BuildAuthorizationUrl` | `static Uri BuildAuthorizationUrl(OAuthAuthorizationRequest request)` | Build the authorization URL to send the user's browser to, as a full page navigation (a link or redirect) rather than an AJAX call. |
-| OAuthResource | `ExchangeCodeAsync` | `Task<OAuthTokenResult> ExchangeCodeAsync( OAuthCodeExchangeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token with grant_type=authorization_code — exchange the one-time code from the redirect for an access token, and a refresh token when OAuthScopes.OfflineAccess was approved. |
-| OAuthResource | `RefreshTokenAsync` | `Task<OAuthTokenResult> RefreshTokenAsync( OAuthRefreshRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token with grant_type=refresh_token — renew an expired access token without involving the user. |
-| OAuthResource | `ExchangeSubjectTokenAsync` | `Task<OAuthTokenResult> ExchangeSubjectTokenAsync( OAuthTokenExchangeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token — exchange a front-end resource's access token for an API token using RFC 8693. |
-| OAuthResource | `RevokeAsync` | `Task RevokeAsync( OAuthRevokeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/revoke — revoke an access or refresh token when a user disconnects. Revoking the refresh token ends the whole connection. |
+| EnvelopeResource | `EstimateResendCostAsync` | `Task<ResendCostEstimate> EstimateResendCostAsync(string envelopeId, string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost — estimate one reminder covering the whole envelope without sending or charging. It does not check whether the reminder would be accepted now. |
+| FieldResource | `CreateAsync` | `Task<FieldDefinition> CreateAsync(CreateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields — create a workspace-scoped field definition. |
+| FieldResource | `ListAsync` | `Task<PaginatedResult<FieldDefinition>> ListAsync(FieldListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields — list field definitions. Use FieldListParams to include inactive or standard built-ins. |
+| FieldResource | `GetAsync` | `Task<FieldDefinition> GetAsync(string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields/{field_id} — fetch a single field definition. |
+| FieldResource | `UpdateAsync` | `Task<FieldDefinition> UpdateAsync(string fieldId, UpdateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/fields/{field_id} — update a field definition's name, regex, and is_active; only the values set are sent. |
+| FieldResource | `DeleteAsync` | `Task DeleteAsync(string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/fields/{field_id} — delete a field definition. Will fail if the field has already been used on a document. |
+| FieldResource | `ValidateAsync` | `Task<FieldValidationResult> ValidateAsync(string fieldId, ValidateFieldValueRequest request, string? signerAccessCode = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate?signer-access-code={code} — validate a single value against a field definition on a signer's behalf. Only the access code authenticates the call; workspace credentials are never sent. |
+| FieldResource | `ValidateAsWorkspaceAsync` | `Task<FieldValidationResult> ValidateAsWorkspaceAsync(string fieldId, ValidateFieldValueRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate — validate a single value against a field definition with the client's workspace credentials (API key or bearer token). |
+| FieldResource | `ValidateMultipleAsync` | `Task<IReadOnlyList<FieldValidationResult>> ValidateMultipleAsync(IReadOnlyList<ValidateFieldValueItem> values, string? signerAccessCode = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/validate-multiple?signer-access-code={code} — validate multiple values at once on a signer's behalf. Only the access code authenticates the call; workspace credentials are never sent. |
+| FieldResource | `ValidateMultipleAsWorkspaceAsync` | `Task<IReadOnlyList<FieldValidationResult>> ValidateMultipleAsWorkspaceAsync(IReadOnlyList<ValidateFieldValueItem> values, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/validate-multiple — validate multiple values at once with the client's workspace credentials (API key or bearer token). |
+| FieldResource | `ListTypesAsync` | `Task<IReadOnlyList<FieldTypeInfo>> ListTypesAsync(CancellationToken cancellationToken = default)` | GET /field-types — list the platform-supported field input types. |
+| OAuthResource | `CreatePkcePair` | `OAuthPkcePair CreatePkcePair()` | Create a fresh PKCE verifier/challenge pair for one connection attempt, using 256 bits from a cryptographic RNG. |
+| OAuthResource | `CreateState` | `string CreateState()` | Create an opaque random state value (128 bits) for one connection attempt. Store it in the user's session and reject any redirect whose state differs. |
+| OAuthResource | `BuildAuthorizationUrl` | `Uri BuildAuthorizationUrl(OAuthAuthorizationRequest request)` | Build the authorization URL to send the user's browser to, as a full page navigation (a link or redirect) rather than an AJAX call. |
+| OAuthResource | `ExchangeCodeAsync` | `Task<OAuthTokenResult> ExchangeCodeAsync(OAuthCodeExchangeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token with grant_type=authorization_code — exchange the one-time code from the redirect for an access token, and a refresh token when OfflineAccess was approved. |
+| OAuthResource | `RefreshTokenAsync` | `Task<OAuthTokenResult> RefreshTokenAsync(OAuthRefreshRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token with grant_type=refresh_token — renew an expired access token without involving the user. |
+| OAuthResource | `ExchangeSubjectTokenAsync` | `Task<OAuthTokenResult> ExchangeSubjectTokenAsync(OAuthTokenExchangeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/token — exchange a front-end resource's access token for an API token using RFC 8693. |
+| OAuthResource | `RevokeAsync` | `Task RevokeAsync(OAuthRevokeRequest request, CancellationToken cancellationToken = default)` | POST /oauth/revoke — revoke an access or refresh token when a user disconnects. Revoking the refresh token ends the whole connection. |
 | OAuthResource | `GetUserInfoAsync` | `Task<OAuthUserInfo> GetUserInfoAsync(CancellationToken cancellationToken = default)` | GET /oauth/userinfo — the OpenID Connect claims about the user who authorized the access token this client is configured with. |
-| OAuthResource | `GetProtectedResourceMetadataAsync` | `Task<OAuthProtectedResourceMetadata> GetProtectedResourceMetadataAsync( CancellationToken cancellationToken = default)` | GET /.well-known/oauth-protected-resource — RFC 9728 metadata naming the authorization servers that issue tokens for this API and the scopes it accepts. |
-| PublicDocumentResource | `GetDetailsAsync` | `Task<DocumentDetails> GetDetailsAsync( string documentId, CancellationToken cancellationToken = default)` | GET /public/documents/{document_id} — fetch the complete public document payload (no authentication required). |
-| PublicDocumentResource | `SendTokenAsync` | `Task SendTokenAsync( string documentId, string? email = null, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — email a one-time access token to a signer of a public document. Sends { "channel": "email", "recipient": email } without credentials; the response data is discarded. Use SendTokenAsync(string, SendDocumentTokenRequest, CancellationToken) to receive it. |
-| PublicDocumentResource | `SendTokenAsync` | `Task<SendDocumentTokenResult> SendTokenAsync( string documentId, SendDocumentTokenRequest request, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — send a one-time access token to a signer of a public document, so they can view it. Public endpoint: no credentials are sent. |
-| SignatureResource | `UploadAsync` | `Task UploadAsync( Stream imageStream, string signerAccessCode, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&amp;type={type} — upload the signer's signature or initial image. |
-| SignatureResource | `UploadAsync` | `Task UploadAsync( Stream imageStream, string signerAccessCode, bool reuse, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&amp;type={type}&amp;reuse={reuse} — upload a signature or initial and choose whether it may be reused. |
-| SignatureResource | `DownloadAsync` | `Task<byte[]> DownloadAsync( string signerAccessCode, string type = SignatureImageTypes.Signature, CancellationToken cancellationToken = default)` | GET /signature/{type}?signer-access-code={code} — download the signer's signature or initial image. |
-| SignerResource | `CreateAsync` | `Task<Signer> CreateAsync( CreateSignerRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/signers — create a signer within the workspace. |
-| SignerResource | `GetAsync` | `Task<Signer> GetAsync( string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers/{signer_id} — fetch a single signer's profile. |
-| SignerResource | `ListAsync` | `Task<PaginatedResult<Signer>> ListAsync( IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers — list signers with optional search, page, and per-page filters. |
-| SignerResource | `UpdateAsync` | `Task<Signer> UpdateAsync( string signerId, UpdateSignerRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/signers/{signer_id} — update a signer. Verification integrity rules may block changing email or WhatsApp phone for in-flight signers. |
-| SignerResource | `DeleteAsync` | `Task DeleteAsync( string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/signers/{signer_id} — remove a signer from the workspace. |
-| SignerResource | `FindByEmailAsync` | `Task<Signer?> FindByEmailAsync( string email, string? accountId = null, CancellationToken cancellationToken = default)` | Convenience helper: page through ListAsync filtered by the email (a server-side fuzzy search) and return the first exact, case-insensitive email match across all result pages, or if none exists. |
-| SignerResource | `GetSelfAsync` | `Task<Signer> GetSelfAsync( string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/self — signer-facing endpoint: load the signer's own profile using only an access code. |
-| SignerResource | `AcceptTermsAsync` | `Task<Signer> AcceptTermsAsync( string signerAccessCode, CancellationToken cancellationToken = default)` | PUT /signers/accept-terms — record acceptance of the terms and return the signer name, email, and acceptance flag. |
-| SignerResource | `VerifyAsync` | `Task VerifyAsync( string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | POST /verify — verify an email or WhatsApp one-time code. The API returns no data. |
-| SignerResource | `VerifyEmailAsync` | `Task<VerifyEmailResult> VerifyEmailAsync( string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | POST /verify — verify an emailed OTP. The API returns no data; the returned VerifyEmailResult is a synthetic legacy result. |
-| SignerResource | `ConfirmDataAsync` | `Task ConfirmDataAsync( string documentId, string signerAccessCode, ConfirmSignerDataRequest request, CancellationToken cancellationToken = default)` | PUT /documents/{document_id}/signers/confirm-data — signer-facing endpoint: confirm or supply the signer's full name, email, and government ID for a virtual assignment. Virtual assignments require this call to succeed before SigningResource.SignAsync. |
-| SignerResource | `ConfirmDataWithResultAsync` | `Task<Signer> ConfirmDataWithResultAsync( string documentId, string signerAccessCode, ConfirmSignerDataRequest request, CancellationToken cancellationToken = default)` | PUT /documents/{document_id}/signers/confirm-data, then GET /signers/self — confirm data and fetch the updated signer. Confirmation itself returns no signer payload. |
-| SigningResource | `GetIdentityVerificationAsync` | `Task<IdentityVerificationStatus> GetIdentityVerificationAsync( string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/identity-verification?signer-access-code={code} — get the current biometric verification state, backfilling a pending provider decision. Sends no workspace credential. |
-| SigningResource | `StartIdentityVerificationAsync` | `Task<IdentityVerificationSession> StartIdentityVerificationAsync( string signerAccessCode, bool consent, CancellationToken cancellationToken = default)` | POST /signers/identity-verification?signer-access-code={code} — record explicit biometric-processing consent and open a hosted capture session. Sends no workspace credential. |
-| SigningResource | `GetAsync` | `Task<DocumentDetails> GetAsync( string signerAccessCode, bool? hasAcceptedTerms = null, CancellationToken cancellationToken = default)` | GET /sign — signer-facing endpoint: load the document and assignment data for the current signer access code. |
-| SigningResource | `GetWithOptionsAsync` | `Task<DocumentDetails> GetWithOptionsAsync(string signerAccessCode, SigningDocumentParams parameters, CancellationToken cancellationToken = default)` | GET /sign — load a signer's document with optional envelope expansion or navigation. Closed codes return a limited payload and certified-copy availability. |
+| OAuthResource | `GetProtectedResourceMetadataAsync` | `Task<OAuthProtectedResourceMetadata> GetProtectedResourceMetadataAsync(CancellationToken cancellationToken = default)` | GET /.well-known/oauth-protected-resource — RFC 9728 metadata naming the authorization servers that issue tokens for this API and the scopes it accepts. |
+| PublicDocumentResource | `GetAsync` | `Task<PublicDocumentInfo> GetAsync(string documentId, CancellationToken cancellationToken = default)` | **Obsolete:** Use GetDetailsAsync, which returns the complete Document payload documented by the current API. Legacy GET /public/documents/{document_id} projection retained for compatibility. Use GetDetailsAsync for the complete documented DocumentDetails payload. |
+| PublicDocumentResource | `GetDetailsAsync` | `Task<DocumentDetails> GetDetailsAsync(string documentId, CancellationToken cancellationToken = default)` | GET /public/documents/{document_id} — fetch the complete public document payload (no authentication required). |
+| PublicDocumentResource | `SendTokenAsync` | `Task SendTokenAsync(string documentId, string? email = null, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — resend a signer this document's signature request by e-mail. Sends { "channel": "email", "recipient": email } without credentials and discards the response data; see SendTokenAsync(string, SendDocumentTokenRequest, CancellationToken) for the conditions, the limit, and the returned data. |
+| PublicDocumentResource | `SendTokenAsync` | `Task<SendDocumentTokenResult> SendTokenAsync(string documentId, SendDocumentTokenRequest request, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — resend a signer this document's signature request by e-mail, with its existing link and, when the signer's verification method uses one, its verification code. Nothing is renewed. Public endpoint: no credentials are sent. |
+| ScheduledSendResource | `ScheduleAssignmentAsync` | `Task<ScheduledSend> ScheduleAssignmentAsync(string documentId, CreateAssignmentRequest request, DateTimeOffset sendAt, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/scheduled-sends — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries. |
+| ScheduledSendResource | `ScheduleEnvelopeAsync` | `Task<ScheduledSend> ScheduleEnvelopeAsync(CreateEnvelopeRequest request, DateTimeOffset sendAt, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/scheduled-sends — retain an envelope request for later. Requires Envelopes; nothing is created or charged now. Each call creates a send; idempotency keys are not supported. |
+| ScheduledSendResource | `ListAsync` | `Task<PaginatedResult<ScheduledSend>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/scheduled-sends — list all scheduled-send states, newest first. Requires documents:write because failures can reveal balance and membership information. |
+| ScheduledSendResource | `CancelAsync` | `Task<ScheduledSend> CancelAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel — cancel a pending send without charging. Other states return 409. |
+| ScheduledSendResource | `SendNowAsync` | `Task<ScheduledSend> SendNowAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/send — send a pending request now as its scheduling member. Normal create checks and charges apply; refusal leaves it pending. No retries. |
+| SignatureResource | `UploadAsync` | `Task UploadAsync(Stream imageStream, string signerAccessCode, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&type={type} — upload the signer's signature or initial image, a PNG or JPEG. |
+| SignatureResource | `UploadAsync` | `Task UploadAsync(Stream imageStream, string signerAccessCode, bool reuse, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&type={type}&reuse={reuse} — upload a signature or initial image, a PNG or JPEG, and choose whether it may be reused. |
+| SignatureResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerAccessCode, string type = SignatureImageTypes.Signature, CancellationToken cancellationToken = default)` | GET /signature/{type}?signer-access-code={code} — download the signer's signature or initial image. |
+| SignerResource | `CreateAsync` | `Task<Signer> CreateAsync(CreateSignerRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/signers — create a signer within the workspace. |
+| SignerResource | `GetAsync` | `Task<Signer> GetAsync(string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers/{signer_id} — fetch a single signer's profile. |
+| SignerResource | `ListAsync` | `Task<PaginatedResult<Signer>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers — list signers with optional search, page, and per-page filters. |
+| SignerResource | `UpdateAsync` | `Task<Signer> UpdateAsync(string signerId, UpdateSignerRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/signers/{signer_id} — update a signer. Verification integrity rules may block changing email or WhatsApp phone for in-flight signers. |
+| SignerResource | `DeleteAsync` | `Task DeleteAsync(string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/signers/{signer_id} — remove a signer from the workspace. |
+| SignerResource | `FindByEmailAsync` | `Task<Signer?> FindByEmailAsync(string email, string? accountId = null, CancellationToken cancellationToken = default)` | Convenience helper: page through ListAsync filtered by the email (a server-side fuzzy search, 50 per page, the API maximum) and return the first exact, case-insensitive email match across all result pages, or null if none exists. |
+| SignerResource | `GetSelfAsync` | `Task<Signer> GetSelfAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/self — signer-facing endpoint: load the signer's own profile using only an access code. |
+| SignerResource | `AcceptTermsAsync` | `Task<Signer> AcceptTermsAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | PUT /signers/accept-terms — record acceptance of the terms and return the signer name, email, and acceptance flag. |
+| SignerResource | `VerifyAsync` | `Task VerifyAsync(string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | POST /verify — verify an email or WhatsApp one-time code. The API returns no data. |
+| SignerResource | `VerifyEmailAsync` | `Task<VerifyEmailResult> VerifyEmailAsync(string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | **Obsolete:** Use VerifyAsync. The API returns no data, so this result is not read from the response. POST /verify — verify an emailed OTP. The API returns no data; the returned VerifyEmailResult is a synthetic legacy result. |
+| SignerResource | `ConfirmDataAsync` | `Task ConfirmDataAsync(string documentId, string signerAccessCode, ConfirmSignerDataRequest request, CancellationToken cancellationToken = default)` | PUT /documents/{document_id}/signers/confirm-data — signer-facing endpoint: confirm the signer's email or WhatsApp number and optionally record terms acceptance. Virtual assignments require this call to succeed before SignAsync. Only email, whatsapp_phone_number, and has_accepted_terms are sent. Set the name and CPF/CNPJ with UpdateAsync before creating the assignment. |
+| SignerResource | `ConfirmDataWithResultAsync` | `Task<Signer> ConfirmDataWithResultAsync(string documentId, string signerAccessCode, ConfirmSignerDataRequest request, CancellationToken cancellationToken = default)` | PUT /documents/{document_id}/signers/confirm-data, then GET /signers/self — confirm data and fetch the updated signer. Confirmation itself returns no signer payload. |
+| SigningResource | `GetIdentityVerificationAsync` | `Task<IdentityVerificationStatus> GetIdentityVerificationAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/identity-verification?signer-access-code={code} — get the current biometric verification state, backfilling a pending provider decision. Sends no workspace credential. |
+| SigningResource | `StartIdentityVerificationAsync` | `Task<IdentityVerificationSession> StartIdentityVerificationAsync(string signerAccessCode, bool consent, CancellationToken cancellationToken = default)` | POST /signers/identity-verification?signer-access-code={code} — record explicit biometric-processing consent and open a hosted capture session. Sends no workspace credential. |
+| SigningResource | `GetAsync` | `Task<DocumentDetails> GetAsync(string signerAccessCode, bool? hasAcceptedTerms = null, CancellationToken cancellationToken = default)` | GET /sign — signer-facing endpoint: load the document and assignment data for the current signer access code. |
+| SigningResource | `GetWithOptionsAsync` | `Task<DocumentDetails> GetWithOptionsAsync(string signerAccessCode, SigningDocumentParams parameters, CancellationToken cancellationToken = default)` | GET /sign — load a signer's document with optional envelope expansion or navigation. |
 | SigningResource | `GetCurrentDocumentWithEnvelopeAsync` | `Task<DocumentDetails> GetCurrentDocumentWithEnvelopeAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signerId}/document?expand=envelope — read the current document and its envelope before certificate or identity-check data confirmation. |
 | SigningResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/theme — read the sender's branding before verification or after document deletion. Logo URLs require the signer access code. |
 | SigningResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/logo — download the sender's logo before verification or after document deletion. |
@@ -1359,74 +1366,58 @@ Staging methods and payloads are documented in [STAGING.md](STAGING.md).
 | SigningResource | `DownloadCertifiedCopyAsync` | `Task<byte[]> DownloadCertifiedCopyAsync(string token, bool pades = false, CancellationToken cancellationToken = default)` | GET /signers/downloads/{token}[/pades] — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed. |
 | SigningResource | `ResendCertifiedCopyAsync` | `Task<CertifiedCopyStatus> ResendCertifiedCopyAsync(string token, CancellationToken cancellationToken = default)` | POST /signers/downloads/{token}/resend — request a new certified-copy link from an expired link, subject to the same channel and resend limits. Copy receivers return 409. |
 | SigningResource | `DownloadOriginalAsync` | `Task<byte[]> DownloadOriginalAsync(string signerId, string documentId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signerId}/documents/{documentId}/download/original — download an original document with its signer access code. Closed codes return 410; certified artifacts use sent-link tokens instead. |
-| SigningResource | `SignAsync` | `Task SignAsync( string documentId, string assignmentId, string signerAccessCode, IReadOnlyList<SignAssignmentValue> values, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}?signer-access-code={code} — submit a signer's field values. For virtual assignments the signer must call SignerResource.ConfirmDataAsync first; otherwise the API returns 400. The body uses camelCase keys (itemId, fieldId, pageId, value) per the Assinafy docs, which SignAssignmentValue applies automatically. |
-| SigningResource | `StartCertificateAsync` | `Task<CertificateStartResult> StartCertificateAsync( string signerAccessCode, CancellationToken cancellationToken = default)` | POST /signers/certificate/start?signer-access-code={code} — start an ICP-Brasil digital-certificate signature and return the Web PKI token to sign. This route is required for assignments whose verification method is DigitalCertificate. It is a production-only deployed extension that is not exposed by the sandbox or included in the published OpenAPI document. |
-| SigningResource | `CompleteCertificateAsync` | `Task<CertificateCompleteResult> CompleteCertificateAsync( string signerAccessCode, string token, CancellationToken cancellationToken = default)` | POST /signers/certificate/complete?signer-access-code={code} — complete an ICP-Brasil digital-certificate signature using the signed Web PKI token returned by StartCertificateAsync. It is a production-only deployed extension that is not exposed by the sandbox or included in the published OpenAPI document. |
-| SigningResource | `DeclineAsync` | `Task DeclineAsync( string documentId, string assignmentId, string signerAccessCode, string declineReason, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reject?signer-access-code={code} — signer-facing endpoint: decline an assignment with a reason. |
-| SigningResource | `GetCurrentDocumentAsync` | `Task<DocumentDetails> GetCurrentDocumentAsync( string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/document?signer-access-code={code} — fetch the signer's current document. |
-| SigningResource | `ListDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsync( string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents?signer-access-code={code} — list all documents associated with the signer, authenticating with the signer access code only. |
-| SigningResource | `ListDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsWorkspaceAsync( string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents — list a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
-| SigningResource | `SearchDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync( string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search?signer-access-code={code} — search the signer's documents by name, returning a compact representation. Use ListDocumentsAsync when you need the full document shape or pagination. |
-| SigningResource | `SearchDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsWorkspaceAsync( string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search — search a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
-| SigningResource | `SignMultipleAsync` | `Task SignMultipleAsync( string signerAccessCode, IReadOnlyList<string> documentIds, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple?signer-access-code={code} — sign multiple virtual-method documents in one request. |
-| SigningResource | `DeclineMultipleAsync` | `Task DeclineMultipleAsync( string signerAccessCode, IReadOnlyList<string> documentIds, string declineReason, CancellationToken cancellationToken = default)` | PUT /signers/documents/decline-multiple?signer-access-code={code} — decline multiple documents at once with a single reason. |
-| SigningResource | `DownloadPublicAsync` | `Task<byte[]> DownloadPublicAsync( string signerId, string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name} — legacy link without a signer code. Production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync for downloads. |
-| TagResource | `ListAsync` | `Task<IReadOnlyList<Tag>> ListAsync( string? search = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/tags — list workspace tags ordered alphabetically, optionally filtered by a case-insensitive substring. |
-| TagResource | `CreateAsync` | `Task<Tag> CreateAsync( CreateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/tags — create a tag. The API returns 409 Conflict if the name already exists (case-insensitive). |
-| TagResource | `UpdateAsync` | `Task<Tag> UpdateAsync( string tagId, UpdateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/tags/{tag_id} — update a tag's name and/or color. The API returns 409 Conflict if the new name collides with another tag. |
-| TagResource | `DeleteAsync` | `Task DeleteAsync( string tagId, bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/tags/{tag_id} — delete a tag. When is the API returns 409 Conflict if the tag is still attached to documents or templates; pass to detach it everywhere and delete it. |
-| TagResource | `DeleteWithResultAsync` | `Task<DeleteTagResult> DeleteWithResultAsync( string tagId, bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/tags/{tag_id} — delete a tag and return the API's {"deleted":boolean} payload. |
-| TagResource | `ListForDocumentAsync` | `Task<IReadOnlyList<Tag>> ListForDocumentAsync( string documentId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents/{document_id}/tags — list the tags currently attached to a document. |
-| TagResource | `AddToDocumentAsync` | `Task<IReadOnlyList<Tag>> AddToDocumentAsync( string documentId, IReadOnlyList<string> tags, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/documents/{document_id}/tags — attach existing tags to a document, keeping any already attached. |
-| TagResource | `SetForDocumentAsync` | `Task<IReadOnlyList<Tag>> SetForDocumentAsync( string documentId, IReadOnlyList<string> tags, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/documents/{document_id}/tags — replace a document's tags with exactly the supplied set (pass an empty list to clear all). |
-| TagResource | `RemoveFromDocumentAsync` | `Task RemoveFromDocumentAsync( string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a single tag from a document without deleting the tag itself. |
-| TagResource | `RemoveFromDocumentWithResultAsync` | `Task<DetachTagResult> RemoveFromDocumentWithResultAsync( string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a tag and return the API's {"detached":boolean} payload. |
-| TemplateResource | `CreateAsync` | `Task<TemplateDetails> CreateAsync( Stream fileStream, string fileName, string? name = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates — create a reusable template from a PDF. The API derives the template name from the multipart file name, so replaces that name and receives a .pdf suffix when needed. The returned template can remain in an upload or processing status until its pages are ready. For seekable streams, the 25MB cap is checked against the bytes remaining from the current position; the API enforces its upload limit for every stream. |
-| TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync( IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace with optional search, page, and per-page filters. |
-| TemplateResource | `GetAsync` | `Task<TemplateDetails> GetAsync( string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id} — fetch template details including roles, pages, and field placements. |
-| TemplateResource | `UpdateAsync` | `Task<TemplateDetails> UpdateAsync( string templateId, UpdateTemplateRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/templates/{template_id} — update a template's display name and/or default invitation message. Properties left are omitted. |
-| TemplateResource | `DeleteAsync` | `Task DeleteAsync( string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/templates/{template_id} — permanently delete a reusable template. |
-| TemplateResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync( string templateId, string pageId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id}/pages/{page_id}/download — download a rendered template page as JPEG bytes. |
-| UserResource | `GetSelfAsync` | `Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)` | GET /users/self — retrieve the authenticated user's profile. |
-| UserResource | `GetNotificationPreferencesAsync` | `Task<NotificationPreferences> GetNotificationPreferencesAsync( CancellationToken cancellationToken = default)` | GET /users/self/notification-preferences — retrieve document, signer, template, and contract email notification preferences. |
-| UserResource | `UpdateNotificationPreferencesAsync` | `Task<NotificationPreferences> UpdateNotificationPreferencesAsync( UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default)` | PUT /users/self/notification-preferences — merge selected email notification preferences and return the full updated map. |
-| UserResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync( DocumentStatsParams? parameters = null, CancellationToken cancellationToken = default)` | GET /users/self/stats — retrieve document KPIs summed across all accounts the authenticated user belongs to. |
-| UserResource | `ListMfaMethodsAsync` | `Task<MfaMethodList> ListMfaMethodsAsync(CancellationToken cancellationToken = default)` | GET /users/self/mfa — list the authenticated user's enrolled two-factor methods and how many recovery codes remain. |
-| UserResource | `StartTotpEnrollmentAsync` | `Task<TotpEnrollment> StartTotpEnrollmentAsync( StartTotpEnrollmentRequest? request = null, CancellationToken cancellationToken = default)` | POST /users/self/mfa/totp — create an unconfirmed authenticator method and return its shared secret, which no other call returns. Two-factor authentication stays off until ConfirmTotpEnrollmentAsync. |
-| UserResource | `ConfirmTotpEnrollmentAsync` | `Task<MfaRecoveryCodes> ConfirmTotpEnrollmentAsync( ConfirmTotpEnrollmentRequest request, CancellationToken cancellationToken = default)` | PUT /users/self/mfa/totp/confirm — activate an enrollment with a live code from the new device. From then on every login requires a second factor. Replacing an existing confirmed method also requires ConfirmTotpEnrollmentRequest.Password or ConfirmTotpEnrollmentRequest.ReauthCode and reissues the recovery codes. |
-| UserResource | `RegenerateRecoveryCodesAsync` | `Task<MfaRecoveryCodes> RegenerateRecoveryCodesAsync( MfaReauthenticationRequest request, CancellationToken cancellationToken = default)` | POST /users/self/mfa/recovery-codes — issue ten fresh recovery codes and invalidate the previous set. |
-| UserResource | `DeleteMfaMethodAsync` | `Task<MfaMethodRemoval> DeleteMfaMethodAsync( string methodId, MfaReauthenticationRequest request, CancellationToken cancellationToken = default)` | DELETE /users/self/mfa/{method_id} — remove an enrolled two-factor method. Removing the last method also discards the recovery codes. |
+| SigningResource | `SignAsync` | `Task SignAsync(string documentId, string assignmentId, string signerAccessCode, IReadOnlyList<SignAssignmentValue> values, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}?signer-access-code={code} — sign by submitting the signer's item values. The body uses camelCase keys (itemId, fieldId, pageId, value), which SignAssignmentValue applies automatically. |
+| SigningResource | `StartCertificateAsync` | `Task<CertificateStartResult> StartCertificateAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | POST /signers/certificate/start?signer-access-code={code} — start an ICP-Brasil digital-certificate signature and return the Web PKI token to sign. This route is required for assignments whose verification method is DigitalCertificate. It is not included in the published OpenAPI document. |
+| SigningResource | `CompleteCertificateAsync` | `Task<CertificateCompleteResult> CompleteCertificateAsync(string signerAccessCode, string token, CancellationToken cancellationToken = default)` | POST /signers/certificate/complete?signer-access-code={code} — complete an ICP-Brasil digital-certificate signature using the signed Web PKI token returned by StartCertificateAsync. It is not included in the published OpenAPI document. |
+| SigningResource | `DeclineAsync` | `Task DeclineAsync(string documentId, string assignmentId, string signerAccessCode, string declineReason, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reject?signer-access-code={code} — signer-facing endpoint: decline an assignment with a reason. |
+| SigningResource | `GetCurrentDocumentAsync` | `Task<DocumentDetails> GetCurrentDocumentAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/document?signer-access-code={code} — fetch the signer's current document. |
+| SigningResource | `ListDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents?signer-access-code={code} — list the signer's documents whose signing step has been reached, authenticating with the signer access code only. |
+| SigningResource | `ListDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsWorkspaceAsync(string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents — list a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
+| SigningResource | `SearchDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search?signer-access-code={code} — search the signer's documents by name, returning a compact representation. Use ListDocumentsAsync when you need the full document shape or pagination. |
+| SigningResource | `SearchDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsWorkspaceAsync(string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search — search a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
+| SigningResource | `SignMultipleAsync` | `Task SignMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple?signer-access-code={code} — sign multiple virtual-method documents in one request. |
+| SigningResource | `DeclineMultipleAsync` | `Task DeclineMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, string declineReason, CancellationToken cancellationToken = default)` | PUT /signers/documents/decline-multiple?signer-access-code={code} — decline multiple documents at once with a single reason. |
+| SigningResource | `DownloadPublicAsync` | `Task<byte[]> DownloadPublicAsync(string signerId, string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** The API answers 302 without a signer access code. Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name} — legacy link without a signer code. The API answers 302 to the expired-link page, surfaced as an API exception, and the route serves only original. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
+| SigningResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerId, string documentId, string? signerAccessCode = null, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. Legacy download overload. A supplied signer code authorizes only the original artifact; without a code, production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
+| TagResource | `ListAsync` | `Task<IReadOnlyList<Tag>> ListAsync(string? search = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/tags — list workspace tags ordered alphabetically, optionally filtered by a case-insensitive search substring. |
+| TagResource | `CreateAsync` | `Task<Tag> CreateAsync(CreateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/tags — create a tag. The API returns 409 Conflict if the name already exists (case-insensitive). |
+| TagResource | `UpdateAsync` | `Task<Tag> UpdateAsync(string tagId, UpdateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/tags/{tag_id} — update a tag's name and/or color. The API returns 409 Conflict if the new name collides with another tag. |
+| TagResource | `DeleteAsync` | `Task DeleteAsync(string tagId, bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/tags/{tag_id} — delete a tag. When force is false the API returns 409 Conflict if the tag is still attached to documents or templates; pass true to detach it everywhere and delete it. |
+| TagResource | `DeleteWithResultAsync` | `Task<DeleteTagResult> DeleteWithResultAsync(string tagId, bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/tags/{tag_id} — delete a tag and return the API's {"deleted":boolean} payload. |
+| TagResource | `ListForDocumentAsync` | `Task<IReadOnlyList<Tag>> ListForDocumentAsync(string documentId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents/{document_id}/tags — list the tags currently attached to a document. |
+| TagResource | `AddToDocumentAsync` | `Task<IReadOnlyList<Tag>> AddToDocumentAsync(string documentId, IReadOnlyList<string> tags, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/documents/{document_id}/tags — attach existing tags to a document, keeping any already attached. |
+| TagResource | `SetForDocumentAsync` | `Task<IReadOnlyList<Tag>> SetForDocumentAsync(string documentId, IReadOnlyList<string> tags, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/documents/{document_id}/tags — replace a document's tags with exactly the supplied set (pass an empty list to clear all). |
+| TagResource | `RemoveFromDocumentAsync` | `Task RemoveFromDocumentAsync(string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a single tag from a document without deleting the tag itself. |
+| TagResource | `RemoveFromDocumentWithResultAsync` | `Task<DetachTagResult> RemoveFromDocumentWithResultAsync(string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a tag and return the API's {"detached":boolean} payload. |
+| TemplateResource | `CreateAsync` | `Task<TemplateDetails> CreateAsync(Stream fileStream, string fileName, string? name = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates — create a reusable template from a PDF. The API derives the template name from the multipart file name, so name replaces that name and receives a .pdf suffix when needed. The returned template can remain in an upload or processing status until its pages are ready. For seekable streams, the 25MB cap is checked against the bytes remaining from the current position; the API enforces its upload limit for every stream. |
+| TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace with optional search, page, and per-page filters. |
+| TemplateResource | `GetAsync` | `Task<TemplateDetails> GetAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id} — fetch template details including roles, pages, and field placements. |
+| TemplateResource | `UpdateAsync` | `Task<TemplateDetails> UpdateAsync(string templateId, UpdateTemplateRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/templates/{template_id} — update a template's display name and/or default invitation message. Properties left null are omitted. |
+| TemplateResource | `DeleteAsync` | `Task DeleteAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/templates/{template_id} — permanently delete a reusable template. |
+| TemplateResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync(string templateId, string pageId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id}/pages/{page_id}/download — download a rendered template page as JPEG bytes. |
+| UserResource | `GetSelfAsync` | `Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)` | GET /users/self — retrieve the authenticated user's profile. Not available to OAuth access tokens (403); an OAuth application reads the user's identity with GetUserInfoAsync. |
+| UserResource | `GetNotificationPreferencesAsync` | `Task<NotificationPreferences> GetNotificationPreferencesAsync(CancellationToken cancellationToken = default)` | GET /users/self/notification-preferences — retrieve document, signer, template, and contract email notification preferences. Not available to third-party OAuth applications (403), whatever their scopes. |
+| UserResource | `UpdateNotificationPreferencesAsync` | `Task<NotificationPreferences> UpdateNotificationPreferencesAsync(UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default)` | PUT /users/self/notification-preferences — merge selected email notification preferences and return the full updated map. Not available to third-party OAuth applications (403), whatever their scopes. |
+| UserResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync(DocumentStatsParams? parameters = null, CancellationToken cancellationToken = default)` | GET /users/self/stats — retrieve document KPIs summed across all accounts the authenticated user belongs to. Not available to OAuth access tokens (403); an OAuth application reads its workspace's figures with GetStatsAsync. |
 | UserResource | `GetPushPreferencesAsync` | `Task<IReadOnlyDictionary<string, bool>> GetPushPreferencesAsync(CancellationToken cancellationToken = default)` | GET /users/self/push-preferences — read phone push preferences, separate from email. Unavailable to third-party OAuth applications. |
 | UserResource | `UpdatePushPreferencesAsync` | `Task<IReadOnlyDictionary<string, bool>> UpdatePushPreferencesAsync(IReadOnlyDictionary<string, bool> preferences, CancellationToken cancellationToken = default)` | PUT /users/self/push-preferences — merge phone push preferences across all workspaces without changing email preferences. Unavailable to third-party OAuth applications. |
-| WebhookResource | `UpdateSubscriptionAsync` | `Task<WebhookSubscription> UpdateSubscriptionAsync( UpdateWebhookSubscriptionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/subscriptions — update the account's oldest webhook endpoint, creating it when the account has none. Accounts with several endpoints use UpdateEndpointAsync. |
-| WebhookResource | `GetAsync` | `Task<WebhookSubscription> GetAsync( string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/subscriptions — fetch the account's oldest webhook endpoint. Accounts with several endpoints use ListEndpointsAsync. |
-| WebhookResource | `InactivateAsync` | `Task<WebhookSubscription> InactivateAsync( string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/inactivate — pause delivery to the account's oldest endpoint without losing its configuration. Other endpoints are unaffected; use UpdateEndpointAsync or DeleteEndpointAsync for them. |
-| WebhookResource | `ListEventTypesAsync` | `Task<IReadOnlyList<WebhookEventTypeInfo>> ListEventTypesAsync( CancellationToken cancellationToken = default)` | GET /webhooks/event-types — list all event types supported by the platform. |
-| WebhookResource | `ListDispatchesAsync` | `Task<PaginatedResult<WebhookDispatch>> ListDispatchesAsync( ListDispatchesParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks — list delivery history across the account's endpoints with optional filters (endpoint_id, event, delivered, from, to, page, per-page). |
-| WebhookResource | `RetryDispatchAsync` | `Task<WebhookDispatch> RetryDispatchAsync( string dispatchId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/{dispatch_id}/retry — send the entry's event to its endpoint once, even while delivery is paused. A successful delivery lifts the pause. OAuth scope webhooks:write. |
-| WebhookResource | `ListEndpointsAsync` | `Task<IReadOnlyList<WebhookEndpoint>> ListEndpointsAsync( string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints — list the account's webhook endpoints, oldest first. OAuth scope account:read. |
-| WebhookResource | `ListEndpointsByUrlAsync` | `Task<IReadOnlyList<WebhookEndpoint>> ListEndpointsByUrlAsync( string url, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints?url={url} — list only the endpoint registered with exactly this URL. OAuth scope account:read. |
-| WebhookResource | `GetEndpointAsync` | `Task<WebhookEndpoint> GetEndpointAsync( string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — fetch one webhook endpoint. OAuth scope account:read. |
-| WebhookResource | `CreateEndpointAsync` | `Task<WebhookEndpoint> CreateEndpointAsync( CreateWebhookEndpointRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints — register a URL to receive the account's events. Returns 403 past the plan's limit (one endpoint, or three on paid plans) and 400 when another endpoint already uses the URL. With CreateWebhookEndpointRequest.SigningEnabled a secret is returned once in WebhookEndpoint.Secret; store it securely. OAuth applications cannot read it later but can replace a lost secret with RotateEndpointSecretAsync. OAuth scope webhooks:write. |
-| WebhookResource | `UpdateEndpointAsync` | `Task<WebhookEndpoint> UpdateEndpointAsync( string endpointId, UpdateWebhookEndpointRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — change only the fields sent. Enabling signing generates a secret when the endpoint has none and returns it once in WebhookEndpoint.Secret; disabling signing discards the secret. Changing the URL or sending is_active: true lifts a delivery pause. Returns 400 when another endpoint already uses the URL. OAuth scope webhooks:write. |
-| WebhookResource | `DeleteEndpointAsync` | `Task DeleteEndpointAsync( string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — stop delivering to an endpoint and free its slot. OAuth scope webhooks:write. |
-| WebhookResource | `DeleteEndpointByUrlAsync` | `Task DeleteEndpointByUrlAsync( string url, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/webhooks/endpoints?url={url} — delete the endpoint whose registered URL matches exactly and free its slot. Returns 404 when no endpoint matches. OAuth scope webhooks:write. |
-| WebhookResource | `GetEndpointSecretAsync` | `Task<WebhookEndpointSecret> GetEndpointSecretAsync( string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret — read the secret that signs deliveries to the endpoint. Returns 400 when signing is disabled. Not available to OAuth applications. |
-| WebhookResource | `RotateEndpointSecretAsync` | `Task<WebhookEndpointSecret> RotateEndpointSecretAsync( string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret/rotate — replace the signing secret. The old secret stops working immediately, so update the receiver at once. Returns 400 when signing is disabled. Available to OAuth applications with the webhooks:write scope. |
-| WebhookResource | `RotateEndpointSecretWithOptionsAsync` | `Task<WebhookEndpointSecret> RotateEndpointSecretWithOptionsAsync( string endpointId, bool keepPrevious, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret/rotate — replace the signing secret with an optional 24-hour overlap. With keepPrevious, deliveries carry signatures from both keys until PreviousSecretExpiresAt. Rotating again stops the previously retained key. OAuth scope webhooks:write. |
-| WebhookResource | `TestEndpointAsync` | `Task<WebhookDispatch> TestEndpointAsync( string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/test — send one signed webhook_test delivery, including to an inactive or paused endpoint, without lifting or counting toward its pause. The receiver has 10 seconds to respond. Limited to ten tests per user per ten minutes. OAuth scope webhooks:write. |
-| AssignmentResource | `GetSignerCapacitiesAsync` | `Task<IReadOnlyList<SignerCapacity>> GetSignerCapacitiesAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/signer-capacities — read capacities in assignment signer order; empty before assignment. Requires documents:read. Available on staging. |
-| AssignmentResource | `GetNotificationHistoryAsync` | `Task<IReadOnlyList<SignerNotificationHistory>> GetNotificationHistoryAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/notification-history — read each signer's delivery and open times; empty before assignment. Requires documents:read. Available on staging. |
-| DocumentResource | `ListWatchersAsync` | `Task<IReadOnlyList<Signer>> ListWatchersAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{documentId}/watchers — list contacts following the document without signing. API key/user session only. Available on staging. |
-| DocumentResource | `SetWatchersAsync` | `Task<IReadOnlyList<Signer>> SetWatchersAsync(string documentId, IReadOnlyList<string> watcherIds, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/watchers — replace up to ten workspace contacts who receive an email when the document ends. Empty clears; closed documents refuse changes. API key/user session only. Available on staging. |
-| EnvelopeResource | `EstimateResendCostAsync` | `Task<ResendCostEstimate> EstimateResendCostAsync(string envelopeId, string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost — estimate one reminder covering the whole envelope without sending or charging. Available on staging. |
-| ScheduledSendResource | `ScheduleAssignmentAsync` | `Task<ScheduledSend> ScheduleAssignmentAsync(string documentId, CreateAssignmentRequest request, DateTimeOffset sendAt, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/scheduled-sends — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries. |
-| ScheduledSendResource | `ListAsync` | `Task<PaginatedResult<ScheduledSend>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/scheduled-sends — list all scheduled-send states, newest first. Requires documents:write because failures can reveal balance and membership information. |
-| ScheduledSendResource | `ScheduleEnvelopeAsync` | `Task<ScheduledSend> ScheduleEnvelopeAsync(CreateEnvelopeRequest request, DateTimeOffset sendAt, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/scheduled-sends — retain an envelope request for later. Requires Envelopes; nothing is created or charged now. Each call creates a send; idempotency keys are not supported. |
-| ScheduledSendResource | `CancelAsync` | `Task<ScheduledSend> CancelAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel — cancel a pending send without charging. Other states return 409. |
-| ScheduledSendResource | `SendNowAsync` | `Task<ScheduledSend> SendNowAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/send — send a pending request now as its scheduling member. Normal create checks and charges apply; refusal leaves it pending. No retries. |
-| PublicDocumentResource | `GetAsync` | `Task<PublicDocumentInfo> GetAsync(string documentId, CancellationToken cancellationToken = default)` | Legacy GET /public/documents/{document_id} projection. Obsolete; use GetDetailsAsync for the complete DocumentDetails response. |
-| SigningResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerId, string documentId, string? signerAccessCode = null, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | Legacy GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name}. Obsolete; a signer code authorizes originals, and absent codes receive an unfollowed 302. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
+| WebhookResource | `UpdateSubscriptionAsync` | `Task<WebhookSubscription> UpdateSubscriptionAsync(UpdateWebhookSubscriptionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/subscriptions — update the account's oldest webhook endpoint, creating it when the account has none. Accounts with several endpoints use UpdateEndpointAsync. |
+| WebhookResource | `GetAsync` | `Task<WebhookSubscription> GetAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/subscriptions — fetch the account's oldest webhook endpoint. Accounts with several endpoints use ListEndpointsAsync. |
+| WebhookResource | `InactivateAsync` | `Task<WebhookSubscription> InactivateAsync(string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/inactivate — pause delivery to the account's oldest endpoint without losing its configuration. Other endpoints are unaffected; use UpdateEndpointAsync or DeleteEndpointAsync for them. |
+| WebhookResource | `ListEventTypesAsync` | `Task<IReadOnlyList<WebhookEventTypeInfo>> ListEventTypesAsync(CancellationToken cancellationToken = default)` | GET /webhooks/event-types — list all event types supported by the platform. |
+| WebhookResource | `ListDispatchesAsync` | `Task<PaginatedResult<WebhookDispatch>> ListDispatchesAsync(ListDispatchesParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks — list delivery history across the account's endpoints with optional filters (endpoint_id, event, delivered, from, to, page, per-page). |
+| WebhookResource | `RetryDispatchAsync` | `Task<WebhookDispatch> RetryDispatchAsync(string dispatchId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/{dispatch_id}/retry — send the entry's event to its endpoint once, even while delivery is paused. A successful delivery lifts the pause. OAuth scope webhooks:write. |
+| WebhookResource | `ListEndpointsAsync` | `Task<IReadOnlyList<WebhookEndpoint>> ListEndpointsAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints — list the account's webhook endpoints, oldest first. OAuth scope account:read. |
+| WebhookResource | `ListEndpointsByUrlAsync` | `Task<IReadOnlyList<WebhookEndpoint>> ListEndpointsByUrlAsync(string url, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints?url={url} — list only the endpoint registered with exactly this URL. OAuth scope account:read. |
+| WebhookResource | `GetEndpointAsync` | `Task<WebhookEndpoint> GetEndpointAsync(string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — fetch one webhook endpoint. OAuth scope account:read. |
+| WebhookResource | `CreateEndpointAsync` | `Task<WebhookEndpoint> CreateEndpointAsync(CreateWebhookEndpointRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints — register a URL to receive the account's events. Returns 403 past the plan's limit (one endpoint, or three on paid plans) and 400 when another endpoint already uses the URL. With SigningEnabled a secret is returned once in Secret; store it securely. OAuth applications cannot read it later but can replace a lost secret with RotateEndpointSecretAsync. OAuth scope webhooks:write. |
+| WebhookResource | `UpdateEndpointAsync` | `Task<WebhookEndpoint> UpdateEndpointAsync(string endpointId, UpdateWebhookEndpointRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — change only the fields sent. Enabling signing generates a secret when the endpoint has none and returns it once in Secret; disabling signing discards the secret. Changing the URL or sending is_active: true lifts a delivery pause. Returns 400 when another endpoint already uses the URL. OAuth scope webhooks:write. |
+| WebhookResource | `DeleteEndpointAsync` | `Task DeleteEndpointAsync(string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/webhooks/endpoints/{endpoint_id} — stop delivering to an endpoint and free its slot. OAuth scope webhooks:write. |
+| WebhookResource | `DeleteEndpointByUrlAsync` | `Task DeleteEndpointByUrlAsync(string url, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/webhooks/endpoints?url={url} — delete the endpoint whose registered URL matches exactly and free its slot. Returns 404 when no endpoint matches. OAuth scope webhooks:write. |
+| WebhookResource | `GetEndpointSecretAsync` | `Task<WebhookEndpointSecret> GetEndpointSecretAsync(string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret — read the secret that signs deliveries to the endpoint. Returns 400 when signing is disabled. Not available to OAuth applications. |
+| WebhookResource | `RotateEndpointSecretAsync` | `Task<WebhookEndpointSecret> RotateEndpointSecretAsync(string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret/rotate — replace the signing secret. The old secret stops working immediately, so update the receiver at once. Returns 400 when signing is disabled. Available to OAuth applications with the webhooks:write scope. |
+| WebhookResource | `RotateEndpointSecretWithOptionsAsync` | `Task<WebhookEndpointSecret> RotateEndpointSecretWithOptionsAsync(string endpointId, bool keepPrevious, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/secret/rotate — replace the signing secret with an optional 24-hour overlap. With keepPrevious, deliveries carry signatures from both keys until PreviousSecretExpiresAt. Rotating again stops the previously retained key. OAuth scope webhooks:write. |
+| WebhookResource | `TestEndpointAsync` | `Task<WebhookDispatch> TestEndpointAsync(string endpointId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/webhooks/endpoints/{endpoint_id}/test — send one signed webhook_test delivery, including to an inactive or paused endpoint, without lifting or counting toward its pause. The receiver has 10 seconds to respond. Limited to ten tests per user per ten minutes. OAuth scope webhooks:write. |
 
 ## C# client and helper contracts
 
@@ -1438,7 +1429,7 @@ Staging methods and payloads are documented in [STAGING.md](STAGING.md).
 
 The package has no NuGet dependencies and ships no container adapter. For dependency injection, register a named `HttpClient` with `ConfigurePrimaryHttpMessageHandler(AssinafyClient.CreatePrimaryHandler)` and `SetHandlerLifetime(Timeout.InfiniteTimeSpan)`, then register `AssinafyClient` as a singleton over `IHttpClientFactory.CreateClient`. `AssinafyClient.CreatePrimaryHandler()` is public and returns the SDK's own handler: automatic redirects disabled, five-minute pooled connection lifetime, TLS 1.2 or 1.3 only. See the README for the full registration. Limit any retry policy on that client to safe methods, and make OAuth token and revoke calls through a separate client constructed without an `HttpClient`: its transport is `CreatePrimaryHandler()` alone, outside `IHttpClientFactory`, so no retry or hedging handler — one registered with `ConfigureHttpClientDefaults` included — can resend them.
 
-Every constructed client exposes `Authentication`, `OAuth`, `Accounts`, `Users`, `Documents`, `Envelopes`, `Embed`, `Contracts`, `Signers`, `Assignments`, `Templates`, `Tags`, `Fields`, `PublicDocuments`, `Signing`, `Signatures`, and `Webhooks`.
+Every constructed client exposes `OAuth`, `Accounts`, `Users`, `Documents`, `Envelopes`, `ScheduledSends`, `Embed`, `Contracts`, `Signers`, `Assignments`, `Templates`, `Tags`, `Fields`, `PublicDocuments`, `Signing`, `Signatures`, and `Webhooks`. The SDK authenticates with an API key or an OAuth access token only; user login, password, two-factor and API-key management stay in the Assinafy web app.
 
 ### SDK errors
 
@@ -1446,19 +1437,19 @@ A supplied `HttpClient` must keep `Authorization`, `X-Api-Key`, and `Cookie` out
 
 - Malformed credentials and SDK-validated request values throw `ValidationException` before transport; `Code` carries a stable machine-readable code when documented, and required .NET arguments use `ArgumentNullException` or `ArgumentException`.
 - A request body that cannot be encoded as JSON throws `SerializationException` before transport.
-- HTTP/API-envelope failures throw `ApiException`, with status, message, and structured details when supplied, plus `RateLimitLimit`, `RateLimitRemaining`, `RateLimitReset`, and `RetryAfter` from the rate-limit headers (`429` carries `Retry-After`).
-- Transport failures and client-side request timeouts throw `NetworkException`.
+- HTTP/API-envelope failures throw `ApiException`, with status, message, structured details when supplied, the top-level error `Code` (for example `DocumentClosed`, `FreePlanSignerLimit`, `CreditCeilingExceeded`), plus `RateLimitLimit`, `RateLimitRemaining`, `RateLimitReset`, and `RetryAfter` from the response headers. A `429` is either the rate limit or a plan limit such as `FreePlanEmailLimit` (the free plan's daily signer e-mail allowance); `Code` tells them apart, and both carry `Retry-After`. `503 SignedRenderPending` on signed page renders also carries `Retry-After`.
+- Transport failures, client-side request timeouts and cancellations the caller did not request throw `NetworkException`; cancelling the caller's token throws `OperationCanceledException`.
 - A successful response with an invalid envelope, missing required data, or incompatible JSON throws `SerializationException`.
 
 ### Upload-and-request helper
 
-`UploadAndRequestSignaturesAsync` executes upload, optional readiness polling, signer creation, and assignment creation. Its request object is:
+`UploadAndRequestSignaturesAsync` resolves the signers, then uploads, optionally waits for readiness, and creates the assignment. A signer with an e-mail reuses the workspace contact that already has it (the API refuses a duplicate contact e-mail); a supplied name, WhatsApp number or CPF/CNPJ that differs from the stored contact throws `ValidationException` before anything is uploaded. Signers without an e-mail are created. Its request object is:
 
 ```csharp
 new UploadAndRequestSignaturesOptions
 {
     FileStream = pdf,                         // required Stream
-    FileName = "contract.pdf",               // required PDF name
+    FileName = "contract.pdf",               // required .pdf, .doc, .docx or .odt name
     AccountId = accountId,                    // optional account override
     WaitForReady = true,                      // default true
     Method = AssignmentMethods.Virtual,       // virtual or collect
@@ -1497,7 +1488,7 @@ new UploadAndRequestSignaturesOptions
 }
 ```
 
-The response is `UploadAndRequestSignaturesResult`: `Document` is the ready `DocumentDetails` when waiting is enabled, otherwise the upload response; `SignerIds` contains every created signer ID in request order, and `Assignment` is the created `Assignment`. The API has no transaction across these calls; successful earlier resources remain when a later request fails.
+The response is `UploadAndRequestSignaturesResult`: `Document` is the ready `DocumentDetails` when waiting is enabled, otherwise the upload response; `SignerIds` contains every resolved signer ID in request order, and `Assignment` is the created `Assignment`. The API has no transaction across these calls; successful earlier resources remain when a later request fails.
 
 ### Local convenience methods
 
@@ -1732,7 +1723,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | POST | `/v1/accounts` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | POST | `/v1/accounts` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/assignments` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | POST | `/v1/documents/{documentId}/assignments` | application/json | 200, 400, 409, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1743,7 +1734,8 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/login` | application/json | 200, 400, 500 | public |
+| Assignments | GET | `/v1/documents/{documentId}/signer-capacities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Authentication | POST | `/v1/login` | application/json | 200, 400, 403, 500 | public |
 | Authentication | PUT | `/v1/authentication/request-password-reset` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/reset-password` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/change-password` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1761,12 +1753,15 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Documents | GET | `/v1/documents/{documentId}` | none | 200, 404, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Documents | DELETE | `/v1/documents/{documentId}` | none | 200, 404, 409, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | PATCH | `/v1/documents/{documentId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | PUT | `/v1/documents/{documentId}/cancel` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/download/{artifactName}` | none | 200, 403, 404, 410, 400, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Documents | GET | `/v1/documents/{documentSignatureHash}/verify` | none | 200, 500 | public |
 | Documents | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | GET | `/v1/documents/{documentId}/watchers` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | PUT | `/v1/documents/{documentId}/watchers` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | GET | `/v1/accounts/{accountId}/embed-origins` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | POST | `/v1/accounts/{accountId}/embed-origins` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | PUT | `/v1/accounts/{accountId}/embed-origins/{originId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1783,6 +1778,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
+| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | application/json | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Fields | GET | `/v1/accounts/{accountId}/fields` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1798,6 +1794,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Authentication | PUT | `/v1/users/self/mfa/totp/confirm` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Authentication | POST | `/v1/users/self/mfa/recovery-codes` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Authentication | DELETE | `/v1/users/self/mfa/{customId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | GET | `/v1/documents/{documentId}/notification-history` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/notification-policy` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | PUT | `/v1/accounts/{accountId}/notification-policy` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | GET | `/v1/users/self/notification-preferences` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1808,9 +1805,14 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Documents | GET | `/v1/documents/{documentId}/thumbnail` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Documents | GET | `/v1/documents/{documentId}/pages/{pageId}/download` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Signing | GET | `/v1/public/documents/{documentId}` | none | 200, 404, 500 | public |
-| Signing | PUT | `/v1/public/documents/{documentId}/send-token` | application/json | 200, 400, 404, 500 | public |
+| Signing | PUT | `/v1/public/documents/{documentId}/send-token` | application/json | 200, 400, 404, 429, 500 | public |
 | Users | GET | `/v1/users/self/push-preferences` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | PUT | `/v1/users/self/push-preferences` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | POST | `/v1/documents/{documentId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | GET | `/v1/accounts/{accountId}/scheduled-sends` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Envelopes | POST | `/v1/accounts/{accountId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | none | 200, 400, 403, 404, 409, 429, 401, 500 | bearerAuth or apiKeyAuth |
 | Signers | GET | `/v1/accounts/{accountId}/signers` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Signers | POST | `/v1/accounts/{accountId}/signers` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Signers | GET | `/v1/accounts/{accountId}/signers/{signerId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1830,7 +1832,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | POST | `/v1/verify` | application/json | 410, 200, 400, 429, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/documents/{documentId}/signers/confirm-data` | application/json | 410, 404, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/accept-terms` | none | 410, 200, 400, 401, 500 | signerAccessCode |
-| Signing | POST | `/v1/signature` | image/png | 410, 200, 400, 401, 500 | signerAccessCode |
+| Signing | POST | `/v1/signature` | image/png, image/jpeg | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/signature/{signatureType}` | none | 410, 200, 404, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/signers/{signerId}/documents` | none | 410, 200, 403, 404, 400, 401, 500 | signerAccessCode or bearerAuth or apiKeyAuth |
 | Signing | GET | `/v1/signers/{signerId}/documents/search` | none | 410, 200, 403, 404, 400, 401, 500 | signerAccessCode or bearerAuth or apiKeyAuth |
@@ -1851,7 +1853,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | GET | `/v1/users/self` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Authentication | GET | `/v1/users/api-keys` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/users/api-keys` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Authentication | POST | `/v1/users/api-keys` | application/json | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Authentication | DELETE | `/v1/users/api-keys` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
@@ -2454,7 +2456,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Accounts"
   ],
   "summary": "Create account",
-  "description": "Create a new workspace account owned by the authenticated user.",
+  "description": "Create a workspace owned by the authenticated user. Additional workspaces require ownership of a workspace with an active paid subscription or an active user contract.",
   "operationId": "9b06ac45b842750e3be5df47e491531b",
   "requestBody": {
     "required": true,
@@ -2510,6 +2512,10 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Returns code `FreeWorkspaceLimit` when the owner has reached the free workspace limit."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -2853,6 +2859,40 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "step": {
                     "type": "integer",
                     "example": 1
+                  },
+                  "sign_as": {
+                    "description": "The capacity the signer signs in (\"assinar como\"): a party, a witness, a guarantor… `Sign`, plain signing, when left out or `null`. Any other value prints on the signer's row of the certificate page as the sender's statement (for `Witness`, \"Indicado pelo remetente como testemunha\"); neither the invitation nor the signing page shows it. Fixed once the assignment is created and read back with **Get signer capacities**; no other answer or webhook carries it. Matched exactly; anything else, or two values for one signer, answers `400`.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "Sign",
+                      "Approve",
+                      "Acknowledge",
+                      "Party",
+                      "Witness",
+                      "Intervening",
+                      "Receipt",
+                      "IssuerEndorserGuarantor",
+                      "IssuerEndorserGuarantorSurety",
+                      "Surety",
+                      "PartySurety",
+                      "JointDebtor",
+                      "PartyJointDebtor",
+                      "ContractingParty",
+                      "ContractedParty",
+                      "Landlord",
+                      "Tenant",
+                      "Buyer",
+                      "Seller",
+                      "AttorneyInFact",
+                      "LegalRepresentative",
+                      "Employer",
+                      "Employee",
+                      null
+                    ],
+                    "example": "Witness"
                   }
                 },
                 "type": "object"
@@ -2968,7 +3008,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/CreditCeilingExceeded"
     },
     "403": {
-      "description": "The workspace's plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -2991,6 +3031,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "type": "string",
                     "enum": [
                       "PlanRestricted",
+                      "FreePlanSignerLimit",
                       "InsufficientScope"
                     ],
                     "example": "PlanRestricted"
@@ -3095,6 +3136,39 @@ All schemas, parameters, examples, security requirements, and response codes are
                     ],
                     "example": "Whatsapp"
                   },
+                  "sign_as": {
+                    "description": "Checked as **Create assignment** checks it (`400` for anything else); `null` reads as `Sign`; it doesn't change the price.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "Sign",
+                      "Approve",
+                      "Acknowledge",
+                      "Party",
+                      "Witness",
+                      "Intervening",
+                      "Receipt",
+                      "IssuerEndorserGuarantor",
+                      "IssuerEndorserGuarantorSurety",
+                      "Surety",
+                      "PartySurety",
+                      "JointDebtor",
+                      "PartyJointDebtor",
+                      "ContractingParty",
+                      "ContractedParty",
+                      "Landlord",
+                      "Tenant",
+                      "Buyer",
+                      "Seller",
+                      "AttorneyInFact",
+                      "LegalRepresentative",
+                      "Employer",
+                      "Employee",
+                      null
+                    ]
+                  },
                   "notification_methods": {
                     "description": "The notification channel to price — exactly one per signer, subject to the same pairing rules as **Create assignment**. `Whatsapp` costs 0.45 credits per signer. Omit it to have it inferred from `verification_method`.",
                     "type": "array",
@@ -3152,7 +3226,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it, and the document must be able to take one (e.g. `At least one signer is required.`)."
     },
     "403": {
-      "description": "The workspace's plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -3175,6 +3249,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "type": "string",
                     "enum": [
                       "PlanRestricted",
+                      "FreePlanSignerLimit",
                       "InsufficientScope"
                     ],
                     "example": "PlanRestricted"
@@ -3302,7 +3377,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The document is not pending signature, the signer is not part of the assignment, has already signed, or waits for an earlier signing step; or the account lacks credits for the reminder.",
+      "description": "The document is not pending signature or its deadline (`expires_at`) has passed, the signer is not part of the assignment, has already signed, or waits for an earlier signing step; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; for a document of an envelope, a reminder through the envelope or any of its documents counts); or the account lacks credits for the reminder.",
       "content": {
         "application/json": {
           "schema": {
@@ -3387,7 +3462,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Estimate resend cost",
-  "description": "Estimate the cost of resending the signature request to a signer. The response has its own shape (`total`, not `total_credits`), because a reminder uses no document.",
+  "description": "Estimate the cost of resending the signature request to a signer. The response has its own shape (`total`, not `total_credits`), because a reminder uses no document. It does not check whether the reminder would be accepted now: the reminder itself refuses a document past its deadline, or a signer reminded too recently or too often (`400`).",
   "operationId": "34f9815c713f40910f5f66077b92462b",
   "parameters": [
     {
@@ -3893,6 +3968,126 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### GET /v1/documents/{documentId}/signer-capacities
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "Get signer capacities",
+  "description": "The capacity each signer of the document's assignment signs in, as the sender gave it with `sign_as` on **Create assignment**: `Sign` for a signer given none. In the order **Get document** lists the assignment's signers; an empty list for a document not sent yet. Reachable with the `documents:read` OAuth scope.",
+  "operationId": "6daa15d8655f99845cf17c23d20a9aea",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The signers' capacities",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "signer_id",
+                        "sign_as"
+                      ],
+                      "properties": {
+                        "signer_id": {
+                          "type": "string",
+                          "example": "615605f50e968054a5b7c9b8"
+                        },
+                        "sign_as": {
+                          "type": "string",
+                          "enum": [
+                            "Sign",
+                            "Approve",
+                            "Acknowledge",
+                            "Party",
+                            "Witness",
+                            "Intervening",
+                            "Receipt",
+                            "IssuerEndorserGuarantor",
+                            "IssuerEndorserGuarantorSurety",
+                            "Surety",
+                            "PartySurety",
+                            "JointDebtor",
+                            "PartyJointDebtor",
+                            "ContractingParty",
+                            "ContractedParty",
+                            "Landlord",
+                            "Tenant",
+                            "Buyer",
+                            "Seller",
+                            "AttorneyInFact",
+                            "LegalRepresentative",
+                            "Employer",
+                            "Employee"
+                          ],
+                          "example": "Witness"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
+    "404": {
+      "description": "The document is not in the workspace.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
 ### POST /v1/login
 
 ```json
@@ -3901,7 +4096,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Authentication"
   ],
   "summary": "Login",
-  "description": "Authenticate with email and password and receive a JWT access token.",
+  "description": "Authenticate with email and password and receive a JWT access token. Returns `403` with code `UserInactive` when the password is right but the user has been deactivated.",
   "operationId": "e150d420935cd7d6b2e3349a97389388",
   "requestBody": {
     "required": true,
@@ -3955,6 +4150,10 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "The user has been deactivated (code `UserInactive`)."
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -5590,7 +5789,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "Delete document",
-  "description": "Delete a document by its ID. Only documents in a deletable status can be removed (see GET /v1/documents/statuses). A document of an envelope, or one taken out of it, can't be deleted while any of the envelope's documents is open: cancel the envelope (`PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel`) first.",
+  "description": "Delete a document by its ID. Only documents in a deletable status can be removed (see GET /v1/documents/statuses). A document out for signature (`pending_signature`) or held for an identity review (`pending_identity_review`) is cancelled first, as `PUT /v1/documents/{documentId}/cancel` cancels it: its signers and owner are told, and the cancellation is recorded. To cancel it and keep it, use that route instead. A document of an envelope, or one taken out of it, can't be deleted while any of the envelope's documents is open: cancel the envelope (`PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel`) first.",
   "operationId": "c15973e0c193ff1867dca0bee0ebb770",
   "parameters": [
     {
@@ -5770,6 +5969,129 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/documents/{documentId}/cancel
+
+```json
+{
+  "tags": [
+    "Documents"
+  ],
+  "summary": "Cancel document",
+  "description": "Cancel a document out for signature (`pending_signature`) or held for an identity review (`pending_identity_review`), and keep it: it moves to `rejected_by_user`, its signers and owner are told, the cancellation is recorded, and the document, its files and its history stay. `DELETE /v1/documents/{documentId}` runs this same cancel before it deletes. A document every signer has already signed can't be cancelled by this route: its certification is underway, or it already closed. A document of an envelope can't be cancelled on its own while any of the envelope's documents is open: cancel the envelope (`PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel`), or take the document out of it (`DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}`), which cancels it and keeps it.",
+  "operationId": "c793201fa6dbc4e109bbea08894c3ab5",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The cancelled document",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Document"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "The document is not out for signature or held for an identity review.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 400
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Document must be on pending signature status."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "With a user's token or key, a deactivated membership, a role or an OAuth scope refuses it."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "409": {
+      "description": "The document belongs to an envelope that is still open (`EnvelopeOpen`), or every signer has signed it: it is being certificated or already is (`DocumentClosed`).",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 409
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "EnvelopeOpen",
+                      "DocumentClosed"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -6249,6 +6571,215 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             ]
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/documents/{documentId}/watchers
+
+```json
+{
+  "tags": [
+    "Documents"
+  ],
+  "summary": "List a document's watchers",
+  "description": "The contacts set with **Set a document's watchers**, in the order they were set. A deleted contact is left out.",
+  "operationId": "7ecfff3791dd9808618ba634dff087ba",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The document's watchers",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Signer"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "An OAuth application token, a deactivated membership or a role refuses it."
+    },
+    "404": {
+      "description": "The document is not in the workspace.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/documents/{documentId}/watchers
+
+```json
+{
+  "tags": [
+    "Documents"
+  ],
+  "summary": "Set a document's watchers",
+  "description": "Replaces the document's watchers: up to 10 contacts of the workspace, each with an e-mail address, who follow the document without signing it. Each is e-mailed once the document ends: declined (naming who declined), expired or signed by all. The e-mail names the document and its sender, and nothing else of it: no link, no file. It is queued, so it goes out shortly after. Naming a contact here is what lets them receive it; the workspace's notification settings don't apply to them. A signer named as a watcher gets this e-mail besides their own. They can be set before the document is sent and changed until it ends; an empty list removes them all.",
+  "operationId": "52c71922a6c64fddd4513ce92772491e",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "watcher_ids"
+          ],
+          "properties": {
+            "watcher_ids": {
+              "description": "Contact ids, as **Create signer** answers them; one given twice counts once.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "maxItems": 10,
+              "example": [
+                "62d6ee35c7741ca4006b9e11"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The document's watchers",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Signer"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "`watcher_ids` missing or not a list of ids; more than 10; an id that is not a contact of the workspace or a contact without an e-mail address; or the document has ended (expired, signed by all, declined, cancelled or failed).",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "A document takes at most 10 watchers."
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "An OAuth application token, a deactivated membership or a role refuses it."
+    },
+    "404": {
+      "description": "The document is not in the workspace.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
           }
         }
       }
@@ -6881,7 +7412,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Create envelope",
-  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). A refused request creates and charges nothing; `errors` names every field at fault.",
+  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope (`403 FreePlanSignerLimit`). A refused request creates and charges nothing; `errors` names every field at fault.",
   "operationId": "6c4e72a133c3f93240b24df1f910912a",
   "parameters": [
     {
@@ -7727,7 +8258,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The signer has nothing left to sign in the envelope: every document of theirs is signed or closed; or the account lacks credits for the reminder.",
+      "description": "The signer has nothing left to sign in the envelope: every document of theirs is signed, closed or past its deadline; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; a reminder through any document of the envelope counts); or the account lacks credits for the reminder.",
       "content": {
         "application/json": {
           "schema": {
@@ -7813,6 +8344,96 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost
+
+```json
+{
+  "tags": [
+    "Envelopes"
+  ],
+  "summary": "Estimate envelope reminder cost",
+  "description": "What reminding a signer of the whole envelope would cost, sending and charging nothing. The reminder is one message per notification method for all of the envelope's documents, so it costs what one document's reminder costs, whatever the number of documents, at the workspace's reminder prices: nothing by e-mail and the WhatsApp resend price by WhatsApp, unless its plan prices them otherwise. Answers as a document's reminder estimate. It does not check whether a reminder would be accepted now: the reminder itself refuses a closed envelope (`409`), and a signer with nothing left to sign or one reminded too recently or too often (`400`).",
+  "operationId": "f16c3c68b20af5fdc3758b0484dd3488",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "$ref": "#/components/parameters/EnvelopeId"
+    },
+    {
+      "name": "signerId",
+      "in": "path",
+      "description": "The signer ID.",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Cost estimate",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/ResendCostEstimate"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/DocumentsWriteForbidden"
+    },
+    "404": {
+      "description": "The envelope was not found, or the signer is not one of its signers.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Signer not found."
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
 ### POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents
 
 ```json
@@ -7821,7 +8442,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Add document to envelope",
-  "description": "Add a document to an open envelope for some of its signers. The document is checked as on creation: a `metadata_ready` document of the workspace with no assignment, signed on its virtual page or, with `collect`, on the fields placed in `entries`, with its own `expires_at` and `copy_receiver_ids`. An envelope holds up to 20 documents. It charges only its digital-certificate signatures, the envelope having paid for its document and its signers' notifications and identity checks when it was sent, and goes last in the envelope's order; a signer whose identity check the envelope approved is verified on it too. Each chosen signer is sent the envelope's invitation again, through the methods and with the link of their first invitation, now listing the new document, even once the document that invitation was sent from is taken out; the other signers hear nothing. The signers are the envelope's own: no one new joins once it was sent. Needs the Envelopes feature on the workspace's plan, as creating does. A refused request creates and charges nothing; `errors` names every field at fault.",
+  "description": "Add a document to an open envelope for some of its signers. The document is checked as on creation: a `metadata_ready` document of the workspace with no assignment, signed on its virtual page or, with `collect`, on the fields placed in `entries`, with its own `expires_at` and `copy_receiver_ids`. An envelope holds up to 20 documents, and 60 over its life, ones taken out included: past that, adding answers `400` and sends nothing. It charges only its digital-certificate signatures, the envelope having paid for its document and its signers' notifications and identity checks when it was sent, and goes last in the envelope's order; a signer whose identity check the envelope approved is verified on it too. Each chosen signer is sent the envelope's invitation again, through the methods and with the link of their first invitation, now listing the new document, even once the document that invitation was sent from is taken out; the other signers hear nothing. The signers are the envelope's own: no one new joins once it was sent. Needs the Envelopes feature on the workspace's plan, as creating does. A refused request creates and charges nothing; `errors` names every field at fault.",
   "operationId": "80c4aa75bd8a80dadd208a999429b3aa",
   "parameters": [
     {
@@ -7882,7 +8503,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors`: `id` (missing, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `method` (other than `virtual` or `collect`); `entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `signer_ids` (missing, not a list of ids, listed twice, not a signer of the envelope's documents, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer); `expires_at` (not text, a number or null); a null `field` when the envelope already has 20 documents, or would hold more than 2,000 fields (a virtual document's being one per signer) or more than 100 copy receivers with this one. A page or field the assignment doesn't find on a `collect` document, a balance too low, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors`: `id` (missing, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `method` (other than `virtual` or `collect`); `entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `signer_ids` (missing, not a list of ids, listed twice, not a signer of the envelope's documents, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer); `expires_at` (not text, a number or null); a null `field` when the envelope already has 20 documents or has had 60 in all, ones taken out included, or would hold more than 2,000 fields (a virtual document's being one per signer) or more than 100 copy receivers with this one. A page or field the assignment doesn't find on a `collect` document, a balance too low, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
       "content": {
         "application/json": {
           "schema": {
@@ -8348,6 +8969,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               ]
             },
             "is_active": {
+              "description": "Whether the field is offered for new placements: the field list leaves an inactive one out unless `include_inactive` is set. Documents and templates already using an inactive field keep working: its values are still validated and signed.",
               "type": "boolean"
             }
           },
@@ -8506,7 +9128,7 @@ All schemas, parameters, examples, security requirements, and response codes are
           ],
           "properties": {
             "value": {
-              "description": "The input value to validate.",
+              "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none.",
               "example": "400.676.228-36"
             }
           },
@@ -8633,7 +9255,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "example": "63488ffb7adf435aba319787"
               },
               "value": {
-                "description": "The input value to validate.",
+                "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none.",
                 "example": "1111111111111"
               }
             },
@@ -9218,6 +9840,133 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/documents/{documentId}/notification-history
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "Get notification history with delivery times",
+  "description": "Each signer of the document's assignment, in the order **Get document** lists them, with its `notification_history` as **Get document** gives it, each entry adding `delivered_at` and `opened_at`, `null` until then: an e-mail's first delivery and its first open or click; a WhatsApp message's delivery and read as WhatsApp last reported them. `opened_at` is a hint, not proof: a mail app or a link scanner can open a message before anyone reads it, and blocked images or WhatsApp read receipts turned off hide an open. An empty list for a document not sent yet. Reachable with the `documents:read` OAuth scope.",
+  "operationId": "4adb1abce1c8086884b47f126ab54f74",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The signers' notification history",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "signer_id",
+                        "notification_history"
+                      ],
+                      "properties": {
+                        "signer_id": {
+                          "type": "string",
+                          "example": "615605f50e968054a5b7c9b8"
+                        },
+                        "notification_history": {
+                          "type": "array",
+                          "items": {
+                            "required": [
+                              "delivered_at",
+                              "opened_at"
+                            ],
+                            "type": "object",
+                            "allOf": [
+                              {
+                                "$ref": "#/components/schemas/NotificationHistoryEntry"
+                              },
+                              {
+                                "properties": {
+                                  "delivered_at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "format": "date-time",
+                                    "example": "2026-07-07T12:00:05Z"
+                                  },
+                                  "opened_at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ],
+                                    "format": "date-time",
+                                    "example": "2026-07-07T12:30:00Z"
+                                  }
+                                },
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
+    "404": {
+      "description": "The document is not in the workspace.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
+          }
+        }
+      }
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -9962,7 +10711,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Send access token for public document",
-  "description": "Send a one-time access token to a signer of a public document, so they can view it. The document must be pending signature, and `recipient` must belong to a signer of the document who has not signed yet. Only the `email` channel is supported. Public endpoint.",
+  "description": "Sends the signer this document's signature request again, by e-mail, with its existing link, and its verification code when the signer's verification method uses one: nothing is renewed. A `200` means the request was accepted, not that the e-mail was delivered. The document must be pending signature and within its deadline, and `recipient` must be the e-mail address of a signer of the document who has not signed yet and whose turn has come. A signer gets it through this route at most once every two minutes, whoever asks; an envelope's documents share the signer's one interval. A send that failed may still have gone out, so it counts, unless it was refused before sending. Public endpoint.",
   "operationId": "cfb52ef413176c9307a588f0fdf8237c",
   "parameters": [
     {
@@ -9994,7 +10743,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "email"
             },
             "recipient": {
-              "description": "The signer's address on that channel — for `email`, the signer's email address.",
+              "description": "The signer's e-mail address, as text.",
               "type": "string",
               "example": "signer@example.com"
             }
@@ -10064,10 +10813,88 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "$ref": "#/components/responses/ValidationError"
+      "description": "The document is not pending signature, or its deadline has passed; `channel` or `recipient` is missing or not text; `channel` is not `email`; or the signer already signed, their step has not started (sequential signing), or they are not notified by e-mail.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 400
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "recipient must be a non-empty string."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "404": {
-      "$ref": "#/components/responses/NotFound"
+      "description": "The document doesn't exist, or `recipient` is not one of its signers.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 404
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Signer not found."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "429": {
+      "description": "The signer was sent their invitation through this route less than two minutes ago; `Retry-After` gives the seconds left.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "The signing link was just sent. Wait a couple of minutes before asking again."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -10194,6 +11021,740 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### POST /v1/documents/{documentId}/scheduled-sends
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "Schedule an assignment",
+  "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers (`403 FreePlanSignerLimit`).",
+  "operationId": "0a37e9f88de36cc3c76d7577ce2322a5",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "description": "A **Create assignment** body (`method`, `signers`, `entries`, `message`, `expires_at` and the rest, as that route takes them) plus `send_at`.",
+          "required": [
+            "send_at",
+            "signers"
+          ],
+          "properties": {
+            "send_at": {
+              "description": "When to send: ISO 8601 with its offset (none means UTC), or a Unix time. From one hour to 90 days ahead.",
+              "example": "2026-11-20T09:00:00-03:00",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "method": {
+              "description": "As in **Create assignment**; `virtual` when left out.",
+              "type": "string",
+              "enum": [
+                "virtual",
+                "collect"
+              ],
+              "example": "virtual"
+            },
+            "signers": {
+              "description": "As in **Create assignment**; each must be a contact of the workspace.",
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "expires_at": {
+              "description": "As in **Create assignment**, an absolute time (ISO 8601 or a Unix time), or null for none; at least two hours after `send_at`, since the request must still have an hour left when it is made.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The scheduled send",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/ScheduledSend"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; or the request refused as **Estimate assignment cost** refuses it.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "The scheduled send must be at least one hour ahead."
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 403
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "WhatsApp notification is not available for your current plan."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "PlanRestricted",
+                      "FreePlanSignerLimit",
+                      "InsufficientScope"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "The document is not in the workspace, or a signer named is not a contact of it.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/accounts/{accountId}/scheduled-sends
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "List scheduled sends",
+  "description": "The workspace's scheduled sends, assignments and envelopes, newest first, whatever their status. Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list. An OAuth app needs `documents:write` here, not only `documents:read`: a failed send's `failure_reason` can say the workspace's balance ran out or a member left, which an app learns only from a request it can make.",
+  "operationId": "75d9f5d4568e8e7cad214320cbf0450a",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "$ref": "#/components/parameters/Page"
+    },
+    {
+      "$ref": "#/components/parameters/PerPage"
+    },
+    {
+      "name": "document_id",
+      "in": "query",
+      "description": "Only the sends of this document.",
+      "required": false,
+      "schema": {
+        "type": "string",
+        "example": "615601fab04c0a3147bb1246"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The workspace's scheduled sends",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ScheduledSend"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "`document_id` not text.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "Give document_id as a document id.",
+            "errors": [
+              {
+                "field": "document_id",
+                "code": "Invalid",
+                "message": "Give document_id as a document id."
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/DocumentsWriteForbidden"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The workspace does not exist."
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### POST /v1/accounts/{accountId}/scheduled-sends
+
+```json
+{
+  "tags": [
+    "Envelopes"
+  ],
+  "summary": "Schedule an envelope",
+  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above three signers on free plans, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).",
+  "operationId": "629950248a869b5fe0f8d4cecc0c623a",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "description": "A **Create envelope** body plus `send_at`; each document's `expires_at` at least two hours after `send_at`.",
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/EnvelopeCreateRequest"
+            },
+            {
+              "required": [
+                "send_at"
+              ],
+              "properties": {
+                "send_at": {
+                  "description": "When to send: ISO 8601 with its offset (none means UTC), or a Unix time. From one hour to 90 days ahead.",
+                  "example": "2026-11-20T09:00:00-03:00",
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The scheduled send",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/ScheduledSend"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; a document's `expires_at` less than two hours after it; a document already assigned or in a scheduled send pending or being sent; or the request refused as **Estimate envelope cost** refuses it, in `errors`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "The scheduled send must be at least one hour ahead."
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/EnvelopesFeatureForbidden"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "Cancel a scheduled send",
+  "description": "Cancels a `pending` scheduled send; nothing is sent or charged. A send already being sent, sent, failed or cancelled answers `409`.",
+  "operationId": "d1598396bc5fbd8b13895555a8e2c938",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "scheduledSendId",
+      "in": "path",
+      "description": "The scheduled send ID.",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The cancelled scheduled send",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/ScheduledSend"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/DocumentsWriteForbidden"
+    },
+    "404": {
+      "description": "The workspace does not exist, or the scheduled send is not the workspace's.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Scheduled send not found."
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Only a `pending` scheduled send can be cancelled.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 409,
+            "message": "Only a pending scheduled send can be cancelled."
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send
+
+```json
+{
+  "tags": [
+    "Assignments"
+  ],
+  "summary": "Send a scheduled send now",
+  "description": "Makes a `pending` scheduled send's request now rather than at `send_at`: as **Create assignment** or **Create envelope** would make it then, as the member who scheduled it, with the same checks and charges. A refusal answers as that route would answer the member who scheduled it: no documents or credits left, a signer removed, the document already sent, the plan without Envelopes, a `max_total_credits` below the cost now (`409` `CreditCeilingExceeded`), the free plan's daily signer email limit with no room now (`429` `FreePlanEmailLimit`, with `Retry-After`), that member gone from the workspace (`400`) or the workspace's deletion pending (`403`); the send then stays `pending`, to go at `send_at` unless cancelled, and no one is e-mailed. A send already being sent, sent, failed or cancelled answers `409`.",
+  "operationId": "07b9d3df4de843789391718ee8731e75",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "scheduledSendId",
+      "in": "path",
+      "description": "The scheduled send ID.",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The scheduled send, `sent`, with the assignment or envelope it created",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/ScheduledSend"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "The request refused as **Create assignment** or **Create envelope** refuses it, or the member who scheduled it has left the workspace. The send stays `pending`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "Account does not have enough documents."
+          }
+        }
+      }
+    },
+    "403": {
+      "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds three signers (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 403
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "WhatsApp notification is not available for your current plan."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "PlanRestricted",
+                      "FreePlanSignerLimit",
+                      "InsufficientScope"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "404": {
+      "description": "The workspace does not exist, or the scheduled send is not the workspace's; or the document an assignment sends no longer exists (`Document not found.`), and the send stays `pending`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Scheduled send not found."
+          }
+        }
+      }
+    },
+    "409": {
+      "description": "Only a `pending` scheduled send can be sent now; or the request's `max_total_credits` is below what it costs now (`CreditCeilingExceeded`, nothing charged), and the send stays `pending`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "description": "Only for the ceiling.",
+                    "type": "string",
+                    "enum": [
+                      "CreditCeilingExceeded"
+                    ]
+                  },
+                  "total_credits": {
+                    "description": "With `CreditCeilingExceeded`: what the request costs now.",
+                    "type": "number",
+                    "example": 1.5
+                  },
+                  "max_total_credits": {
+                    "description": "With `CreditCeilingExceeded`: the ceiling it was scheduled with.",
+                    "type": "number",
+                    "example": 1
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 409,
+            "message": "Only a pending scheduled send can be sent now."
+          }
+        }
+      }
+    },
+    "429": {
+      "description": "The free plan's daily signer email limit has no room for its invitations now (`FreePlanEmailLimit`); `Retry-After` gives the seconds until it has. Nothing is charged and the send stays `pending`.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "O plano gratuito atingiu o limite diário de e-mails para signatários. Tente novamente em 3 horas."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "FreePlanEmailLimit"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
 ### GET /v1/accounts/{accountId}/signers
 
 ```json
@@ -10276,7 +11837,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signers"
   ],
   "summary": "Create signer",
-  "description": "Create a signer in the workspace.",
+  "description": "Create a signer in the workspace. An undeliverable e-mail returns `400` with code `InvalidEmail`.",
   "operationId": "9b3709e1ace146e1615e4d29ce845d67",
   "parameters": [
     {
@@ -10302,7 +11863,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "john@example.com"
             },
             "whatsapp_phone_number": {
-              "description": "E.164; normalized on save.",
+              "description": "E.164; normalized on save. A number written with `+` is read with the country code it names first, and as Brazilian if it isn't valid there; one without `+` is read as a Brazilian area code and number first.",
               "type": "string",
               "example": "+5548999990000"
             },
@@ -10439,7 +12000,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signers"
   ],
   "summary": "Update signer",
-  "description": "Update a signer's information. Only the fields sent change; send just the ones you are changing.\n\n**Clearing a field:** `null` or `\"` clears `email`, `whatsapp_phone_number` and `government_id` (`whatsapp_phone_number` is stored as `null` either way; the other two keep the value sent). `full_name` cannot be cleared.\n\n**Verification integrity:** `email` / `whatsapp_phone_number` cannot be changed while the signer has verified that channel on an in-flight (not yet certificated) document — the response is `400` naming the offending document(s). Already-certificated documents do not block updates, except a document of an envelope while another of the signer's documents of it is in flight. Changing a channel that has *unverified* in-flight requests, or unverified requests on a document of an envelope while another of the signer's documents of it is in flight, rotates their access/verification codes (invalidating previously sent links/OTPs); use the resend endpoint to redeliver. `full_name` can always be updated.",
+  "description": "Update a signer's information. Only the fields sent change; send just the ones you are changing. An undeliverable new e-mail returns `400` with code `InvalidEmail`.\n\n**Clearing a field:** `null` or `\"` clears `email`, `whatsapp_phone_number` and `government_id` (`whatsapp_phone_number` is stored as `null` either way; the other two keep the value sent). `full_name` cannot be cleared.\n\n**Verification integrity:** `email` / `whatsapp_phone_number` cannot be changed while the signer has verified that channel on an in-flight (not yet certificated) document — the response is `400` naming the offending document(s). Already-certificated documents do not block updates, except a document of an envelope while another of the signer's documents of it is in flight. Changing a channel that has *unverified* in-flight requests, or unverified requests on a document of an envelope while another of the signer's documents of it is in flight, rotates their access/verification codes (invalidating previously sent links/OTPs); use the resend endpoint to redeliver. `full_name` can always be updated.",
   "operationId": "8b29918a9706391427301103b2a7551e",
   "parameters": [
     {
@@ -10472,7 +12033,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "john@example.com"
             },
             "whatsapp_phone_number": {
-              "description": "E.164; normalized on save, and compared after normalizing, so the same number in another format is not a change. Can't be changed or cleared while the signer has verified it on an in-flight document, or on a document of an envelope while another of their documents of it is in flight (`400`).",
+              "description": "E.164; normalized on save, and compared after normalizing, so the same number in another format is not a change. A number written with `+` is read with the country code it names first, and as Brazilian if it isn't valid there; one without `+` is read as a Brazilian area code and number first. Can't be changed or cleared while the signer has verified it on an in-flight document, or on a document of an envelope while another of their documents of it is in flight (`400`).",
               "type": "string",
               "example": "+5548999990000"
             },
@@ -11126,7 +12687,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "View document to sign",
-  "description": "Retrieve the document a signer has been invited to sign, using the signer access code. Marks the document as viewed. The assignment carries only this signer's items, and leaves out the other signers, their signing links (`signing_urls`), the copy receivers and the signing `summary`. The response adds `current_signer`: this signer, with their `verification_method`, `notification_methods` and `completed` (whether they have already signed). Returns 409 while the document is still being prepared (retry with backoff). Once the signer is done (signed, or the document was declined, cancelled, expired or failed; for a document of an envelope, with every document of the envelope they are on) for more than 30 minutes, or the workspace was deleted, the code is closed: this returns only `id`, `name`, `status`, `current_signer` and `certified_copy`, with `is_signer_access_closed: true` (and `envelope`, when asked for), and the signer's other endpoints answer `410`. `certified_copy` says whether the signer can ask for the certified copy again (`POST /v1/sign/certified-copy`): `available`, the `notification_method` it goes on and, for WhatsApp, `resends_left`.\n\n**Signers whose verification method is `DigitalCertificate`** must have confirmed their data *and* accepted the terms before this returns the document; otherwise it is `400`. Both are satisfied in one call to `PUT /v1/documents/{documentId}/signers/confirm-data` with `has_accepted_terms: true`, so send that before this endpoint — the `has_accepted_terms` query parameter here is too late to open the gate. `PUT /v1/signers/accept-terms` also works and is never gated.",
+  "description": "Retrieve the document a signer has been invited to sign, using the signer access code. Marks the document as viewed. The assignment carries only this signer's items, and leaves out the other signers, their signing links (`signing_urls`), the copy receivers and the signing `summary`. The response adds `current_signer`: this signer, with their `verification_method`, `notification_methods` and `completed` (whether they have already signed). Returns 409 `DocumentNotReady` while the document is still being prepared (retry with backoff), and 409 `DocumentClosed` once it was declined, cancelled, expired or failed, until the code closes (don't retry). Once the signer is done (signed, or the document was declined, cancelled, expired or failed; for a document of an envelope, with every document of the envelope they are on) for more than 30 minutes, or the workspace was deleted, the code is closed: this returns only `id`, `name`, `status`, `current_signer` and `certified_copy`, with `is_signer_access_closed: true` (and `envelope`, when asked for), and the signer's other endpoints answer `410`. `certified_copy` says whether the signer can ask for the certified copy again (`POST /v1/sign/certified-copy`): `available`, the `notification_method` it goes on and, for WhatsApp, `resends_left`.\n\n**Signers whose verification method is `DigitalCertificate`** must have confirmed their data *and* accepted the terms before this returns the document; otherwise it is `400`. Both are satisfied in one call to `PUT /v1/documents/{documentId}/signers/confirm-data` with `has_accepted_terms: true`, so send that before this endpoint — the `has_accepted_terms` query parameter here is too late to open the gate. `PUT /v1/signers/accept-terms` also works and is never gated.",
   "operationId": "ccc4f307d924837da054992e1dc35069",
   "parameters": [
     {
@@ -11189,7 +12750,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "A digital-certificate signer has not yet confirmed their data or accepted the terms, the signer's step has not started yet (sequential signing), or, with the code of a document of an envelope, `document_id` is no document id.",
+      "description": "A digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), the signer's step has not started yet (sequential signing), or, with the code of a document of an envelope, `document_id` is no document id.",
       "content": {
         "application/json": {
           "schema": {
@@ -11207,6 +12768,17 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "message": {
                     "type": "string",
                     "example": "Signer data must be confirmed before viewing the document."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired",
+                      "TermsNotAccepted"
+                    ],
+                    "example": "SignerDataUnconfirmed"
                   }
                 },
                 "type": "object"
@@ -11245,7 +12817,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "409": {
-      "description": "The document is not ready to be viewed yet.",
+      "description": "`DocumentNotReady`: the document is still being prepared, retry with backoff. `DocumentClosed`: it closed (declined, cancelled, expired or failed) and won't open again, don't retry; the message names its status.",
       "content": {
         "application/json": {
           "schema": {
@@ -11267,7 +12839,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "code": {
                     "type": "string",
                     "enum": [
-                      "DocumentNotReady"
+                      "DocumentNotReady",
+                      "DocumentClosed"
                     ],
                     "example": "DocumentNotReady"
                   }
@@ -11302,7 +12875,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Sign assignment items",
-  "description": "Sign a document with input fields (collect method): submit the signer's item values, completing their items. Signing again after the signer has signed changes nothing and returns the current assignment. For **virtual** assignments the signer must first confirm their data via `PUT /v1/documents/{documentId}/signers/confirm-data`, otherwise this returns `400` (Signer data must be confirmed before signing). Signers whose verification method is `DigitalCertificate` cannot use this endpoint — their signature must be produced through `POST /v1/signers/certificate/start` + `/complete`, and this returns `400`. The request body is a JSON array of item entries. Uses the signer access code. With the code of a document of an envelope, it acts on the signer's request on the document the route names, if that document is in the same envelope, carrying the code's e-mail or WhatsApp verification there.",
+  "description": "Sign a document with input fields (collect method): submit the signer's item values, completing their items. An item left out is filled when it can be: a read-only field (the signature date) takes its own value and an optional one stays empty; one the signer must give is refused. Signing again after the signer has signed changes nothing and returns `200` with the current assignment, even once that signature closed the document. For **virtual** assignments the signer must first confirm their data via `PUT /v1/documents/{documentId}/signers/confirm-data`, otherwise this returns `400` (Signer data must be confirmed before signing). On a `collect` assignment the signer must have both a `signature` and an `initial` image stored (`POST /v1/signature`), even when the document has no `initial` field; otherwise this returns `400`. Signers whose verification method is `DigitalCertificate` cannot use this endpoint — their signature must be produced through `POST /v1/signers/certificate/start` + `/complete`, and this returns `400`. The request body is a JSON array of item entries; on a `virtual` assignment it is ignored, so send an empty array. Uses the signer access code. With the code of a document of an envelope, it acts on the signer's request on the document the route names, if that document is in the same envelope, carrying the code's e-mail or WhatsApp verification there.",
   "operationId": "68e20e0f63321f1ca7b18d31afb632f0",
   "parameters": [
     {
@@ -11348,7 +12921,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "example": "615213ed81b071f4293b2fc2"
               },
               "value": {
-                "description": "String representation of the value.",
+                "description": "String representation of the value. A `signature` or `initial` item is stamped with the signer's stored image of that type, not with this value. A `signatureDate` item ignores it: the server records the date and time of signing, in UTC-3 (São Paulo time).",
                 "type": "string",
                 "example": "Signed by Sonny Bayer"
               }
@@ -11364,7 +12937,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/SignerAccessClosed"
     },
     "200": {
-      "description": "Signing result",
+      "description": "Signing result: the assignment as the signer reads it in their list of documents, with no `signing_urls`, only their own `items`, and the other parties' contact details and ID number null.",
       "content": {
         "application/json": {
           "schema": {
@@ -11387,7 +12960,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Signer data must be confirmed before signing (virtual assignments), the signer must sign with a digital certificate through the digital certificate endpoints, an entry names a page, field or item that is not one of this signer's, or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
+      "description": "Signer data must be confirmed before signing (virtual assignments; `SignerDataUnconfirmed`), the signer's code was not verified (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not accepted the terms (`TermsNotAccepted`), the signer has no stored `signature` or `initial` image (collect assignments), the signer must sign with a digital certificate through the digital certificate endpoints (`DigitalCertificateRequired`), an entry names a page, field or item that is not one of this signer's, the entries leave out a field the signer must give (named in the message), or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
       "content": {
         "application/json": {
           "schema": {
@@ -11405,6 +12978,18 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "message": {
                     "type": "string",
                     "example": "Signer data confirmation is required."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "DigitalCertificateRequired",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired",
+                      "TermsNotAccepted"
+                    ],
+                    "example": "SignerDataUnconfirmed"
                   }
                 },
                 "type": "object"
@@ -11443,7 +13028,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "409": {
-      "description": "The document is not ready to be signed yet.",
+      "description": "`DocumentNotReady`: the document can't be signed now: still being prepared (retry with backoff), held for an identity review, or being certificated. `DocumentClosed`: it closed (declined, cancelled, expired or failed, or certificated) and won't open again, don't retry; the message names its status.",
       "content": {
         "application/json": {
           "schema": {
@@ -11465,7 +13050,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "code": {
                     "type": "string",
                     "enum": [
-                      "DocumentNotReady"
+                      "DocumentNotReady",
+                      "DocumentClosed"
                     ],
                     "example": "DocumentNotReady"
                   }
@@ -11567,7 +13153,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "`decline_reason` is missing or longer than 2000 characters, the assignment or the document is no longer pending, or the signer's step has not started yet (sequential signing).",
+      "description": "`decline_reason` is missing or longer than 2000 characters, the assignment or the document is no longer pending, the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`), or the signer's step has not started yet (sequential signing).",
       "content": {
         "application/json": {
           "schema": {
@@ -11703,7 +13289,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "A listed document is not a virtual document of this signer, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope.",
+      "description": "A listed document is not a virtual document of this signer, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; the signer must first confirm their data (`SignerDataUnconfirmed`); the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`); a digital-certificate signer has not accepted the terms (`TermsNotAccepted`); or the signer signs with a digital certificate (`DigitalCertificateRequired`).",
       "content": {
         "application/json": {
           "schema": {
@@ -11721,6 +13307,18 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "message": {
                     "type": "string",
                     "example": "The document doc1 is not pending signature."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "DigitalCertificateRequired",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired",
+                      "TermsNotAccepted"
+                    ],
+                    "example": "SignerDataUnconfirmed"
                   }
                 },
                 "type": "object"
@@ -11846,7 +13444,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "A listed document is not this signer's, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope. Nothing is declined.",
+      "description": "A listed document is not this signer's, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; or the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`). Nothing is declined.",
       "content": {
         "application/json": {
           "schema": {
@@ -12053,7 +13651,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Confirm signer data",
-  "description": "The signer confirms or updates their data before signing. Uses the signer access code. With the code of a document of an envelope, it acts on the signer's request on the document the route names, if that document is in the same envelope, carrying the code's e-mail or WhatsApp verification there. The code's own document, taken out of its envelope, takes the confirmation too while a document of the envelope still awaits signatures: it signs nothing (that document stays cancelled) and opens the reads a certificate or identity-check signer's method gates, so the signer reaches the documents left.",
+  "description": "The signer confirms or updates their data before signing. Only `email`, `whatsapp_phone_number` and `has_accepted_terms` are read; other keys are ignored. Uses the signer access code. With the code of a document of an envelope, it acts on the signer's request on the document the route names, if that document is in the same envelope, carrying the code's e-mail or WhatsApp verification there. The code's own document, taken out of its envelope, takes the confirmation too while a document of the envelope still awaits signatures: it signs nothing (that document stays cancelled) and opens the reads a certificate or identity-check signer's method gates, so the signer reaches the documents left.",
   "operationId": "a2da02f024062898b460e339fa49aa7c",
   "parameters": [
     {
@@ -12144,7 +13742,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "An e-mail or WhatsApp number the signer's methods need is missing, invalid or not theirs, or the signer's step has not started yet (sequential signing).",
+      "description": "An e-mail or WhatsApp number the signer's methods need is missing, invalid or not theirs, or the signer's step has not started yet (sequential signing). A newly supplied undeliverable e-mail returns code `InvalidEmail`.",
       "content": {
         "application/json": {
           "schema": {
@@ -12247,7 +13845,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The signer's verification is not done yet (e.g. the e-mail code), or the signer's step has not started yet (sequential signing).",
+      "description": "The signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`), or the signer's step has not started yet (sequential signing).",
       "content": {
         "application/json": {
           "schema": {
@@ -12265,6 +13863,16 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "message": {
                     "type": "string",
                     "example": "Email verification is required."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired"
+                    ],
+                    "example": "SignerDataUnconfirmed"
                   }
                 },
                 "type": "object"
@@ -12297,7 +13905,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Upload signature image",
-  "description": "Upload the signer's signature (or initials) image as the raw request body. Uses the signer access code.",
+  "description": "Upload the signer's signature (or initials) image as the raw request body, a PNG or JPEG file. Uses the signer access code. The image is stored on the signer, one per `type`, and serves all of their documents: an upload replaces the previous image of its type, and a document is stamped with the image stored when it is certificated, so documents signed earlier and not yet certificated get the new one too. An image larger than 1000 px on a side is scaled down to fit; transparency is kept.",
   "operationId": "ccaf35a93d501e9b80ddbd4629b7006c",
   "parameters": [
     {
@@ -12321,6 +13929,12 @@ All schemas, parameters, examples, security requirements, and response codes are
     "required": true,
     "content": {
       "image/png": {
+        "schema": {
+          "type": "string",
+          "format": "binary"
+        }
+      },
+      "image/jpeg": {
         "schema": {
           "type": "string",
           "format": "binary"
@@ -12358,7 +13972,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The image is not a PNG or JPEG file, or it is blank; or the signer's step has not started yet (sequential signing).",
+      "description": "The image is not a PNG or JPEG file (`code` `SignatureImageInvalid`), or it is blank (`SignatureImageBlank`); the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or the signer's step has not started yet (sequential signing).",
       "content": {
         "application/json": {
           "schema": {
@@ -12441,7 +14055,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/SignerStepPending",
-      "description": "The signer's step has not started yet (sequential signing)."
+      "description": "The signer's step has not started yet (sequential signing), or the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`)."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -12466,7 +14080,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "List signer's documents",
-  "description": "List the documents a signer is party to. Accepts either the signer access code or the account's own credentials (API key or bearer token) — with account credentials, the signer must belong to that account's workspace. With the signer access code, `signerId` must be the code's own signer (otherwise `403`), only documents whose signing step has been reached are listed (for the code of a document of an envelope, only that envelope's documents), and each assignment leaves out `signing_urls`.",
+  "description": "List the documents a signer is party to. Accepts either the signer access code or the account's own credentials (API key or bearer token) — with account credentials, the signer must belong to that account's workspace. With the signer access code, `signerId` must be the code's own signer (otherwise `403`), only documents whose signing step has been reached are listed (for the code of a document of an envelope, only that envelope's documents), and each assignment leaves out `signing_urls`, has only the signer's own `items`, and gives every other signer and copy receiver, in `signers`, `copy_receivers` and `summary.signers`, with `email`, `whatsapp_phone_number` and `government_id` null, `notification_history` empty, and `identity_verification_status` null where present.",
   "operationId": "f98023cdbaac0f59f9be073cb0f3f873",
   "parameters": [
     {
@@ -12580,13 +14194,30 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "With a signer access code, the signer's step has not started yet (sequential signing); or `envelope_id` is not text, an entry of `errors`.",
+      "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, an entry of `errors`.",
       "content": {
         "application/json": {
           "schema": {
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired",
+                      "TermsNotAccepted"
+                    ],
+                    "example": "SignerDataUnconfirmed"
+                  }
+                },
+                "type": "object"
               }
             ]
           },
@@ -12737,13 +14368,30 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "With a signer access code, the signer's step has not started yet (sequential signing); or `envelope_id` is not text, an entry of `errors`.",
+      "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, an entry of `errors`.",
       "content": {
         "application/json": {
           "schema": {
+            "type": "object",
             "allOf": [
               {
                 "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "SignerDataUnconfirmed",
+                      "EmailVerificationRequired",
+                      "WhatsappVerificationRequired",
+                      "IdentityVerificationRequired",
+                      "TermsNotAccepted"
+                    ],
+                    "example": "SignerDataUnconfirmed"
+                  }
+                },
+                "type": "object"
               }
             ]
           },
@@ -13094,7 +14742,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The signer's step has not started yet (sequential signing), or, with the code of a document of an envelope, `document_id` is no document id.",
+      "description": "The signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`), or, with the code of a document of an envelope, `document_id` is no document id.",
       "content": {
         "application/json": {
           "schema": {
@@ -14133,7 +15781,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "editor_fields": {
-              "description": "Values for the fields placed on the template's `Editor` role, baked into the generated document. The `Editor` role takes no `signers` entry: it is filled only through this list. Every field placed on it needs an entry with a non-empty `value` (`400` otherwise); when it has no fields, send nothing. In `signers`, every `Signer` role needs an entry (`400` otherwise), and a `CopyReceiver` role takes an entry only for someone who should receive the certified document; a copy receiver's `verification_method`, `notification_methods` and `step` are ignored.",
+              "description": "Values for the fields placed on the template's `Editor` role, baked into the generated document. The `Editor` role takes no `signers` entry: it is filled only through this list. Every field placed on it needs an entry with a non-empty `value` (`400` otherwise); when it has no fields, send nothing. A CPF field's value written in digits must be a valid CPF (`400` naming the field); other text is stamped as given. In `signers`, every `Signer` role needs an entry (`400` otherwise), and a `CopyReceiver` role takes an entry only for someone who should receive the certified document; a copy receiver's `verification_method`, `notification_methods` and `step` are ignored.",
               "type": "array",
               "items": {
                 "required": [
@@ -14215,7 +15863,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The roles, signers, methods or editor fields sent cannot make a document, or the workspace lacks the documents or credits it needs (e.g. `Signer id or email is required.`). A field error comes with `errors`."
+      "description": "The roles, signers, methods or editor fields sent cannot make a document, or the workspace lacks the documents or credits it needs (e.g. `Signer id or email is required.`). A field error comes with `errors`; a refused CPF is named in `message`."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -14262,7 +15910,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The workspace's plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -14285,6 +15933,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "type": "string",
                     "enum": [
                       "PlanRestricted",
+                      "FreePlanSignerLimit",
                       "InsufficientScope"
                     ],
                     "example": "PlanRestricted"
@@ -14445,7 +16094,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The workspace's plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -14468,6 +16117,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "type": "string",
                     "enum": [
                       "PlanRestricted",
+                      "FreePlanSignerLimit",
                       "InsufficientScope"
                     ],
                     "example": "PlanRestricted"
@@ -14638,7 +16288,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Authentication"
   ],
   "summary": "Create API key",
-  "description": "Generate an API key for the user, used via the `X-Api-Key` header. Generating a new key deletes the previous one. Never use an API key from a front-end application.",
+  "description": "Generate an API key for the user, used via the `X-Api-Key` header. Generating a new key deletes the previous one. Never use an API key from a front-end application. Requires a verified e-mail address and a confirmed two-factor authentication method. Otherwise returns `403` with code `EmailNotVerified` or `MfaRequired`.",
   "operationId": "693178f8c4dffa8ee8b2db24eef8b9d5",
   "requestBody": {
     "required": true,
@@ -14684,6 +16334,10 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "The user's e-mail address is not verified (`EmailNotVerified`) or two-factor authentication is not enabled (`MfaRequired`)."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -16373,7 +18027,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "john@example.com"
     },
     "whatsapp_phone_number": {
-      "description": "E.164 format; normalized on save.",
+      "description": "E.164 format; normalized on save. A number written with `+` is read with the country code it names first, and as Brazilian if it isn't valid there; one without `+` is read as a Brazilian area code and number first.",
       "type": [
         "string",
         "null"
@@ -16638,6 +18292,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       ]
     },
     "tags": {
+      "description": "The workspace's labels on the document. Always empty when the signer reads it with their code.",
       "type": "array",
       "items": {
         "properties": {
@@ -16975,6 +18630,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "boolean"
     },
     "is_active": {
+      "description": "Whether the field is offered for new placements: the field list leaves an inactive one out unless `include_inactive` is set. Documents and templates already using an inactive field keep working: its values are still validated and signed.",
       "type": "boolean"
     },
     "is_required": {
@@ -19103,7 +20759,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": 1790000000
     },
     "subject": {
-      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`), plus a `type` property naming it.",
+      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired` and `signature_reminder_sent`), plus a `type` property naming it.",
       "type": "object",
       "additionalProperties": true
     },
@@ -20148,6 +21804,122 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### Schema: ScheduledSend
+
+```json
+{
+  "description": "A **Create assignment** or **Create envelope** request kept until `send_at`, then made as that route makes it, by the member who scheduled it.",
+  "required": [
+    "id",
+    "type",
+    "document_ids",
+    "status",
+    "send_at",
+    "next_attempt_at",
+    "assignment_id",
+    "envelope_id",
+    "failure_reason",
+    "created_at",
+    "processed_at"
+  ],
+  "properties": {
+    "resource": {
+      "type": "string",
+      "example": "scheduled_send"
+    },
+    "id": {
+      "type": "string",
+      "example": "64f1a2b3c4d5e6f708192a3b"
+    },
+    "type": {
+      "description": "What it creates.",
+      "type": "string",
+      "enum": [
+        "assignment",
+        "envelope"
+      ],
+      "example": "assignment"
+    },
+    "document_ids": {
+      "description": "The documents it sends: one for an assignment, the envelope's for an envelope. A deleted document is left out.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "example": [
+        "615601fab04c0a3147bb1246"
+      ]
+    },
+    "status": {
+      "description": "`pending` until `send_at` (or **Send a scheduled send now**); `processing` while its request is being made; then `sent` (the request was made; its invitations go out right after), `failed` or, if cancelled while pending, `cancelled`. A send whose run was interrupted while `processing` made nothing, and fails within about an hour.",
+      "type": "string",
+      "enum": [
+        "pending",
+        "processing",
+        "sent",
+        "cancelled",
+        "failed"
+      ],
+      "example": "pending"
+    },
+    "send_at": {
+      "description": "When it was scheduled to go. It stays as scheduled when the send is postponed (`next_attempt_at`).",
+      "type": "string",
+      "format": "date-time",
+      "example": "2026-11-20T12:00:00Z"
+    },
+    "next_attempt_at": {
+      "description": "Set while a `pending` send is postponed by the free plan's daily signer email limit: when it is tried again, as the limit has room for its invitations then. `null` for a send that was never held back.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "example": null
+    },
+    "assignment_id": {
+      "description": "The assignment it created, once an `assignment` is `sent`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
+    },
+    "envelope_id": {
+      "description": "The envelope it created, once an `envelope` is `sent`; `null` again once the envelope is deleted.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
+    },
+    "failure_reason": {
+      "description": "Why it was not sent, once `failed`: the refusal the create route answered then (no documents or credits left, a signer removed, the document already sent, the plan without Envelopes), that the workspace is being deleted, that the member who scheduled it left the workspace, or that the free plan's daily signer email limit held it back for 7 days after `send_at`. Written in Portuguese.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "example": "2026-11-14T18:00:00Z"
+    },
+    "processed_at": {
+      "description": "When it was sent, failed or cancelled.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "example": null
+    }
+  },
+  "type": "object"
+}
+```
+
 ## Webhook event payloads
 
 <a id="webhook-payloads"></a>
@@ -20955,6 +22727,445 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                     "verification_method": "Email",
                     "notification_methods": [
                       "Email"
+                    ],
+                    "step": 1,
+                    "notified": true
+                  }
+                ],
+                "copy_receivers": [],
+                "items": [
+                  {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                    "page": null,
+                    "signer": {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false
+                    },
+                    "field": {
+                      "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                      "name": "Virtual",
+                      "type": "virtual",
+                      "regex": null,
+                      "is_pre_defined": false,
+                      "is_active": true,
+                      "is_required": false,
+                      "is_standard": false,
+                      "is_read_only": false,
+                      "is_visible": false
+                    },
+                    "display_settings": [],
+                    "value": null,
+                    "completed": false
+                  }
+                ],
+                "summary": {
+                  "signer_count": 1,
+                  "completed_count": 0,
+                  "signers": [
+                    {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false,
+                      "completed": false
+                    }
+                  ]
+                },
+                "signing_urls": [
+                  {
+                    "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                  }
+                ]
+              },
+              "pages": [
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                  "number": 1,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                },
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                  "number": 2,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                }
+              ],
+              "type": "Document"
+            },
+            "account_id": "65f1c2a9b3e4d5f6"
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `signature_reminder_sent`
+
+```json
+{
+  "post": {
+    "summary": "signature_reminder_sent",
+    "description": "A reminder went out to a signer with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` (or, for an envelope, on each of its documents still to sign). `signature_requested` is sent with it, as before. One event per notification method that went out, named in `notification_method`. **Subject:** Document · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "example": {
+            "id": 184420,
+            "event": "signature_reminder_sent",
+            "message": null,
+            "payload": {
+              "signer_full_name": "João da Silva",
+              "signer_email": "joao.silva@example.com",
+              "signer_whatsapp_phone_number": "+5548999990000",
+              "notification_method": "email"
+            },
+            "origin": null,
+            "created_at": 1790086701,
+            "subject": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790000300,
+              "type": "Document"
+            },
+            "object": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790000300,
+              "assignment": {
+                "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                "created_at": 1790000301,
+                "sender_email": "mariana@example.com",
+                "method": "virtual",
+                "expires_at": 1792592000,
+                "message": "Olá João, segue o contrato para assinatura.",
+                "signers": [
+                  {
+                    "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "full_name": "João da Silva",
+                    "email": "joao.silva@example.com",
+                    "whatsapp_phone_number": "+5548999990000",
+                    "government_id": null,
+                    "has_accepted_terms": false,
+                    "completed": false,
+                    "notification_history": [],
+                    "verification_method": "Email",
+                    "notification_methods": [
+                      "Email"
+                    ],
+                    "step": 1,
+                    "notified": true
+                  }
+                ],
+                "copy_receivers": [],
+                "items": [
+                  {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                    "page": null,
+                    "signer": {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false
+                    },
+                    "field": {
+                      "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                      "name": "Virtual",
+                      "type": "virtual",
+                      "regex": null,
+                      "is_pre_defined": false,
+                      "is_active": true,
+                      "is_required": false,
+                      "is_standard": false,
+                      "is_read_only": false,
+                      "is_visible": false
+                    },
+                    "display_settings": [],
+                    "value": null,
+                    "completed": false
+                  }
+                ],
+                "summary": {
+                  "signer_count": 1,
+                  "completed_count": 0,
+                  "signers": [
+                    {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false,
+                      "completed": false
+                    }
+                  ]
+                },
+                "signing_urls": [
+                  {
+                    "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                  }
+                ]
+              },
+              "pages": [
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                  "number": 1,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                },
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                  "number": 2,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                }
+              ],
+              "type": "Document"
+            },
+            "account_id": "65f1c2a9b3e4d5f6"
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `signature_request_delivery_failed`
+
+```json
+{
+  "post": {
+    "summary": "signature_request_delivery_failed",
+    "description": "WhatsApp reported that an invitation or a reminder to the signer could not be delivered; sent once per message, with the number it went to. For an envelope, it is sent on the document the invitation went from. E-mail bounces, and a send WhatsApp refuses at once (the notification history shows it), are not reported. **Subject:** Signer · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`whatsapp`).",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "example": {
+            "id": 184421,
+            "event": "signature_request_delivery_failed",
+            "message": null,
+            "payload": {
+              "signer_full_name": "João da Silva",
+              "signer_email": "joao.silva@example.com",
+              "signer_whatsapp_phone_number": "+5548999990000",
+              "notification_method": "whatsapp"
+            },
+            "origin": null,
+            "created_at": 1790000362,
+            "subject": {
+              "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+              "full_name": "João da Silva",
+              "email": "joao.silva@example.com",
+              "whatsapp_phone_number": "+5548999990000",
+              "government_id": null,
+              "has_accepted_terms": false,
+              "type": "Signer"
+            },
+            "object": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790000300,
+              "assignment": {
+                "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                "created_at": 1790000301,
+                "sender_email": "mariana@example.com",
+                "method": "virtual",
+                "expires_at": 1792592000,
+                "message": "Olá João, segue o contrato para assinatura.",
+                "signers": [
+                  {
+                    "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "full_name": "João da Silva",
+                    "email": "joao.silva@example.com",
+                    "whatsapp_phone_number": "+5548999990000",
+                    "government_id": null,
+                    "has_accepted_terms": false,
+                    "completed": false,
+                    "notification_history": [
+                      {
+                        "event": "signature_request",
+                        "status": "failed",
+                        "error_code": "NotOnWhatsapp",
+                        "error_message": "The phone number is not on WhatsApp or cannot receive messages.",
+                        "sent_at": 1790000301,
+                        "failed_at": 1790000362
+                      }
+                    ],
+                    "verification_method": "Whatsapp",
+                    "notification_methods": [
+                      "Whatsapp"
                     ],
                     "step": 1,
                     "notified": true
@@ -23593,6 +25804,438 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                 "sender_email": "mariana@example.com",
                 "method": "virtual",
                 "expires_at": 1792592000,
+                "message": "Olá João, segue o contrato para assinatura.",
+                "signers": [
+                  {
+                    "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "full_name": "João da Silva",
+                    "email": "joao.silva@example.com",
+                    "whatsapp_phone_number": "+5548999990000",
+                    "government_id": null,
+                    "has_accepted_terms": false,
+                    "completed": false,
+                    "notification_history": [],
+                    "verification_method": "Email",
+                    "notification_methods": [
+                      "Email"
+                    ],
+                    "step": 1,
+                    "notified": true
+                  }
+                ],
+                "copy_receivers": [],
+                "items": [
+                  {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                    "page": null,
+                    "signer": {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false
+                    },
+                    "field": {
+                      "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                      "name": "Virtual",
+                      "type": "virtual",
+                      "regex": null,
+                      "is_pre_defined": false,
+                      "is_active": true,
+                      "is_required": false,
+                      "is_standard": false,
+                      "is_read_only": false,
+                      "is_visible": false
+                    },
+                    "display_settings": [],
+                    "value": null,
+                    "completed": false
+                  }
+                ],
+                "summary": {
+                  "signer_count": 1,
+                  "completed_count": 0,
+                  "signers": [
+                    {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false,
+                      "completed": false
+                    }
+                  ]
+                },
+                "signing_urls": [
+                  {
+                    "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                  }
+                ]
+              },
+              "pages": [
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                  "number": 1,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                },
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                  "number": 2,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                }
+              ],
+              "type": "Document"
+            },
+            "account_id": "65f1c2a9b3e4d5f6"
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `document_expiring`
+
+```json
+{
+  "post": {
+    "summary": "document_expiring",
+    "description": "The signing deadline is less than 24 hours away and the signers still to sign were warned. Sent once per deadline, on the hourly run that warns them. Nobody acted, so the subject is the document itself. **Subject:** Document · **Object:** Document · **Payload:** none.",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "example": {
+            "id": 184422,
+            "event": "document_expiring",
+            "message": null,
+            "payload": [],
+            "origin": null,
+            "created_at": 1790500000,
+            "subject": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790500000,
+              "type": "Document"
+            },
+            "object": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790500000,
+              "assignment": {
+                "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                "created_at": 1790000301,
+                "sender_email": "mariana@example.com",
+                "method": "virtual",
+                "expires_at": 1790543200,
+                "message": "Olá João, segue o contrato para assinatura.",
+                "signers": [
+                  {
+                    "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "full_name": "João da Silva",
+                    "email": "joao.silva@example.com",
+                    "whatsapp_phone_number": "+5548999990000",
+                    "government_id": null,
+                    "has_accepted_terms": false,
+                    "completed": false,
+                    "notification_history": [],
+                    "verification_method": "Email",
+                    "notification_methods": [
+                      "Email"
+                    ],
+                    "step": 1,
+                    "notified": true
+                  }
+                ],
+                "copy_receivers": [],
+                "items": [
+                  {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                    "page": null,
+                    "signer": {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false
+                    },
+                    "field": {
+                      "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                      "name": "Virtual",
+                      "type": "virtual",
+                      "regex": null,
+                      "is_pre_defined": false,
+                      "is_active": true,
+                      "is_required": false,
+                      "is_standard": false,
+                      "is_read_only": false,
+                      "is_visible": false
+                    },
+                    "display_settings": [],
+                    "value": null,
+                    "completed": false
+                  }
+                ],
+                "summary": {
+                  "signer_count": 1,
+                  "completed_count": 0,
+                  "signers": [
+                    {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false,
+                      "completed": false
+                    }
+                  ]
+                },
+                "signing_urls": [
+                  {
+                    "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                  }
+                ]
+              },
+              "pages": [
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                  "number": 1,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                },
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                  "number": 2,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                }
+              ],
+              "type": "Document"
+            },
+            "account_id": "65f1c2a9b3e4d5f6"
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `document_expired`
+
+```json
+{
+  "post": {
+    "summary": "document_expired",
+    "description": "The signing deadline passed with signatures missing; the document's status is now `expired`. Sent on the hourly run that expires it. Nobody acted, so the subject is the document itself. **Subject:** Document · **Object:** Document · **Payload:** none.",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "example": {
+            "id": 184423,
+            "event": "document_expired",
+            "message": null,
+            "payload": [],
+            "origin": null,
+            "created_at": 1790590000,
+            "subject": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "expired",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": true,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790590000,
+              "type": "Document"
+            },
+            "object": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "expired",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": true,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790590000,
+              "assignment": {
+                "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                "created_at": 1790000301,
+                "sender_email": "mariana@example.com",
+                "method": "virtual",
+                "expires_at": 1790588200,
                 "message": "Olá João, segue o contrato para assinatura.",
                 "signers": [
                   {
@@ -27039,7 +29682,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+  "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds three signers (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
   "content": {
     "application/json": {
       "schema": {
@@ -27058,6 +29701,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                 "type": "string",
                 "enum": [
                   "PlanRestricted",
+                  "FreePlanSignerLimit",
                   "InsufficientScope"
                 ]
               }

@@ -11,8 +11,8 @@ using Xunit;
 
 namespace Assinafy.Sdk.Tests.Resources;
 
-/// <summary>Webhook endpoints, signing secrets, signature verification, and two-factor authentication.</summary>
-public sealed class WebhookEndpointAndMfaTests
+/// <summary>Webhook endpoints, signing secrets, and signature verification.</summary>
+public sealed class WebhookEndpointTests
 {
     private static readonly object Endpoint = new
     {
@@ -317,123 +317,4 @@ public sealed class WebhookEndpointAndMfaTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    // ---- Two-factor authentication ---------------------------------------------------
-
-    [Fact]
-    public async Task VerifyMfa_PostsChallengeWithoutCredential()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/authentication/mfa/verify",
-            FakeHttpMessageHandler.ApiOk(new { access_token = "jwt", accounts = Array.Empty<object>() }));
-        var resource = new AuthenticationResource(
-            Client(handler), request => request.Headers.TryAddWithoutValidation("X-Api-Key", "secret"));
-
-        var result = await resource.VerifyMfaAsync(new VerifyMfaRequest { MfaToken = "challenge", Code = "123456" });
-
-        result.AccessToken.Should().Be("jwt");
-        Sent(handler).Should().Be((HttpMethod.Post, "/v1/authentication/mfa/verify"));
-        handler.Requests.Single().Headers.Contains("X-Api-Key").Should().BeFalse();
-        LastBody(handler).GetProperty("mfa_token").GetString().Should().Be("challenge");
-        LastBody(handler).GetProperty("code").GetString().Should().Be("123456");
-    }
-
-    [Fact]
-    public async Task Login_ExposesPendingMfaToken()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/login", FakeHttpMessageHandler.ApiOk(new { mfa_token = "challenge" }));
-
-        var result = await new AuthenticationResource(Client(handler))
-            .LoginAsync(new LoginRequest { Email = "user@example.com", Password = "pw" });
-
-        result.MfaToken.Should().Be("challenge");
-        result.AccessToken.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task MfaEnrollment_RoundTripsDocumentedRoutesAndBodies()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Get, "/users/self/mfa", FakeHttpMessageHandler.ApiOk(new
-        {
-            methods = new[] { new { id = "m1", type = "Totp", label = "My phone", confirmed_at = "2026-09-09T14:21:03Z" } },
-            recovery_codes_remaining = 8,
-        }));
-        handler.AddJsonResponse(HttpMethod.Post, "/users/self/mfa/totp", FakeHttpMessageHandler.ApiOk(new
-        {
-            id = "m2",
-            secret = "GEZDGNBV",
-            provisioning_uri = "otpauth://totp/x?secret=GEZDGNBV",
-        }));
-        handler.AddJsonResponse(HttpMethod.Put, "/users/self/mfa/totp/confirm",
-            FakeHttpMessageHandler.ApiOk(new { recovery_codes = new[] { "ABCD-EFGH-JKMN" } }));
-        handler.AddJsonResponse(HttpMethod.Post, "/users/self/mfa/recovery-codes",
-            FakeHttpMessageHandler.ApiOk(new { recovery_codes = new[] { "WXYZ-WXYZ-WXYZ" } }));
-        handler.AddJsonResponse(HttpMethod.Delete, "/users/self/mfa/m1",
-            FakeHttpMessageHandler.ApiOk(new { is_mfa_enabled = false }));
-        var users = new UserResource(Client(handler));
-
-        var list = await users.ListMfaMethodsAsync();
-        var enrollment = await users.StartTotpEnrollmentAsync(new StartTotpEnrollmentRequest { Label = "Laptop" });
-        var confirmed = await users.ConfirmTotpEnrollmentAsync(new ConfirmTotpEnrollmentRequest
-        {
-            Id = enrollment.Id,
-            Code = "123456",
-            ReauthCode = "654321",
-        });
-        var regenerated = await users.RegenerateRecoveryCodesAsync(new MfaReauthenticationRequest { Password = "pw" });
-        var removal = await users.DeleteMfaMethodAsync("m1", new MfaReauthenticationRequest { Code = "123456" });
-
-        list.RecoveryCodesRemaining.Should().Be(8);
-        list.Methods.Single().Type.Should().Be("Totp");
-        enrollment.ProvisioningUri.Should().StartWith("otpauth://");
-        confirmed.RecoveryCodes.Should().Equal("ABCD-EFGH-JKMN");
-        regenerated.RecoveryCodes.Should().Equal("WXYZ-WXYZ-WXYZ");
-        removal.IsMfaEnabled.Should().BeFalse();
-
-        handler.Requests.Select(r => (r.Method, r.RequestUri!.AbsolutePath)).Should().Equal(
-            (HttpMethod.Get, "/v1/users/self/mfa"),
-            (HttpMethod.Post, "/v1/users/self/mfa/totp"),
-            (HttpMethod.Put, "/v1/users/self/mfa/totp/confirm"),
-            (HttpMethod.Post, "/v1/users/self/mfa/recovery-codes"),
-            (HttpMethod.Delete, "/v1/users/self/mfa/m1"));
-
-        var bodies = handler.RequestBodies.Where(b => b.Length > 0).Select(b => JsonDocument.Parse(b).RootElement).ToList();
-        bodies[0].GetProperty("label").GetString().Should().Be("Laptop");
-        bodies[1].GetProperty("id").GetString().Should().Be("m2");
-        bodies[1].GetProperty("reauth_code").GetString().Should().Be("654321");
-        bodies[1].TryGetProperty("password", out _).Should().BeFalse();
-        bodies[2].GetProperty("password").GetString().Should().Be("pw");
-        bodies[3].GetProperty("code").GetString().Should().Be("123456");
-    }
-
-    [Fact]
-    public async Task MfaReauthentication_RequiresPasswordOrCode()
-    {
-        var users = new UserResource(Client(new FakeHttpMessageHandler()));
-        await ((Func<Task>)(() => users.DeleteMfaMethodAsync("m1", new MfaReauthenticationRequest())))
-            .Should().ThrowAsync<ValidationException>();
-        await ((Func<Task>)(() => users.RegenerateRecoveryCodesAsync(new MfaReauthenticationRequest())))
-            .Should().ThrowAsync<ValidationException>();
-    }
-
-    // ---- Signers ---------------------------------------------------------------------
-
-    [Fact]
-    public async Task CreateSigner_SendsGovernmentId()
-    {
-        var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
-            FakeHttpMessageHandler.ApiOk(new { id = "s1", full_name = "Ana", government_id = "12345678901" }));
-
-        var signer = await new SignerResource(Client(handler), "acc").CreateAsync(new CreateSignerRequest
-        {
-            FullName = "Ana",
-            Email = "ana@example.com",
-            GovernmentId = "123.456.789-01",
-        });
-
-        LastBody(handler).GetProperty("government_id").GetString().Should().Be("123.456.789-01");
-        signer.GovernmentId.Should().Be("12345678901");
-    }
 }

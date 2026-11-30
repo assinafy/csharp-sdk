@@ -4,14 +4,14 @@
 
 Cliente .NET tipado para a [API Assinafy](https://api.assinafy.com.br/v1/docs): documentos,
 contratos, templates, signatários, assignments, assinatura, tags, campos, webhooks, contas,
-usuários, MFA e OAuth 2.1. Compatível com `net8.0`, `net9.0` e `net10.0`, sem dependências NuGet.
-Use .NET 10 LTS em produção; .NET 8/9 permanecem para compatibilidade, fora de suporte. A referência completa de métodos, payloads e erros está em
+usuários e OAuth 2.1. Requer `net10.0` (.NET 10 LTS) e não tem dependências NuGet. Autentique com
+chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy. A referência completa está em
 [docs/API.md](docs/API.md#sdk-method-index).
 
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 2.9.0
+dotnet add package Assinafy.Sdk --version 3.0.0
 ```
 
 ## Cliente e credenciais
@@ -44,7 +44,7 @@ Listas paginadas retornam `PaginatedResult<T>`. Todo método aceita `Cancellatio
 
 1. Autentique a workspace com chave de API ou token OAuth.
 2. Envie PDF, DOC, DOCX ou ODT (até 25 MB/2000 páginas) e aguarde `metadata_ready`; office vira PDF.
-3. Crie signatários e estime custo/créditos.
+3. Crie ou reutilize signatários (`Signers.FindByEmailAsync`; o e-mail é único) e estime custo/créditos.
 4. Crie o assignment; essa chamada envia os convites.
 5. O signatário confirma dados e termos, conclui a verificação e assina.
 6. Se houver revisão biométrica, decida-a; a certificação aguarda todas as aprovações.
@@ -86,8 +86,9 @@ var assignment = await client.Assignments.CreateAsync(documento.Id, pedido);
 ```
 
 `AssignmentMethods.Virtual` cobre assinatura remota; `Collect` exige `Entries` posicionando campos.
-`UploadAndRequestSignaturesAsync` oferece o mesmo fluxo como conveniência, mas não é transacional.
-Em falha parcial, os recursos já criados permanecem disponíveis para inspeção ou limpeza.
+`UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
+divergentes geram `ValidationException`). Não é transacional: recursos já criados permanecem.
+
 ## Verificação, notificação e assinatura
 
 Cada signatário usa exatamente um canal de notificação (`Email` ou `Whatsapp`). Email e WhatsApp
@@ -169,21 +170,21 @@ O original exige `Signing.DownloadOriginalAsync` e código; cópias certificadas
 com o token da mensagem. `SendCertifiedCopyAsync` solicita nova entrega. `Accounts.GetUsageAsync` informa saldos.
 O [guia completo](README.en.md) cobre cancelamento, notificações, preferências push e payloads.
 
-No staging, `ScheduledSends` agenda assignments/envelopes; `SignerRef.SignAs` registra a qualidade do signatário.
-`Documents.SetWatchersAsync` define observadores e `Assignments.GetNotificationHistoryAsync` lê entrega/abertura.
-Veja os fluxos no [guia inglês](README.en.md#scheduled-sends-watchers-and-delivery-status) e todos os [payloads](docs/STAGING.md).
+`ScheduledSends` agenda assignments/envelopes; `SignerRef.SignAs` usa `SignerCapacities`. `Documents.CancelAsync`
+cancela um documento pendente e o mantém. `Documents.SetWatchersAsync` define observadores e `Assignments.GetNotificationHistoryAsync`
+lê entrega/abertura. Veja o [guia inglês](README.en.md#scheduled-sends-watchers-and-delivery-status) e os [payloads](docs/API.md).
 
 ## Outros recursos e erros
 
-`Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users`, `Authentication` e `Signatures`
+`Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users` e `Signatures`
 seguem o mesmo padrão tipado. Contratos usam `updated_at` para concorrência otimista e não devem ser
-reenviados automaticamente. A matriz de 147 operações, payloads completos, OAuth, webhooks e as
+reenviados automaticamente. A matriz de 158 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,
-`OAuthException`, `NetworkException` e `SerializationException`. `ApiException` preserva detalhes e
-limites (`RetryAfter`, `RateLimitLimit`, `RateLimitRemaining`, `RateLimitReset`). Argumentos,
-cancelamento e descarte mantêm as exceções padrão do .NET.
+`OAuthException`, `NetworkException` e `SerializationException`. `ApiException` preserva detalhes, o
+`Code` da API (`DocumentClosed`, `FreePlanEmailLimit`...) e limites (`RetryAfter`, `RateLimitLimit`,
+`RateLimitRemaining`, `RateLimitReset`). Argumentos e cancelamento mantêm as exceções padrão do .NET.
 
 ## Desenvolvimento
 

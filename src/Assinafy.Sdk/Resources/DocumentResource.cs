@@ -8,7 +8,7 @@ public sealed class DocumentResource : BaseResource
 {
     private static readonly IReadOnlySet<string> ReadyStatuses = new HashSet<string>
     {
-        "metadata_ready", "pending_signature", "pending_identity_review", "certificated",
+        "metadata_ready", "pending_signature", "pending_identity_review", "certificating", "certificated",
     };
 
     private static readonly IReadOnlySet<string> FailedStatuses = new HashSet<string>
@@ -97,7 +97,12 @@ public sealed class DocumentResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>DELETE /documents/{documentId}</c> — delete a document. Only certain status codes are deletable (see <see cref="ListStatusesAsync"/>).</summary>
+    /// <summary>
+    /// <c>DELETE /documents/{documentId}</c> — delete a document in a deletable status (see <see cref="ListStatusesAsync"/>).
+    /// A <c>pending_signature</c> or <c>pending_identity_review</c> document is cancelled first, exactly as
+    /// <see cref="CancelAsync"/> does, and its signers and owner are told. A document of an envelope cannot be
+    /// deleted while any envelope document is open; cancel the envelope first.
+    /// </summary>
     /// <param name="documentId">Document to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when the document has been deleted.</returns>
@@ -107,6 +112,20 @@ public sealed class DocumentResource : BaseResource
         return CallVoidAsync($"documents/{id}", HttpMethod.Delete,
             cancellationToken: cancellationToken);
     }
+
+    /// <summary>
+    /// <c>PUT /documents/{documentId}/cancel</c> — cancel a <c>pending_signature</c> or
+    /// <c>pending_identity_review</c> document and keep it. It moves to <c>rejected_by_user</c>; signers and the
+    /// owner are told, and the document, files and history stay. A document not out for signature answers 400; a
+    /// document every signer signed answers 409 <c>DocumentClosed</c>; a document of an open envelope answers 409
+    /// <c>EnvelopeOpen</c> (cancel the envelope or remove the document from it instead). Requires documents:write.
+    /// </summary>
+    /// <param name="documentId">Document to cancel.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The cancelled document.</returns>
+    public Task<DocumentDetails> CancelAsync(string documentId, CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentDetails>($"documents/{PathSegment(documentId, "Document ID")}/cancel", HttpMethod.Put,
+            cancellationToken: cancellationToken);
 
     /// <summary>
     /// <c>PATCH /documents/{document_id}</c> — rename a document. Only permitted before any assignment
@@ -172,7 +191,6 @@ public sealed class DocumentResource : BaseResource
         string? sort,
         CancellationToken cancellationToken)
     {
-        var id = AccountId(accountId);
         var query = new Dictionary<string, string?>();
         if (!string.IsNullOrWhiteSpace(search)) query["search"] = search;
         if (!string.IsNullOrWhiteSpace(status)) query["status"] = status;
@@ -180,7 +198,7 @@ public sealed class DocumentResource : BaseResource
         if (perPage is int pp) query["per-page"] = pp.ToString();
         if (!string.IsNullOrWhiteSpace(sort)) query["sort"] = sort;
 
-        return CallListAsync<DocumentListItem>($"accounts/{id}/documents/search", query, cancellationToken);
+        return SearchWithOptionsAsync(query, accountId, cancellationToken);
     }
 
     /// <summary><c>GET /documents/{document_id}/download/{artifact_name}</c> — download a document artifact.</summary>
@@ -202,11 +220,8 @@ public sealed class DocumentResource : BaseResource
     /// <param name="documentId">Document whose thumbnail to download.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The raw thumbnail image bytes.</returns>
-    public Task<byte[]> ThumbnailAsync(string documentId, CancellationToken cancellationToken = default)
-    {
-        var id = PathSegment(documentId, "Document ID");
-        return CallBinaryAsync($"documents/{id}/thumbnail", HttpMethod.Get, cancellationToken);
-    }
+    public Task<byte[]> ThumbnailAsync(string documentId, CancellationToken cancellationToken = default) =>
+        ThumbnailWithOptionsAsync(documentId, signed: false, cancellationToken);
 
     /// <summary><c>GET /documents/{document_id}/pages/{page_id}/download</c> — download a single page rendering.</summary>
     /// <param name="documentId">Document that owns the page.</param>
@@ -216,12 +231,8 @@ public sealed class DocumentResource : BaseResource
     public Task<byte[]> DownloadPageAsync(
         string documentId,
         string pageId,
-        CancellationToken cancellationToken = default)
-    {
-        var docId = PathSegment(documentId, "Document ID");
-        var pid = PathSegment(pageId, "Page ID");
-        return CallBinaryAsync($"documents/{docId}/pages/{pid}/download", HttpMethod.Get, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        DownloadPageWithOptionsAsync(documentId, pageId, signed: false, cancellationToken);
 
     /// <summary><c>GET /documents/{documentId}/activities</c> — fetch the timeline of events recorded against this document.</summary>
     /// <param name="documentId">Document whose activity timeline to fetch.</param>
@@ -255,9 +266,10 @@ public sealed class DocumentResource : BaseResource
 
     /// <summary>
     /// Convenience helper: poll <see cref="GetAsync"/> until the document reaches
-    /// a "ready" status (<c>metadata_ready</c>, <c>pending_signature</c>, or
-    /// <c>certificated</c>), throws if it lands in a failed/expired state, or
-    /// throws on timeout.
+    /// a ready status (<c>metadata_ready</c>, <c>pending_signature</c>,
+    /// <c>pending_identity_review</c>, <c>certificating</c>, or <c>certificated</c>), throws if it
+    /// reaches a terminal status (<c>failed</c>, <c>rejected_by_signer</c>, <c>rejected_by_user</c>,
+    /// or <c>expired</c>), or throws on timeout.
     /// </summary>
     /// <param name="documentId">Document to poll.</param>
     /// <param name="maxWait">Maximum time to wait before throwing on timeout (default 30 seconds).</param>
@@ -294,7 +306,7 @@ public sealed class DocumentResource : BaseResource
                     var details = await GetAsync(id, deadline.Token).ConfigureAwait(false);
                     if (ReadyStatuses.Contains(details.Status)) return details;
                     if (FailedStatuses.Contains(details.Status))
-                        throw new ValidationException($"Document processing failed with status: {details.Status}");
+                        throw new ValidationException($"Document reached terminal status: {details.Status}");
                 }
                 catch (NetworkException ex) { lastTransientError = ex; }
                 catch (ApiException ex) when (ex.StatusCode is 404 or 429 || ex.StatusCode >= 500)
@@ -403,7 +415,7 @@ public sealed class DocumentResource : BaseResource
             body["editor_fields"] = options.EditorFields;
         }
         if (options?.Tags is not null) body["tags"] = options.Tags;
-        if (options?.MaxTotalCredits is < 0) throw new ValidationException("Maximum total credits must be non-negative.");
+        RequireCeiling(options?.MaxTotalCredits);
         if (options?.MaxTotalCredits is not null) body["max_total_credits"] = options.MaxTotalCredits;
 
         return CallAsync<DocumentDetails>(
@@ -472,8 +484,9 @@ public sealed class DocumentResource : BaseResource
         }).ToList();
     }
 
-    /// <summary><c>GET /documents/{signature_hash}/verify</c> — verify a document's signature hash and return validity metadata.</summary>
-    /// <param name="signatureHash">The document's public signature hash to verify.</param>
+    /// <summary><c>GET /documents/{signature_hash}/verify</c> — verify a signed document and return its certification details. Public: no credentials are sent.</summary>
+    /// <remarks>Always answers 200: an unknown value or an unsigned document returns <c>IsValid</c> false with a message.</remarks>
+    /// <param name="signatureHash">The signature hash found on the signed document, or the <see cref="DocumentListItem.VerificationCode"/> printed on its certificate page.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The public verification result for the supplied signature hash.</returns>
     public Task<DocumentVerificationResult> VerifyAsync(
@@ -485,6 +498,7 @@ public sealed class DocumentResource : BaseResource
             cancellationToken: cancellationToken,
             authenticate: false);
     }
+
     /// <summary><c>GET /documents/{documentId}?expand=...</c> — read workspace document details with envelope metadata.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="expand">envelope_id, envelope, or both separated by a comma.</param>
@@ -568,7 +582,7 @@ public sealed class DocumentResource : BaseResource
         AppendQueryString($"documents/{PathSegment(documentId, "Document ID")}{suffix}",
             AccessCodeQuery(RequireId(signerAccessCode, "Signer access code")));
 
-    /// <summary><c>GET /documents/{documentId}/watchers</c> — list contacts following the document without signing. API key/user session only. Available on staging.</summary>
+    /// <summary><c>GET /documents/{documentId}/watchers</c> — list contacts following the document without signing. API key/user session only.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Watchers in their configured order, excluding deleted contacts.</returns>
@@ -576,7 +590,7 @@ public sealed class DocumentResource : BaseResource
         CallListBodyAsync<Signer>($"documents/{PathSegment(documentId, "Document ID")}/watchers",
             HttpMethod.Get, cancellationToken: cancellationToken);
 
-    /// <summary><c>PUT /documents/{documentId}/watchers</c> — replace up to ten workspace contacts who receive an email when the document ends. Empty clears; closed documents refuse changes. API key/user session only. Available on staging.</summary>
+    /// <summary><c>PUT /documents/{documentId}/watchers</c> — replace up to ten workspace contacts who receive an email when the document ends. Empty clears; closed documents refuse changes. API key/user session only.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="watcherIds">Existing contacts with email addresses. Watchers receive no document link or file.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

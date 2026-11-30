@@ -12,6 +12,11 @@ public sealed class SigningResourceTests
     private static SigningResource CreateResource(FakeHttpMessageHandler handler)
         => new(FakeHttpMessageHandler.CreateClient(handler));
 
+    private static SigningResource CreateResourceWithWorkspaceKey(FakeHttpMessageHandler handler)
+        => new(
+            FakeHttpMessageHandler.CreateClient(handler),
+            request => request.Headers.Add("X-Api-Key", "must-not-leak"));
+
     [Fact]
     public async Task Get_AddsSignerAccessCodeWithoutUserCredentials()
     {
@@ -36,13 +41,17 @@ public sealed class SigningResourceTests
         handler.AddJsonResponse(HttpMethod.Post, "/documents/doc-1/assignments/asg-1",
             FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
 
-        var resource = CreateResource(handler);
+        var resource = CreateResourceWithWorkspaceKey(handler);
         await resource.SignAsync(
             "doc-1",
             "asg-1",
             "access",
             [new SignAssignmentValue { ItemId = "item", FieldId = "field", PageId = "page", Value = "value" }]);
 
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Post);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1/assignments/asg-1?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
         body.RootElement[0].GetProperty("itemId").GetString().Should().Be("item");
         body.RootElement[0].GetProperty("fieldId").GetString().Should().Be("field");
@@ -90,11 +99,79 @@ public sealed class SigningResourceTests
         handler.AddJsonResponse(HttpMethod.Put, "/reject?signer-access-code=access",
             FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
 
-        var resource = CreateResource(handler);
+        var resource = CreateResourceWithWorkspaceKey(handler);
         await resource.DeclineAsync("doc-1", "asg-1", "access", "No");
 
-        handler.Requests.Should().Contain(r =>
-            r.RequestUri!.PathAndQuery.Contains("/documents/doc-1/assignments/asg-1/reject?signer-access-code=access"));
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.RequestUri!.PathAndQuery.Should().Be(
+            "/v1/documents/doc-1/assignments/asg-1/reject?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.EnumerateObject().Should().ContainSingle();
+        body.RootElement.GetProperty("decline_reason").GetString().Should().Be("No");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetCurrentDocument_UsesSignerCodeWithoutUserCredentials(bool withEnvelope)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/signers/signer-1/document",
+            FakeHttpMessageHandler.ApiOk(new { id = "doc-1", name = "contract.pdf", status = "pending_signature" }));
+        var resource = CreateResourceWithWorkspaceKey(handler);
+
+        var result = withEnvelope
+            ? await resource.GetCurrentDocumentWithEnvelopeAsync("signer-1", "access")
+            : await resource.GetCurrentDocumentAsync("signer-1", "access");
+
+        result.Id.Should().Be("doc-1");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be(withEnvelope
+            ? "/v1/signers/signer-1/document?signer-access-code=access&expand=envelope"
+            : "/v1/signers/signer-1/document?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SignMultiple_PutsDocumentIdsWithSignerCodeAndNoUserCredentials()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Put, "/signers/documents/sign-multiple",
+            FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+
+        await CreateResourceWithWorkspaceKey(handler).SignMultipleAsync("access", ["doc-1", "doc-2"]);
+
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/signers/documents/sign-multiple?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.EnumerateObject().Should().ContainSingle();
+        body.RootElement.GetProperty("document_ids").EnumerateArray().Select(id => id.GetString())
+            .Should().Equal("doc-1", "doc-2");
+    }
+
+    [Fact]
+    public async Task DeclineMultiple_PutsDocumentIdsAndReasonWithSignerCodeAndNoUserCredentials()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Put, "/signers/documents/decline-multiple",
+            FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+
+        await CreateResourceWithWorkspaceKey(handler).DeclineMultipleAsync("access", ["doc-1", "doc-2"], "Wrong terms");
+
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/signers/documents/decline-multiple?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.EnumerateObject().Should().HaveCount(2);
+        body.RootElement.GetProperty("document_ids").EnumerateArray().Select(id => id.GetString())
+            .Should().Equal("doc-1", "doc-2");
+        body.RootElement.GetProperty("decline_reason").GetString().Should().Be("Wrong terms");
     }
 
     [Fact]
@@ -164,11 +241,11 @@ public sealed class SigningResourceTests
             FakeHttpMessageHandler.CreateClient(handler),
             request => request.Headers.Add("X-Api-Key", "must-not-leak"));
 
+#pragma warning disable CS0618 // Compatibility overloads must remain operational.
         var result = await resource.DownloadPublicAsync(
             "signer-1",
             "doc-1",
             artifactName: DocumentArtifactNames.Pades);
-#pragma warning disable CS0618 // Compatibility overload must remain operational.
         var legacyResult = await resource.DownloadAsync(
             "signer-1",
             "doc-1",

@@ -34,7 +34,10 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>POST /documents/{document_id}/assignments</c> — create a signature assignment binding signers to a document.</summary>
-    /// <remarks>Use exactly one Email or Whatsapp notification per signer, coupled to the verification method. Digital-certificate and biometric verification add a per-signer charge. A digital-certificate signer must be alone in its signing step. When steps are supplied, all signers need a step and the sequence must be contiguous from one.</remarks>
+    /// <remarks>Use exactly one Email or Whatsapp notification per signer, coupled to the verification method. Digital-certificate and biometric verification add a per-signer charge. A digital-certificate signer must be alone in its signing step. When steps are supplied, all signers need a step and the sequence must be contiguous from one.
+    /// A document takes one assignment: a create repeated after a lost response answers 400 and charges nothing, so read the document to see whether the first request went through.
+    /// Free workspaces can send to up to three signers (403 <c>FreePlanSignerLimit</c>); a verification or notification method outside the plan answers 403 <c>PlanRestricted</c>.
+    /// On a free plan whose daily signer e-mail limit has no room, the API answers 429 <c>FreePlanEmailLimit</c> with <c>Retry-After</c>.</remarks>
     /// <param name="documentId">Document to attach the assignment to.</param>
     /// <param name="request">Assignment configuration: <c>method</c> (<c>virtual</c> or <c>collect</c>, see <see cref="AssignmentMethods"/>; defaults to <c>virtual</c>), the signers, and optional message, <c>expires_at</c>, copy receivers, and entries.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -56,6 +59,7 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>POST /documents/{documentId}/assignments/estimate-cost</c> — preview the credit cost of <see cref="CreateAsync"/> before committing.</summary>
+    /// <remarks>Checks signers, methods and steps as creation does: more than three signers on a free workspace answers 403 <c>FreePlanSignerLimit</c>, and a method outside the plan answers 403 <c>PlanRestricted</c>.</remarks>
     /// <param name="documentId">Document the assignment would target.</param>
     /// <param name="request">Same shape as <see cref="CreateAsync"/>; for estimation, signers may be specified without an <c>id</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -106,7 +110,8 @@ public sealed class AssignmentResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend</c> — resend the signature notification (email or WhatsApp) for a specific signer.</summary>
+    /// <summary><c>PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend</c> — resend the signature notification (email or WhatsApp) to a signer who has not signed yet, while the document is pending signature. Paid notification methods are charged for each message sent.</summary>
+    /// <remarks>Refused with 400 when the signer was reminded less than 2 minutes ago or is being reminded now, the workspace already reminded them 10 times within 24 hours, the deadline (<c>expires_at</c>) has passed, the signer waits for an earlier signing step, or the account lacks credits for the reminder.</remarks>
     /// <param name="documentId">Document that owns the assignment.</param>
     /// <param name="assignmentId">Assignment the signer belongs to.</param>
     /// <param name="signerId">Signer to re-notify.</param>
@@ -129,11 +134,12 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost</c> — preview the credit cost of <see cref="ResendNotificationAsync"/>.</summary>
+    /// <remarks>Does not check whether the reminder would be accepted now: the reminder itself refuses a document past its deadline, or a signer reminded too recently or too often (400).</remarks>
     /// <param name="documentId">Document that owns the assignment.</param>
     /// <param name="assignmentId">Assignment the signer belongs to.</param>
     /// <param name="signerId">Signer whose resend cost to estimate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The estimated resend cost, balance information, and any blocking reason.</returns>
+    /// <returns>The total credits, their breakdown, the credit balance, and whether it is sufficient.</returns>
     public Task<ResendCostEstimate> EstimateResendCostAsync(
         string documentId,
         string assignmentId,
@@ -234,7 +240,7 @@ public sealed class AssignmentResource : BaseResource
     private static string IdentityReviewPath(string documentId, string assignmentId, string signerId) =>
         $"documents/{PathSegment(documentId, "Document ID")}/assignments/{PathSegment(assignmentId, "Assignment ID")}/signers/{PathSegment(signerId, "Signer ID")}/identity-verification";
 
-    /// <summary><c>GET /documents/{documentId}/signer-capacities</c> — read capacities in assignment signer order; empty before assignment. Requires documents:read. Available on staging.</summary>
+    /// <summary><c>GET /documents/{documentId}/signer-capacities</c> — read capacities in assignment signer order; empty before assignment. Requires documents:read.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The capacities fixed at assignment creation.</returns>
@@ -242,7 +248,7 @@ public sealed class AssignmentResource : BaseResource
         CallListBodyAsync<SignerCapacity>($"documents/{PathSegment(documentId, "Document ID")}/signer-capacities",
             HttpMethod.Get, cancellationToken: cancellationToken);
 
-    /// <summary><c>GET /documents/{documentId}/notification-history</c> — read each signer's delivery and open times; empty before assignment. Requires documents:read. Available on staging.</summary>
+    /// <summary><c>GET /documents/{documentId}/notification-history</c> — read each signer's delivery and open times; empty before assignment. Requires documents:read.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Notification attempts per signer. Opens are hints, not proof of reading.</returns>
@@ -268,7 +274,7 @@ public sealed class AssignmentResource : BaseResource
             ["signers"] = signers,
         };
 
-        if (request.MaxTotalCredits is < 0) throw new ValidationException("Maximum total credits must be non-negative.");
+        RequireCeiling(request.MaxTotalCredits);
         if (request.MaxTotalCredits is not null) body["max_total_credits"] = request.MaxTotalCredits;
         if (request.Message is not null) body["message"] = request.Message;
         if (request.ExpiresAt is not null) body["expires_at"] = request.ExpiresAt;
@@ -318,7 +324,7 @@ public sealed class AssignmentResource : BaseResource
                 new Dictionary<string, object?> { ["code"] = "digital_certificate_requires_virtual" });
     }
 
-    private static void ValidateEntries(IReadOnlyList<AssignmentEntry>? entries)
+    internal static void ValidateEntries(IReadOnlyList<AssignmentEntry>? entries, bool requireDisplaySettings = false)
     {
         if (entries is null) return;
 
@@ -336,6 +342,8 @@ public sealed class AssignmentResource : BaseResource
                     throw new ValidationException("Assignment entry signer and field IDs are required.");
 
                 var settings = field.DisplaySettings;
+                if (settings is null && requireDisplaySettings)
+                    throw new ValidationException("Envelope entry fields require display settings.");
                 if (settings is not null &&
                     (!double.IsFinite(settings.Left) || settings.Left < 0 ||
                      !double.IsFinite(settings.Top) || settings.Top < 0 ||

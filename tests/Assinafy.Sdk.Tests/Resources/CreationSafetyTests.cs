@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
@@ -72,5 +73,39 @@ public sealed class CreationSafetyTests
         await assignment.Should().ThrowAsync<ValidationException>();
         await template.Should().ThrowAsync<ValidationException>();
         handler.Requests.Should().BeEmpty();
+    }
+
+    private static AssinafyClient SdkClient(FakeHttpMessageHandler handler) =>
+        new(new AssinafyClientOptions { ApiKey = "key", AccountId = "acc" },
+            FakeHttpMessageHandler.CreateClient(handler));
+
+    [Theory]
+    [InlineData("chave-é", false)]
+    [InlineData("order 42", true)]
+    public async Task IdempotencyKey_AllowsInnerSpacesButOnlyVisibleAscii(string key, bool accepted)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/envelopes",
+            FakeHttpMessageHandler.ApiOk(new { id = "env-1" }));
+        using var client = SdkClient(handler);
+        var request = new CreateEnvelopeRequest
+        {
+            Name = "Agreement",
+            Signers = [new() { Id = "signer-1" }],
+            Documents = [new() { Id = "doc-1", SignerIds = ["signer-1"] }],
+        };
+
+        var act = () => client.Envelopes.CreateAsync(request, key);
+
+        if (accepted)
+        {
+            await act.Should().NotThrowAsync();
+            handler.Requests.Single().Headers.GetValues("Idempotency-Key").Should().Equal(key);
+        }
+        else
+        {
+            await act.Should().ThrowAsync<ValidationException>();
+            handler.Requests.Should().BeEmpty();
+        }
     }
 }

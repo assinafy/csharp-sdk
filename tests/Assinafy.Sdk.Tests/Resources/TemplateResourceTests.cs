@@ -30,6 +30,9 @@ public sealed class TemplateResourceTests
         result.Data.Should().HaveCount(1);
         result.Data[0].Id.Should().Be("tmpl-1");
         result.Data[0].Name.Should().Be("NDA Template");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/templates");
     }
 
     [Fact]
@@ -66,6 +69,9 @@ public sealed class TemplateResourceTests
         result.Id.Should().Be("tmpl-1");
         result.Roles.Should().HaveCount(1);
         result.Roles[0].Id.Should().Be("role-1");
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/templates/tmpl-1");
     }
 
     [Fact]

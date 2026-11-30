@@ -29,7 +29,7 @@ public sealed record FieldDefinition
     [JsonPropertyName("is_pre_defined")]
     public bool IsPreDefined { get; init; }
 
-    /// <summary>Whether the field definition is currently active (inactive definitions are hidden unless explicitly requested).</summary>
+    /// <summary>Whether the field is offered for new placements. The field list leaves an inactive one out unless <c>include_inactive</c> is set; documents and templates already using it keep working.</summary>
     [JsonPropertyName("is_active")]
     public bool IsActive { get; init; }
 
@@ -97,7 +97,9 @@ public sealed class CreateFieldDefinitionRequest
     /// <summary>Whether a value for this field is required.</summary>
     public bool? IsRequired { get; set; }
 
-    /// <summary>Compatibility extension accepted by older deployments; omitted unless explicitly set.</summary>
+    /// <summary>Not sent: a field is created active. Deactivate it with <c>Fields.UpdateAsync</c>.</summary>
+    [Obsolete("Not part of the create request and not sent. Set UpdateFieldDefinitionRequest.IsActive through Fields.UpdateAsync.")]
+    [JsonIgnore]
     public bool? IsActive { get; set; }
 }
 
@@ -107,7 +109,8 @@ public sealed class CreateFieldDefinitionRequest
 /// </summary>
 public sealed class UpdateFieldDefinitionRequest
 {
-    /// <summary>Compatibility type update accepted by older deployments; omitted unless explicitly set.</summary>
+    /// <summary>Not sent: a field's type is fixed when it is created.</summary>
+    [Obsolete("Not part of the update request and not sent. A field's type is set by Fields.CreateAsync.")]
     public string? Type { get; set; }
 
     /// <summary>New display name.</summary>
@@ -116,10 +119,11 @@ public sealed class UpdateFieldDefinitionRequest
     /// <summary>New validation regular expression. Use <see cref="ClearRegex"/> to send an explicit JSON <see langword="null"/>.</summary>
     public string? Regex { get; set; }
 
-    /// <summary>Compatibility required-state update accepted by older deployments; omitted unless explicitly set.</summary>
+    /// <summary>Not sent: the required state is set when the field is created.</summary>
+    [Obsolete("Not part of the update request and not sent. Set CreateFieldDefinitionRequest.IsRequired through Fields.CreateAsync.")]
     public bool? IsRequired { get; set; }
 
-    /// <summary>Whether the field definition is active.</summary>
+    /// <summary>Whether the field is offered for new placements. An inactive field is left out of the list unless <c>include_inactive</c> is set; documents and templates already using it keep working.</summary>
     public bool? IsActive { get; set; }
 
     /// <summary>When <see langword="true"/>, clear the existing regex by sending <c>"regex": null</c>. Cannot be combined with <see cref="Regex"/>.</summary>

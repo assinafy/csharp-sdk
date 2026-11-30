@@ -112,8 +112,9 @@ public sealed record DocumentStatsRow
     public int SignatureRequestsVerificationDigitalCertificate { get; init; }
 
     /// <summary>
-    /// Compatibility alias for <see cref="SignatureRequestsNotificationEmail"/> used by older API responses.
+    /// Alias of <see cref="SignatureRequestsNotificationEmail"/>; also read from a <c>signature_requests_email</c> key.
     /// </summary>
+    [Obsolete("Use SignatureRequestsNotificationEmail.")]
     [JsonPropertyName("signature_requests_email")]
     public int SignatureRequestsEmail
     {
@@ -122,8 +123,9 @@ public sealed record DocumentStatsRow
     }
 
     /// <summary>
-    /// Compatibility alias for <see cref="SignatureRequestsNotificationWhatsapp"/> used by older API responses.
+    /// Alias of <see cref="SignatureRequestsNotificationWhatsapp"/>; also read from a <c>signature_requests_whatsapp</c> key.
     /// </summary>
+    [Obsolete("Use SignatureRequestsNotificationWhatsapp.")]
     [JsonPropertyName("signature_requests_whatsapp")]
     public int SignatureRequestsWhatsapp
     {

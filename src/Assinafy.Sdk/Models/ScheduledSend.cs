@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Assinafy.Sdk.Models;
 
-/// <summary>An assignment or envelope request retained until its scheduled send time. Available on staging.</summary>
+/// <summary>An assignment or envelope request retained until its scheduled send time.</summary>
 public sealed record ScheduledSend
 {
     /// <summary>Resource discriminator: scheduled_send.</summary>
@@ -36,6 +36,10 @@ public sealed record ScheduledSend
     /// <summary>Created envelope ID once an envelope send succeeds; null again after envelope deletion.</summary>
     [JsonPropertyName("envelope_id")]
     public string? EnvelopeId { get; init; }
+
+    /// <summary>ISO-8601 time of the next attempt, set while a pending send is postponed by the free plan's daily signer e-mail limit (for up to 7 days after <c>send_at</c>); null for a send that was never held back.</summary>
+    [JsonPropertyName("next_attempt_at")]
+    public string? NextAttemptAt { get; init; }
 
     /// <summary>Failure explanation in Portuguese, or null. A failed send charges nothing.</summary>
     [JsonPropertyName("failure_reason")]

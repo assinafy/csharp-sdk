@@ -200,6 +200,22 @@ public sealed class ContractResourceTests
     }
 
     [Theory]
+    [InlineData(true, "/v1/accounts/acc/documents/doc%2F1/contract/related?expand=document")]
+    [InlineData(false, "/v1/accounts/acc/documents/doc%2F1/contract/related")]
+    public async Task RelatedWithOptions_SendsExpandOnlyWhenRequested(bool expand, string expected)
+    {
+        var handler = new FakeHttpMessageHandler();
+        Respond(handler, HttpMethod.Get, "/related", Contract);
+        using var client = Client(handler);
+
+        (await client.Contracts.GetRelatedWithOptionsAsync("doc/1", expand)).DocumentId.Should().Be("doc-1");
+
+        var sent = handler.Requests.Single();
+        sent.Method.Should().Be(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Renew_PreservesTermOrDatePreconditionAndNullValue(bool byTerm)
