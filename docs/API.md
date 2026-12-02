@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `b1be82b59fa19f60878b2fb76506a20fd77bf3fdf83a3e33aff598141909641b`
+- Snapshot SHA-256: `40aed40a6088c50d5d579dce49a4b46aedf86624f7502f82009242631df4f30f`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 158 documented production operations across 121 paths, 63 component schemas, and 35 webhook event payloads.
+- API surface: 147 documented production operations across 112 paths, 62 component schemas, and 35 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -29,7 +29,7 @@ During development, create a user account in the **sandbox** (https://app-sandbo
 
 ### 2. Set up credentials
 
-Generate an **API key** from the *My Account → API* page in the Assinafy app, and note your **workspace account ID** from *My Account → Workspaces*. Use the API key only from a back-end system — never store it in client-side code.
+Generating an **API key** requires a verified email address and two-factor authentication. Enable two-factor authentication under *My Account → Security (Segurança)*, then generate the key under *My Account → API*. Note your **workspace account ID** from *My Account → Workspaces*. Use the API key only from a back-end system — never store it in client-side code.
 
 For sandbox plan/credit purchases, use the test card `5510 3647 0363 3414`.
 
@@ -265,7 +265,7 @@ Authentication can be done in three ways:
 - Access token in the `Authorization` header: `Authorization: Bearer {access-token}`
 - Access token as a URL parameter: `?access-token={access-token}`
 
-The **recommended** method is an API key, which you create from the settings page in the Assinafy app. An access token is obtained through login with email and password; it is a JWT that usually expires in one hour.
+The **recommended** method is an API key. See *Quick Start → Set up credentials* for the requirements and dashboard steps. Signing in with email and password issues a JWT access token that usually expires in one hour.
 
 Building an application that **other people** connect to their own workspace? Don't ask for their API key: use OAuth, which gives your app a token limited to what the user approved. See **OAuth Integration Guide**.
 
@@ -294,18 +294,22 @@ Automating your own workspace? Keep using your API key; nothing in this guide ap
 
 Two hosts on purpose: the browser page lives on the authorization server, and everything your code calls lives on this API.
 
-### Create your application
+### Register an OAuth client
 
-You must be an **owner** of the workspace that will own the application, and the workspace's plan must include OAuth applications. In the Assinafy app (https://app.assinafy.com.br), open **Settings → OAuth applications → New application**.
+You must be an **owner** of the workspace that will own the application, and the workspace's plan must include OAuth applications.
+
+1. Sign in to the [Assinafy dashboard](https://app.assinafy.com.br) or the [sandbox dashboard](https://app-sandbox.assinafy.com.br) and select the workspace that will own the application.
+2. Open **Integrações → Apps OAuth** and select **Novo aplicativo**.
+3. Enter the application details, configure the client type and redirect URIs, and choose the scopes your app needs. Select **Criar aplicativo** to register the client.
 
 | Field | What to put |
 |---|---|
 | Name | What users see on the approval screen |
-| Description | One sentence on what the app does with their documents |
+| Description | Optional, one sentence on what the app does with their documents |
 | Logo URL | Optional, an `https://` image |
+| Type | **Confidential** if your code runs on a server you control; **Public** if it runs on the user's device and cannot keep a secret. Cannot be changed later |
 | Redirect URIs | Where users return after approving, e.g. `https://myapp.com/oauth/callback`. Must be `https://`, without `#`, and is matched **exactly**: `…/callback` and `…/callback/` are different. Add one per environment you run. For local development use an https tunnel; `http://localhost` is not accepted |
 | Permissions | The **most** your app will ever request. You can ask for less at connect time, never more |
-| Type | **Confidential** if your code runs on a server you control; **Public** if it runs on the user's device and cannot keep a secret. Cannot be changed later |
 
 You get a `client_id` (public) and, for Confidential apps, a `client_secret`.
 
@@ -925,7 +929,7 @@ One invitation goes to each signer for all their documents, named after the enve
 
 ### Embedded signers
 
-A signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer Bypass, Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). Mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.
+A signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer must use Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). Mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.
 
 ### Reading and cancelling
 
@@ -1198,7 +1202,7 @@ Each event also has its own entry under **Webhooks** with a complete example bod
 | `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` | The user created an assignment for the document. Includes a snapshot of the creator profile. |
 | `document_ready` | Account | Document | — | The document was certificated after every signer signed (and, when a signer's identity was under review, after the account approved it). |
 | `document_processing_failed` | Account | Document | `error_message` | The document could not be processed. |
-| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`, `whatsapp` or `bypass`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`; with `bypass` nothing is sent, the event marks the signing link as issued, and no reminder goes out by `bypass` (a signer notified only by Bypass is refused). The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |
+| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |
 | `signer_created` | User | Signer | `signer_full_name` | The user created a new signer. |
 | `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` | The signer's email was verified through a code linked to the document. |
 | `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` | The signer's WhatsApp number was verified through a code linked to the document. |
@@ -1739,7 +1743,6 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Authentication | PUT | `/v1/authentication/request-password-reset` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/reset-password` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/change-password` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/authentication/mfa/verify` | application/json | 200, 400, 401, 500 | public |
 | Contracts | GET | `/v1/accounts/{accountId}/contracts` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1789,11 +1792,6 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Fields | POST | `/v1/accounts/{accountId}/fields/{fieldId}/validate` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Fields | POST | `/v1/accounts/{accountId}/fields/validate-multiple` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Fields | GET | `/v1/field-types` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | GET | `/v1/users/self/mfa` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/users/self/mfa/totp` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | PUT | `/v1/users/self/mfa/totp/confirm` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/users/self/mfa/recovery-codes` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | DELETE | `/v1/users/self/mfa/{customId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/documents/{documentId}/notification-history` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/notification-policy` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | PUT | `/v1/accounts/{accountId}/notification-policy` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1840,8 +1838,6 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | POST | `/v1/sign/certified-copy` | application/json | 200, 404, 409, 429, 500, 400, 401 | signerAccessCode |
 | Signing | GET | `/v1/signers/downloads/{token}` | none | 200, 302, 404, 500 | public |
 | Signing | POST | `/v1/signers/downloads/{token}/resend` | none | 200, 404, 409, 429, 500 | public |
-| Authentication | POST | `/v1/authentication/social-login` | application/json | 200, 400, 500 | public |
-| Authentication | POST | `/v1/auth/link-social-login` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/stats` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | GET | `/v1/users/self/stats` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Tags | GET | `/v1/accounts/{accountId}/tags` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1852,9 +1848,6 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | application/json | 200, 400, 404, 409, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | GET | `/v1/users/self` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | GET | `/v1/users/api-keys` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/users/api-keys` | application/json | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | DELETE | `/v1/users/api-keys` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/inactivate` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
@@ -3008,7 +3001,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/CreditCeilingExceeded"
     },
     "403": {
-      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -3226,7 +3219,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it, and the document must be able to take one (e.g. `At least one signer is required.`)."
     },
     "403": {
-      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -4415,80 +4408,6 @@ All schemas, parameters, examples, security requirements, and response codes are
       "apiKeyAuth": []
     }
   ]
-}
-```
-
-### POST /v1/authentication/mfa/verify
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Complete a two-factor login",
-  "description": "Exchanges the `mfa_token` returned by login for an access token. `code` is either the 6-digit code from the authenticator app or one of the recovery codes issued at enrollment. The challenge is single-use and expires 5 minutes after login.",
-  "operationId": "9ea9814ff561803efd9f68fe549ef5a5",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "required": [
-            "mfa_token",
-            "code"
-          ],
-          "properties": {
-            "mfa_token": {
-              "description": "The token returned by the login response.",
-              "type": "string"
-            },
-            "code": {
-              "description": "A 6-digit authenticator code, or a recovery code such as ABCD-EFGH-JKMN.",
-              "type": "string",
-              "example": "123456"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Access token, user and accounts",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/components/schemas/AuthSession"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError",
-      "description": "Invalid or already-used code"
-    },
-    "401": {
-      "description": "The challenge expired, was already used, or too many codes were tried"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": []
 }
 ```
 
@@ -7412,7 +7331,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Create envelope",
-  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope (`403 FreePlanSignerLimit`). A refused request creates and charges nothing; `errors` names every field at fault.",
+  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit). A refused request creates and charges nothing; `errors` names every field at fault.",
   "operationId": "6c4e72a133c3f93240b24df1f910912a",
   "parameters": [
     {
@@ -7464,7 +7383,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Bypass, Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
       "content": {
         "application/json": {
           "schema": {
@@ -9408,457 +9327,6 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
-### GET /v1/users/self/mfa
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "List two-factor methods",
-  "description": "The authenticated user's enrolled two-factor methods and how many recovery codes remain unused.",
-  "operationId": "9147d8d9d2e6bd305d6d574107a6edba",
-  "responses": {
-    "200": {
-      "description": "Enrolled methods",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "methods": {
-                        "type": "array",
-                        "items": {
-                          "properties": {
-                            "id": {
-                              "type": "string",
-                              "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                            },
-                            "type": {
-                              "type": "string",
-                              "example": "Totp"
-                            },
-                            "label": {
-                              "type": "string",
-                              "example": "My phone"
-                            },
-                            "confirmed_at": {
-                              "type": "string",
-                              "format": "date-time",
-                              "example": "2026-09-09T14:21:03Z"
-                            },
-                            "last_used_at": {
-                              "type": "string",
-                              "format": "date-time",
-                              "example": "2026-09-09T18:02:44Z"
-                            }
-                          },
-                          "type": "object"
-                        }
-                      },
-                      "recovery_codes_remaining": {
-                        "type": "integer",
-                        "example": 8
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### POST /v1/users/self/mfa/totp
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Start authenticator enrollment",
-  "description": "Creates an unconfirmed authenticator method and returns the shared secret. The secret is returned only by this call and cannot be retrieved again. Two-factor authentication is not active until the enrollment is confirmed.",
-  "operationId": "555fe2357f9fc70f9c05fe884a6cd99b",
-  "requestBody": {
-    "content": {
-      "application/json": {
-        "schema": {
-          "properties": {
-            "label": {
-              "type": "string",
-              "example": "My phone"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Enrollment started",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                      },
-                      "secret": {
-                        "type": "string",
-                        "example": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-                      },
-                      "provisioning_uri": {
-                        "type": "string",
-                        "example": "otpauth://totp/user%40example.com?issuer=Assinafy&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### PUT /v1/users/self/mfa/totp/confirm
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Confirm authenticator enrollment",
-  "description": "Activates the method by proving one live code from the NEW device (`code`). Returns the recovery codes, which are shown only once and cannot be retrieved again. From this point every login requires a second factor. If the user already has a confirmed method of the same type, confirming REPLACES it — the old one is soft-deleted and recovery codes are reissued — so this call additionally requires re-authentication via `password` or `reauth_code` (a live code from the CURRENT device, or one of the existing recovery codes), exactly like disabling a method. First-time enrollment needs neither.",
-  "operationId": "777393d6a37829f88147df5345af6175",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "required": [
-            "id",
-            "code"
-          ],
-          "properties": {
-            "id": {
-              "type": "string",
-              "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-            },
-            "code": {
-              "description": "Live code from the NEW device being confirmed.",
-              "type": "string",
-              "example": "123456"
-            },
-            "password": {
-              "description": "Re-authentication proof, required only when replacing an existing confirmed method.",
-              "type": "string",
-              "format": "password"
-            },
-            "reauth_code": {
-              "description": "Re-authentication proof alternative to password: a live code from the CURRENT device, or a recovery code. Required only when replacing an existing confirmed method.",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Two-factor enabled",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "recovery_codes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "example": "ABCD-EFGH-JKMN"
-                        }
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError",
-      "description": "Invalid enrollment code, or — when replacing an existing method — missing or invalid re-authentication."
-    },
-    "404": {
-      "$ref": "#/components/responses/NotFound"
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### POST /v1/users/self/mfa/recovery-codes
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Regenerate recovery codes",
-  "description": "Issues a fresh set of ten recovery codes and invalidates the previous set. Requires the current password, a live authenticator code, or one of the existing recovery codes (which is then consumed).",
-  "operationId": "cdb12748ba14cede2779c111f1c6e01e",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "properties": {
-            "password": {
-              "type": "string",
-              "format": "password"
-            },
-            "code": {
-              "description": "A live 6-digit authenticator code, or one of the existing recovery codes.",
-              "type": "string",
-              "example": "123456"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "New recovery codes",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "recovery_codes": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "example": "ABCD-EFGH-JKMN"
-                        }
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError"
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### DELETE /v1/users/self/mfa/{customId}
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Remove a two-factor method",
-  "description": "Removes an enrolled method. Requires the current password, a live authenticator code, or one of the existing recovery codes (which is then consumed), so that a stolen session cannot silently disable two-factor authentication. Removing the last method also discards the recovery codes.",
-  "operationId": "fec05054a3e21e9ef5b248edcb736873",
-  "parameters": [
-    {
-      "name": "customId",
-      "in": "path",
-      "required": true,
-      "schema": {
-        "type": "string"
-      }
-    }
-  ],
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "properties": {
-            "password": {
-              "type": "string",
-              "format": "password"
-            },
-            "code": {
-              "description": "A live 6-digit authenticator code, or one of the existing recovery codes.",
-              "type": "string",
-              "example": "123456"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Method removed",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "properties": {
-                      "is_mfa_enabled": {
-                        "type": "boolean",
-                        "example": false
-                      }
-                    },
-                    "type": "object"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError"
-    },
-    "404": {
-      "$ref": "#/components/responses/NotFound"
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
 ### GET /v1/documents/{documentId}/notification-history
 
 ```json
@@ -11029,7 +10497,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Schedule an assignment",
-  "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers (`403 FreePlanSignerLimit`).",
+  "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit).",
   "operationId": "0a37e9f88de36cc3c76d7577ce2322a5",
   "parameters": [
     {
@@ -11141,7 +10609,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -11328,7 +10796,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Schedule an envelope",
-  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above three signers on free plans, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).",
+  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).",
   "operationId": "629950248a869b5fe0f8d4cecc0c623a",
   "parameters": [
     {
@@ -11609,7 +11077,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds three signers (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
+      "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds its signer limit (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
       "content": {
         "application/json": {
           "schema": {
@@ -14920,7 +14388,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "Unknown link."
     },
     "409": {
-      "description": "Nothing can be sent from here (copy receiver, Bypass signer, no recorded contact, or the document is not certified): ask the sender."
+      "description": "Nothing can be sent from here (copy receiver, no recorded contact, or the document is not certified): ask the sender."
     },
     "429": {
       "description": "E-mail: asked again within 2 minutes or more than 10 times in 24 hours. WhatsApp: already re-sent once."
@@ -14930,153 +14398,6 @@ All schemas, parameters, examples, security requirements, and response codes are
     }
   },
   "security": []
-}
-```
-
-### POST /v1/authentication/social-login
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Social login",
-  "description": "Exchange a token from a social login provider (currently only `google`) for an Assinafy access token.",
-  "operationId": "63a7589594fbd879ed3c6ff94e730d70",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "required": [
-            "provider",
-            "token",
-            "has_accepted_terms"
-          ],
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "google"
-              ],
-              "example": "google"
-            },
-            "token": {
-              "description": "Access/ID token from the provider.",
-              "type": "string",
-              "example": "example-provider-token"
-            },
-            "has_accepted_terms": {
-              "type": "boolean",
-              "example": true
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Access token, user and accounts",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/components/schemas/AuthSession"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": []
-}
-```
-
-### POST /v1/auth/link-social-login
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Link social login",
-  "description": "Link a social-login provider account to the authenticated user.",
-  "operationId": "5bbe27d54e92cff16e0792930a74403d",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "required": [
-            "provider",
-            "token"
-          ],
-          "properties": {
-            "provider": {
-              "type": "string",
-              "enum": [
-                "google"
-              ],
-              "example": "google"
-            },
-            "token": {
-              "description": "Token from the provider.",
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "Provider linked",
-      "content": {
-        "application/json": {
-          "schema": {
-            "$ref": "#/components/schemas/Envelope"
-          }
-        }
-      }
-    },
-    "400": {
-      "$ref": "#/components/responses/ValidationError"
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
 }
 ```
 
@@ -15910,7 +15231,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -16094,7 +15415,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -16201,189 +15522,6 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "properties": {
                   "data": {
                     "$ref": "#/components/schemas/AuthUser"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### GET /v1/users/api-keys
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Get API key",
-  "description": "Retrieve a masked version of the existing API key. The full key cannot be retrieved. Returns `null` when no key has been generated yet.",
-  "operationId": "cd9aacf93332736955494b6d76520244",
-  "responses": {
-    "200": {
-      "description": "The masked API key",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/components/schemas/ApiKey"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### POST /v1/users/api-keys
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Create API key",
-  "description": "Generate an API key for the user, used via the `X-Api-Key` header. Generating a new key deletes the previous one. Never use an API key from a front-end application. Requires a verified e-mail address and a confirmed two-factor authentication method. Otherwise returns `403` with code `EmailNotVerified` or `MfaRequired`.",
-  "operationId": "693178f8c4dffa8ee8b2db24eef8b9d5",
-  "requestBody": {
-    "required": true,
-    "content": {
-      "application/json": {
-        "schema": {
-          "required": [
-            "password"
-          ],
-          "properties": {
-            "password": {
-              "description": "The user's password.",
-              "type": "string",
-              "format": "password",
-              "example": "password"
-            }
-          },
-          "type": "object"
-        }
-      }
-    }
-  },
-  "responses": {
-    "200": {
-      "description": "The generated API key (shown in full only once)",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "$ref": "#/components/schemas/ApiKey"
-                  }
-                },
-                "type": "object"
-              }
-            ]
-          }
-        }
-      }
-    },
-    "403": {
-      "$ref": "#/components/responses/Forbidden",
-      "description": "The user's e-mail address is not verified (`EmailNotVerified`) or two-factor authentication is not enabled (`MfaRequired`)."
-    },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
-    }
-  },
-  "security": [
-    {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
-    }
-  ]
-}
-```
-
-### DELETE /v1/users/api-keys
-
-```json
-{
-  "tags": [
-    "Authentication"
-  ],
-  "summary": "Delete API key",
-  "description": "Delete the existing API key.",
-  "operationId": "12fa71cc0dbac4b53a00629fa206d577",
-  "responses": {
-    "200": {
-      "description": "API key deleted",
-      "content": {
-        "application/json": {
-          "schema": {
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Envelope"
-              },
-              {
-                "properties": {
-                  "data": {
-                    "type": "array",
-                    "items": [],
-                    "example": []
                   }
                 },
                 "type": "object"
@@ -17888,23 +17026,6 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
-### Schema: ApiKey
-
-```json
-{
-  "properties": {
-    "api_key": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "example": "example-api-key"
-    }
-  },
-  "type": "object"
-}
-```
-
 ### Schema: AuthUser
 
 ```json
@@ -18551,12 +17672,11 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "object"
     },
     "signing_features": {
-      "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method), and `VerificationBypass` the `Bypass` verification method. `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
+      "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
       "required": [
         "DigitalCertificate",
         "VerificationIdDocumentFaceMatchBasic",
         "WhatsappNotification",
-        "VerificationBypass",
         "Embed"
       ],
       "properties": {
@@ -18574,11 +17694,6 @@ All schemas, parameters, examples, security requirements, and response codes are
           "description": "Sending signature requests by WhatsApp.",
           "type": "boolean",
           "example": true
-        },
-        "VerificationBypass": {
-          "description": "Signing without a verification code (the `Bypass` verification method).",
-          "type": "boolean",
-          "example": false
         },
         "Embed": {
           "description": "Embedded signing: the signing screen inside your own app (see **Embedded Signing Guide**).",
@@ -21405,7 +20520,7 @@ All schemas, parameters, examples, security requirements, and response codes are
 
 ```json
 {
-  "description": "One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or `YYYY-MM-DD` (daily); series are zero-filled, no gaps. Signature requests come with two independent breakdowns: the `signature_requests_notification_*` counters split them by the channels the signer was notified on — a signer reached on more than one channel counts once per channel, so these add up to at least `signature_requests` — while the `signature_requests_verification_*` counters split them by how the signer's identity is verified, and since each request has exactly one verification method those four always add up to `signature_requests`.",
+  "description": "One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or `YYYY-MM-DD` (daily); series are zero-filled, no gaps. Signature requests come with two independent breakdowns: the `signature_requests_notification_*` counters split them by the channels the signer was notified on — a signer reached on more than one channel counts once per channel, so these add up to at least `signature_requests` — while the `signature_requests_verification_*` counters split them by how the signer's identity is verified, and each request has exactly one verification method.",
   "properties": {
     "period": {
       "description": "`YYYY-MM` (monthly) or `YYYY-MM-DD` (daily).",
@@ -21434,11 +20549,6 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "integer",
       "example": 18
     },
-    "signature_requests_notification_bypass": {
-      "description": "Requests with no notification sent (`Bypass`).",
-      "type": "integer",
-      "example": 3
-    },
     "signature_requests_verification_email": {
       "description": "Requests verified by an e-mail token.",
       "type": "integer",
@@ -21448,11 +20558,6 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "Requests verified by a WhatsApp token.",
       "type": "integer",
       "example": 6
-    },
-    "signature_requests_verification_bypass": {
-      "description": "Requests signed without token verification (`Bypass`).",
-      "type": "integer",
-      "example": 3
     },
     "signature_requests_verification_digital_certificate": {
       "description": "Requests signed with the signer's own ICP-Brasil digital certificate.",
@@ -22608,7 +21713,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 {
   "post": {
     "summary": "signature_requested",
-    "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`; with `bypass` nothing is sent, the event marks the signing link as issued, and no reminder goes out by `bypass` (a signer notified only by Bypass is refused). The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`, `whatsapp` or `bypass`).",
+    "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
     "tags": [
       "Webhook Payloads"
     ],
@@ -29682,7 +28787,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds three signers (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+  "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
   "content": {
     "application/json": {
       "schema": {

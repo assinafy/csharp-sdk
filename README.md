@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.0.0
+dotnet add package Assinafy.Sdk --version 3.0.1
 ```
 
 ## Cliente e credenciais
@@ -178,7 +178,7 @@ lê entrega/abertura. Veja o [guia inglês](README.en.md#scheduled-sends-watcher
 
 `Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users` e `Signatures`
 seguem o mesmo padrão tipado. Contratos usam `updated_at` para concorrência otimista e não devem ser
-reenviados automaticamente. A matriz de 158 operações, payloads completos, OAuth, webhooks e as
+reenviados automaticamente. A matriz de 147 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,

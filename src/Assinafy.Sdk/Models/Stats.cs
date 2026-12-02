@@ -91,7 +91,8 @@ public sealed record DocumentStatsRow
         init => _signatureRequestsNotificationWhatsapp = value;
     }
 
-    /// <summary>Signature requests for which no notification was sent during the period.</summary>
+    /// <summary>Legacy count of signature requests for which no notification was sent.</summary>
+    [Obsolete("The API no longer returns this field.")]
     [JsonPropertyName("signature_requests_notification_bypass")]
     public int SignatureRequestsNotificationBypass { get; init; }
 
@@ -103,7 +104,8 @@ public sealed record DocumentStatsRow
     [JsonPropertyName("signature_requests_verification_whatsapp")]
     public int SignatureRequestsVerificationWhatsapp { get; init; }
 
-    /// <summary>Signature requests signed without token verification during the period.</summary>
+    /// <summary>Legacy count of signature requests signed without token verification.</summary>
+    [Obsolete("The API no longer returns this field.")]
     [JsonPropertyName("signature_requests_verification_bypass")]
     public int SignatureRequestsVerificationBypass { get; init; }
 

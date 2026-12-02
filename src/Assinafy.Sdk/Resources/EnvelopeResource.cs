@@ -20,7 +20,7 @@ public sealed class EnvelopeResource : BaseResource
         CallListAsync<DocumentEnvelope>($"accounts/{AccountId(accountId)}/envelopes", queryParams, cancellationToken);
 
     /// <summary><c>POST /accounts/{accountId}/envelopes</c> — send processed documents to shared signers. Requires the Envelopes plan feature.</summary>
-    /// <remarks>Consumes one document allowance, notification/identity costs once per signer, and certificate costs per document. Notification failures are recorded without undoing creation. A credit ceiling refusal creates and charges nothing. Free workspaces can use up to three distinct signers across the envelope (403 <c>FreePlanSignerLimit</c>); a plan without Envelopes answers 403 <c>PlanRestricted</c>. No SDK retries.</remarks>
+    /// <remarks>Consumes one document allowance, notification/identity costs once per signer, and certificate costs per document. Notification failures are recorded without undoing creation. A credit ceiling refusal creates and charges nothing. Free workspaces allow three distinct signers by default and answer 403 <c>FreePlanSignerLimit</c> when their configured limit is exceeded; a plan without Envelopes answers 403 <c>PlanRestricted</c>. No SDK retries.</remarks>
     /// <param name="request">Envelope name, signers and documents, with optional message and credit ceiling.</param>
     /// <param name="idempotencyKey">Optional case-sensitive workspace key. Reusing it returns the original envelope regardless of body; 409 IdempotencyKeyInUse means the first call is still running.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
@@ -37,7 +37,7 @@ public sealed class EnvelopeResource : BaseResource
     }
 
     /// <summary><c>POST /accounts/{accountId}/envelopes/estimate-cost</c> — validate and price an envelope without creating or charging anything.</summary>
-    /// <remarks>Checked as creation checks it: 403 <c>PlanRestricted</c> without the Envelopes feature, and 403 <c>FreePlanSignerLimit</c> above three distinct signers on free plans.</remarks>
+    /// <remarks>Checked as creation checks it: 403 <c>PlanRestricted</c> without the Envelopes feature, and 403 <c>FreePlanSignerLimit</c> when a free workspace exceeds its signer limit.</remarks>
     /// <param name="request">Creation body; the API ignores MaxTotalCredits when estimating.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

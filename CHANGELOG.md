@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.1] - 2026-12-02
+
+### Changed
+
+- API reference and plan-limit guidance reflect the current document, account, scheduled-send,
+  envelope, statistics, and webhook payloads.
+- Legacy bypass statistics remain available for binary compatibility and are marked obsolete.
+
 ## [3.0.0] - 2026-11-30
 
 ### Removed

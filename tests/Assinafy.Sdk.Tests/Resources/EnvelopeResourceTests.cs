@@ -182,7 +182,9 @@ public sealed class EnvelopeResourceTests
         using var client = Client(handler);
         EnvelopeDocumentRequest Document(AssignmentEntryField field) => new()
         {
-            Id = "doc", SignerIds = ["signer"], Method = "collect",
+            Id = "doc",
+            SignerIds = ["signer"],
+            Method = "collect",
             Entries = [new() { PageId = "page", Fields = [field] }],
         };
         var settings = new DisplaySettings { Left = 1, Top = 1, Width = 10, Height = 10, FontSize = 12 };

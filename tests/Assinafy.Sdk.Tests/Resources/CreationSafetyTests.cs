@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;

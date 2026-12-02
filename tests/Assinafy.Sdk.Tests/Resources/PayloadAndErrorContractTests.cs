@@ -10,7 +10,7 @@ namespace Assinafy.Sdk.Tests.Resources;
 
 /// <summary>
 /// Request-payload shape and error-mapping contracts: signer references, signing steps,
-/// template signers, resend routes, API-key CRUD, envelope errors, transport failures,
+/// template signers, resend routes, envelope errors, transport failures,
 /// pagination follow-through, and bulk-operation guards.
 /// </summary>
 public sealed class PayloadAndErrorContractTests

@@ -43,7 +43,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.0.0
+dotnet add package Assinafy.Sdk --version 3.0.1
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -772,8 +772,8 @@ Console.WriteLine($"{estimate.TotalCredits} credits, {balance} available");
 `Documents.EstimateCostFromTemplateAsync` and `Assignments.EstimateResendCostAsync` do the same for
 the template and resend flows. `Envelopes.EstimateCostAsync` prices a multi-document envelope.
 `AvailableDocumentBalance` and `AvailableCreditBalance` distinguish unlimited (`null`) from zero.
-Reminder estimates have their own shape: read `Total` and `HasSufficientCredits`. Free plans allow
-at most three signers per request (403 `FreePlanSignerLimit`) and a daily signer e-mail allowance
+Reminder estimates have their own shape: read `Total` and `HasSufficientCredits`. A free workspace
+that exceeds its signer limit receives 403 `FreePlanSignerLimit`; free plans also have a daily signer e-mail allowance
 (429 `FreePlanEmailLimit`, with `Retry-After`); estimates do not check the e-mail allowance.
 Set `MaxTotalCredits` on assignment, template, envelope, or upload-helper requests to the approved
 nonnegative ceiling; zero allows only operations costing no credits. A higher actual cost returns
@@ -1815,7 +1815,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 158 production operations with request and response payloads, error bodies,
+  signature, and all 147 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

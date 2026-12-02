@@ -36,7 +36,7 @@ public sealed class AssignmentResource : BaseResource
     /// <summary><c>POST /documents/{document_id}/assignments</c> — create a signature assignment binding signers to a document.</summary>
     /// <remarks>Use exactly one Email or Whatsapp notification per signer, coupled to the verification method. Digital-certificate and biometric verification add a per-signer charge. A digital-certificate signer must be alone in its signing step. When steps are supplied, all signers need a step and the sequence must be contiguous from one.
     /// A document takes one assignment: a create repeated after a lost response answers 400 and charges nothing, so read the document to see whether the first request went through.
-    /// Free workspaces can send to up to three signers (403 <c>FreePlanSignerLimit</c>); a verification or notification method outside the plan answers 403 <c>PlanRestricted</c>.
+    /// A free workspace that exceeds its signer limit answers 403 <c>FreePlanSignerLimit</c>; a verification or notification method outside the plan answers 403 <c>PlanRestricted</c>.
     /// On a free plan whose daily signer e-mail limit has no room, the API answers 429 <c>FreePlanEmailLimit</c> with <c>Retry-After</c>.</remarks>
     /// <param name="documentId">Document to attach the assignment to.</param>
     /// <param name="request">Assignment configuration: <c>method</c> (<c>virtual</c> or <c>collect</c>, see <see cref="AssignmentMethods"/>; defaults to <c>virtual</c>), the signers, and optional message, <c>expires_at</c>, copy receivers, and entries.</param>
@@ -59,7 +59,7 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>POST /documents/{documentId}/assignments/estimate-cost</c> — preview the credit cost of <see cref="CreateAsync"/> before committing.</summary>
-    /// <remarks>Checks signers, methods and steps as creation does: more than three signers on a free workspace answers 403 <c>FreePlanSignerLimit</c>, and a method outside the plan answers 403 <c>PlanRestricted</c>.</remarks>
+    /// <remarks>Checks signers, methods and steps as creation does: exceeding a free workspace's signer limit answers 403 <c>FreePlanSignerLimit</c>, and a method outside the plan answers 403 <c>PlanRestricted</c>.</remarks>
     /// <param name="documentId">Document the assignment would target.</param>
     /// <param name="request">Same shape as <see cref="CreateAsync"/>; for estimation, signers may be specified without an <c>id</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

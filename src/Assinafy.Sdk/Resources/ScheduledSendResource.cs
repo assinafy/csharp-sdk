@@ -10,7 +10,7 @@ public sealed class ScheduledSendResource : BaseResource
         : base(http, defaultAccountId, authenticate) { }
 
     /// <summary><c>POST /documents/{documentId}/scheduled-sends</c> — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries.</summary>
-    /// <remarks>On a free plan whose daily signer e-mail limit has no room when due, the send stays pending with <see cref="ScheduledSend.NextAttemptAt"/> set, for up to 7 days after <c>send_at</c>, and then fails. Free workspaces can schedule assignments for up to three signers (403 <c>FreePlanSignerLimit</c>).</remarks>
+    /// <remarks>On a free plan whose daily signer e-mail limit has no room when due, the send stays pending with <see cref="ScheduledSend.NextAttemptAt"/> set, for up to 7 days after <c>send_at</c>, and then fails. Free workspaces allow three signers by default and answer 403 <c>FreePlanSignerLimit</c> when their configured limit is exceeded.</remarks>
     /// <param name="documentId">Unassigned document without another pending/processing scheduled send.</param>
     /// <param name="request">The normal assignment request, including any credit ceiling.</param>
     /// <param name="sendAt">One hour to ninety days ahead. Any expiration must be at least two hours later. The API checks these bounds.</param>

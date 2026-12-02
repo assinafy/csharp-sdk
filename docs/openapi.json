@@ -1099,7 +1099,7 @@
                         "$ref": "#/components/responses/CreditCeilingExceeded"
                     },
                     "403": {
-                        "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+                        "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1314,7 +1314,7 @@
                         "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it, and the document must be able to take one (e.g. `At least one signer is required.`)."
                     },
                     "403": {
-                        "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+                        "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -2470,77 +2470,6 @@
                         "apiKeyAuth": []
                     }
                 ]
-            }
-        },
-        "/v1/authentication/mfa/verify": {
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Complete a two-factor login",
-                "description": "Exchanges the `mfa_token` returned by login for an access token. `code` is either the 6-digit code from the authenticator app or one of the recovery codes issued at enrollment. The challenge is single-use and expires 5 minutes after login.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fauthentication%2Fmfa%2Fverify) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauthentication%252Fmfa%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauthentication%252Fmfa%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "9ea9814ff561803efd9f68fe549ef5a5",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "mfa_token",
-                                    "code"
-                                ],
-                                "properties": {
-                                    "mfa_token": {
-                                        "description": "The token returned by the login response.",
-                                        "type": "string"
-                                    },
-                                    "code": {
-                                        "description": "A 6-digit authenticator code, or a recovery code such as ABCD-EFGH-JKMN.",
-                                        "type": "string",
-                                        "example": "123456"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Access token, user and accounts",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "$ref": "#/components/schemas/AuthSession"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError",
-                        "description": "Invalid or already-used code"
-                    },
-                    "401": {
-                        "description": "The challenge expired, was already used, or too many codes were tried"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": []
             }
         },
         "/v1/accounts/{accountId}/contracts": {
@@ -5354,7 +5283,7 @@
                     "Envelopes"
                 ],
                 "summary": "Create envelope",
-                "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope (`403 FreePlanSignerLimit`). A refused request creates and charges nothing; `errors` names every field at fault.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fenvelopes) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fenvelopes%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fenvelopes%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit). A refused request creates and charges nothing; `errors` names every field at fault.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fenvelopes) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fenvelopes%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fenvelopes%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "6c4e72a133c3f93240b24df1f910912a",
                 "parameters": [
                     {
@@ -5406,7 +5335,7 @@
                         }
                     },
                     "400": {
-                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Bypass, Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7282,442 +7211,6 @@
                 ]
             }
         },
-        "/v1/users/self/mfa": {
-            "get": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "List two-factor methods",
-                "description": "The authenticated user's enrolled two-factor methods and how many recovery codes remain unused.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fusers%2Fself%2Fmfa) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "9147d8d9d2e6bd305d6d574107a6edba",
-                "responses": {
-                    "200": {
-                        "description": "Enrolled methods",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "properties": {
-                                                        "methods": {
-                                                            "type": "array",
-                                                            "items": {
-                                                                "properties": {
-                                                                    "id": {
-                                                                        "type": "string",
-                                                                        "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                                                                    },
-                                                                    "type": {
-                                                                        "type": "string",
-                                                                        "example": "Totp"
-                                                                    },
-                                                                    "label": {
-                                                                        "type": "string",
-                                                                        "example": "My phone"
-                                                                    },
-                                                                    "confirmed_at": {
-                                                                        "type": "string",
-                                                                        "format": "date-time",
-                                                                        "example": "2026-09-09T14:21:03Z"
-                                                                    },
-                                                                    "last_used_at": {
-                                                                        "type": "string",
-                                                                        "format": "date-time",
-                                                                        "example": "2026-09-09T18:02:44Z"
-                                                                    }
-                                                                },
-                                                                "type": "object"
-                                                            }
-                                                        },
-                                                        "recovery_codes_remaining": {
-                                                            "type": "integer",
-                                                            "example": 8
-                                                        }
-                                                    },
-                                                    "type": "object"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
-        "/v1/users/self/mfa/totp": {
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Start authenticator enrollment",
-                "description": "Creates an unconfirmed authenticator method and returns the shared secret. The secret is returned only by this call and cannot be retrieved again. Two-factor authentication is not active until the enrollment is confirmed.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fusers%2Fself%2Fmfa%2Ftotp) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Ftotp%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Ftotp%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "555fe2357f9fc70f9c05fe884a6cd99b",
-                "requestBody": {
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "properties": {
-                                    "label": {
-                                        "type": "string",
-                                        "example": "My phone"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Enrollment started",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "properties": {
-                                                        "id": {
-                                                            "type": "string",
-                                                            "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                                                        },
-                                                        "secret": {
-                                                            "type": "string",
-                                                            "example": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-                                                        },
-                                                        "provisioning_uri": {
-                                                            "type": "string",
-                                                            "example": "otpauth://totp/user%40example.com?issuer=Assinafy&secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-                                                        }
-                                                    },
-                                                    "type": "object"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
-        "/v1/users/self/mfa/totp/confirm": {
-            "put": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Confirm authenticator enrollment",
-                "description": "Activates the method by proving one live code from the NEW device (`code`). Returns the recovery codes, which are shown only once and cannot be retrieved again. From this point every login requires a second factor. If the user already has a confirmed method of the same type, confirming REPLACES it — the old one is soft-deleted and recovery codes are reissued — so this call additionally requires re-authentication via `password` or `reauth_code` (a live code from the CURRENT device, or one of the existing recovery codes), exactly like disabling a method. First-time enrollment needs neither.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Fusers%2Fself%2Fmfa%2Ftotp%2Fconfirm) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Ftotp%252Fconfirm%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Ftotp%252Fconfirm%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "777393d6a37829f88147df5345af6175",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "id",
-                                    "code"
-                                ],
-                                "properties": {
-                                    "id": {
-                                        "type": "string",
-                                        "example": "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-                                    },
-                                    "code": {
-                                        "description": "Live code from the NEW device being confirmed.",
-                                        "type": "string",
-                                        "example": "123456"
-                                    },
-                                    "password": {
-                                        "description": "Re-authentication proof, required only when replacing an existing confirmed method.",
-                                        "type": "string",
-                                        "format": "password"
-                                    },
-                                    "reauth_code": {
-                                        "description": "Re-authentication proof alternative to password: a live code from the CURRENT device, or a recovery code. Required only when replacing an existing confirmed method.",
-                                        "type": "string"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Two-factor enabled",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "properties": {
-                                                        "recovery_codes": {
-                                                            "type": "array",
-                                                            "items": {
-                                                                "type": "string",
-                                                                "example": "ABCD-EFGH-JKMN"
-                                                            }
-                                                        }
-                                                    },
-                                                    "type": "object"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError",
-                        "description": "Invalid enrollment code, or — when replacing an existing method — missing or invalid re-authentication."
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/NotFound"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
-        "/v1/users/self/mfa/recovery-codes": {
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Regenerate recovery codes",
-                "description": "Issues a fresh set of ten recovery codes and invalidates the previous set. Requires the current password, a live authenticator code, or one of the existing recovery codes (which is then consumed).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fusers%2Fself%2Fmfa%2Frecovery-codes) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Frecovery-codes%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252Frecovery-codes%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "cdb12748ba14cede2779c111f1c6e01e",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "properties": {
-                                    "password": {
-                                        "type": "string",
-                                        "format": "password"
-                                    },
-                                    "code": {
-                                        "description": "A live 6-digit authenticator code, or one of the existing recovery codes.",
-                                        "type": "string",
-                                        "example": "123456"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "New recovery codes",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "properties": {
-                                                        "recovery_codes": {
-                                                            "type": "array",
-                                                            "items": {
-                                                                "type": "string",
-                                                                "example": "ABCD-EFGH-JKMN"
-                                                            }
-                                                        }
-                                                    },
-                                                    "type": "object"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
-        "/v1/users/self/mfa/{customId}": {
-            "delete": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Remove a two-factor method",
-                "description": "Removes an enrolled method. Requires the current password, a live authenticator code, or one of the existing recovery codes (which is then consumed), so that a stolen session cannot silently disable two-factor authentication. Removing the last method also discards the recovery codes.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=delete&path=%2Fv1%2Fusers%2Fself%2Fmfa%2F%7BcustomId%7D) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252F%257BcustomId%257D%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Fusers%252Fself%252Fmfa%252F%257BcustomId%257D%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "fec05054a3e21e9ef5b248edcb736873",
-                "parameters": [
-                    {
-                        "name": "customId",
-                        "in": "path",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "properties": {
-                                    "password": {
-                                        "type": "string",
-                                        "format": "password"
-                                    },
-                                    "code": {
-                                        "description": "A live 6-digit authenticator code, or one of the existing recovery codes.",
-                                        "type": "string",
-                                        "example": "123456"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Method removed",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "properties": {
-                                                        "is_mfa_enabled": {
-                                                            "type": "boolean",
-                                                            "example": false
-                                                        }
-                                                    },
-                                                    "type": "object"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError"
-                    },
-                    "404": {
-                        "$ref": "#/components/responses/NotFound"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
         "/v1/documents/{documentId}/notification-history": {
             "get": {
                 "tags": [
@@ -8838,7 +8331,7 @@
                     "Assignments"
                 ],
                 "summary": "Schedule an assignment",
-                "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers (`403 FreePlanSignerLimit`).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fscheduled-sends) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fscheduled-sends) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "0a37e9f88de36cc3c76d7577ce2322a5",
                 "parameters": [
                     {
@@ -8950,7 +8443,7 @@
                         }
                     },
                     "403": {
-                        "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+                        "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -9129,7 +8622,7 @@
                     "Envelopes"
                 ],
                 "summary": "Schedule an envelope",
-                "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above three signers on free plans, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fscheduled-sends) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fscheduled-sends) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fscheduled-sends%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "629950248a869b5fe0f8d4cecc0c623a",
                 "parameters": [
                     {
@@ -9404,7 +8897,7 @@
                         }
                     },
                     "403": {
-                        "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds three signers (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
+                        "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds its signer limit (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -12626,7 +12119,7 @@
                         "description": "Unknown link."
                     },
                     "409": {
-                        "description": "Nothing can be sent from here (copy receiver, Bypass signer, no recorded contact, or the document is not certified): ask the sender."
+                        "description": "Nothing can be sent from here (copy receiver, no recorded contact, or the document is not certified): ask the sender."
                     },
                     "429": {
                         "description": "E-mail: asked again within 2 minutes or more than 10 times in 24 hours. WhatsApp: already re-sent once."
@@ -12636,147 +12129,6 @@
                     }
                 },
                 "security": []
-            }
-        },
-        "/v1/authentication/social-login": {
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Social login",
-                "description": "Exchange a token from a social login provider (currently only `google`) for an Assinafy access token.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fauthentication%2Fsocial-login) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauthentication%252Fsocial-login%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauthentication%252Fsocial-login%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "63a7589594fbd879ed3c6ff94e730d70",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "provider",
-                                    "token",
-                                    "has_accepted_terms"
-                                ],
-                                "properties": {
-                                    "provider": {
-                                        "type": "string",
-                                        "enum": [
-                                            "google"
-                                        ],
-                                        "example": "google"
-                                    },
-                                    "token": {
-                                        "description": "Access/ID token from the provider.",
-                                        "type": "string",
-                                        "example": "example-provider-token"
-                                    },
-                                    "has_accepted_terms": {
-                                        "type": "boolean",
-                                        "example": true
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Access token, user and accounts",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "$ref": "#/components/schemas/AuthSession"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": []
-            }
-        },
-        "/v1/auth/link-social-login": {
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Link social login",
-                "description": "Link a social-login provider account to the authenticated user.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fauth%2Flink-social-login) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauth%252Flink-social-login%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fauth%252Flink-social-login%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "5bbe27d54e92cff16e0792930a74403d",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "provider",
-                                    "token"
-                                ],
-                                "properties": {
-                                    "provider": {
-                                        "type": "string",
-                                        "enum": [
-                                            "google"
-                                        ],
-                                        "example": "google"
-                                    },
-                                    "token": {
-                                        "description": "Token from the provider.",
-                                        "type": "string"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Provider linked",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Envelope"
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "$ref": "#/components/responses/ValidationError"
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
             }
         },
         "/v1/accounts/{accountId}/stats": {
@@ -13582,7 +12934,7 @@
                         }
                     },
                     "403": {
-                        "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+                        "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13763,7 +13115,7 @@
                         }
                     },
                     "403": {
-                        "description": "The free workspace exceeds three signers (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+                        "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13867,176 +13219,6 @@
                                             "properties": {
                                                 "data": {
                                                     "$ref": "#/components/schemas/AuthUser"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            }
-        },
-        "/v1/users/api-keys": {
-            "get": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Get API key",
-                "description": "Retrieve a masked version of the existing API key. The full key cannot be retrieved. Returns `null` when no key has been generated yet.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fusers%2Fapi-keys) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "cd9aacf93332736955494b6d76520244",
-                "responses": {
-                    "200": {
-                        "description": "The masked API key",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "$ref": "#/components/schemas/ApiKey"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            },
-            "post": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Create API key",
-                "description": "Generate an API key for the user, used via the `X-Api-Key` header. Generating a new key deletes the previous one. Never use an API key from a front-end application. Requires a verified e-mail address and a confirmed two-factor authentication method. Otherwise returns `403` with code `EmailNotVerified` or `MfaRequired`.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fusers%2Fapi-keys) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "693178f8c4dffa8ee8b2db24eef8b9d5",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "required": [
-                                    "password"
-                                ],
-                                "properties": {
-                                    "password": {
-                                        "description": "The user's password.",
-                                        "type": "string",
-                                        "format": "password",
-                                        "example": "password"
-                                    }
-                                },
-                                "type": "object"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "The generated API key (shown in full only once)",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "$ref": "#/components/schemas/ApiKey"
-                                                }
-                                            },
-                                            "type": "object"
-                                        }
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "$ref": "#/components/responses/Forbidden",
-                        "description": "The user's e-mail address is not verified (`EmailNotVerified`) or two-factor authentication is not enabled (`MfaRequired`)."
-                    },
-                    "401": {
-                        "$ref": "#/components/responses/Unauthorized"
-                    },
-                    "500": {
-                        "$ref": "#/components/responses/ServerError"
-                    }
-                },
-                "security": [
-                    {
-                        "bearerAuth": []
-                    },
-                    {
-                        "apiKeyAuth": []
-                    }
-                ]
-            },
-            "delete": {
-                "tags": [
-                    "Authentication"
-                ],
-                "summary": "Delete API key",
-                "description": "Delete the existing API key.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=delete&path=%2Fv1%2Fusers%2Fapi-keys) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Fusers%252Fapi-keys%20and%20help%20me%20integrate%20this%20endpoint.)",
-                "operationId": "12fa71cc0dbac4b53a00629fa206d577",
-                "responses": {
-                    "200": {
-                        "description": "API key deleted",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "allOf": [
-                                        {
-                                            "$ref": "#/components/schemas/Envelope"
-                                        },
-                                        {
-                                            "properties": {
-                                                "data": {
-                                                    "type": "array",
-                                                    "items": [],
-                                                    "example": []
                                                 }
                                             },
                                             "type": "object"
@@ -15472,18 +14654,6 @@
                 },
                 "type": "object"
             },
-            "ApiKey": {
-                "properties": {
-                    "api_key": {
-                        "type": [
-                            "string",
-                            "null"
-                        ],
-                        "example": "example-api-key"
-                    }
-                },
-                "type": "object"
-            },
             "AuthUser": {
                 "properties": {
                     "id": {
@@ -16082,12 +15252,11 @@
                         "type": "object"
                     },
                     "signing_features": {
-                        "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method), and `VerificationBypass` the `Bypass` verification method. `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
+                        "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
                         "required": [
                             "DigitalCertificate",
                             "VerificationIdDocumentFaceMatchBasic",
                             "WhatsappNotification",
-                            "VerificationBypass",
                             "Embed"
                         ],
                         "properties": {
@@ -16105,11 +15274,6 @@
                                 "description": "Sending signature requests by WhatsApp.",
                                 "type": "boolean",
                                 "example": true
-                            },
-                            "VerificationBypass": {
-                                "description": "Signing without a verification code (the `Bypass` verification method).",
-                                "type": "boolean",
-                                "example": false
                             },
                             "Embed": {
                                 "description": "Embedded signing: the signing screen inside your own app (see **Embedded Signing Guide**).",
@@ -18721,7 +17885,7 @@
                 "type": "object"
             },
             "DocumentStatsRow": {
-                "description": "One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or `YYYY-MM-DD` (daily); series are zero-filled, no gaps. Signature requests come with two independent breakdowns: the `signature_requests_notification_*` counters split them by the channels the signer was notified on — a signer reached on more than one channel counts once per channel, so these add up to at least `signature_requests` — while the `signature_requests_verification_*` counters split them by how the signer's identity is verified, and since each request has exactly one verification method those four always add up to `signature_requests`.",
+                "description": "One period of the document-funnel KPI series. `period` is `YYYY-MM` (monthly) or `YYYY-MM-DD` (daily); series are zero-filled, no gaps. Signature requests come with two independent breakdowns: the `signature_requests_notification_*` counters split them by the channels the signer was notified on — a signer reached on more than one channel counts once per channel, so these add up to at least `signature_requests` — while the `signature_requests_verification_*` counters split them by how the signer's identity is verified, and each request has exactly one verification method.",
                 "properties": {
                     "period": {
                         "description": "`YYYY-MM` (monthly) or `YYYY-MM-DD` (daily).",
@@ -18750,11 +17914,6 @@
                         "type": "integer",
                         "example": 18
                     },
-                    "signature_requests_notification_bypass": {
-                        "description": "Requests with no notification sent (`Bypass`).",
-                        "type": "integer",
-                        "example": 3
-                    },
                     "signature_requests_verification_email": {
                         "description": "Requests verified by an e-mail token.",
                         "type": "integer",
@@ -18764,11 +17923,6 @@
                         "description": "Requests verified by a WhatsApp token.",
                         "type": "integer",
                         "example": 6
-                    },
-                    "signature_requests_verification_bypass": {
-                        "description": "Requests signed without token verification (`Bypass`).",
-                        "type": "integer",
-                        "example": 3
                     },
                     "signature_requests_verification_digital_certificate": {
                         "description": "Requests signed with the signer's own ICP-Brasil digital certificate.",
@@ -19346,7 +18500,7 @@
                 }
             },
             "EnvelopesFeatureForbidden": {
-                "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds three signers (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+                "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -20755,7 +19909,7 @@
     "tags": [
         {
             "name": "Quick Start",
-            "description": "Steps to quickly start using the API. By the end you'll be able to create a document and invite signers.\n\n### 1. Create a user account\n\nDuring development, create a user account in the **sandbox** (https://app-sandbox.assinafy.com.br). For integrations using an API key, create a *separate* user account (e.g. *My App*) so you can grant it only the access it needs. Use the production app (https://app.assinafy.com.br) once you go live.\n\n### 2. Set up credentials\n\nGenerate an **API key** from the *My Account → API* page in the Assinafy app, and note your **workspace account ID** from *My Account → Workspaces*. Use the API key only from a back-end system — never store it in client-side code.\n\nFor sandbox plan/credit purchases, use the test card `5510 3647 0363 3414`.\n\n### 3. Upload a document\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/accounts/{account_id}/documents\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -F 'file=@/tmp/document.pdf'\n```\n\nSave the returned document `id` for the next steps.\n\n### 4. Create signers\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/accounts/{account_id}/signers\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{ \"full_name\": \"John Dove\", \"email\": \"john@example.com\" }'\n```\n\nSave each signer `id`.\n\n### 5. Request signatures\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/documents/{document_id}/assignments\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{ \"method\": \"virtual\", \"signers\": [{ \"id\": \"{signer_id}\" }] }'\n```\n\nThe `virtual` method requires no input from the signer. To collect input fields, use the `collect` method — see the Assignment section.",
+            "description": "Steps to quickly start using the API. By the end you'll be able to create a document and invite signers.\n\n### 1. Create a user account\n\nDuring development, create a user account in the **sandbox** (https://app-sandbox.assinafy.com.br). For integrations using an API key, create a *separate* user account (e.g. *My App*) so you can grant it only the access it needs. Use the production app (https://app.assinafy.com.br) once you go live.\n\n### 2. Set up credentials\n\nGenerating an **API key** requires a verified email address and two-factor authentication. Enable two-factor authentication under *My Account → Security (Segurança)*, then generate the key under *My Account → API*. Note your **workspace account ID** from *My Account → Workspaces*. Use the API key only from a back-end system — never store it in client-side code.\n\nFor sandbox plan/credit purchases, use the test card `5510 3647 0363 3414`.\n\n### 3. Upload a document\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/accounts/{account_id}/documents\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -F 'file=@/tmp/document.pdf'\n```\n\nSave the returned document `id` for the next steps.\n\n### 4. Create signers\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/accounts/{account_id}/signers\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{ \"full_name\": \"John Dove\", \"email\": \"john@example.com\" }'\n```\n\nSave each signer `id`.\n\n### 5. Request signatures\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/documents/{document_id}/assignments\" \\\n  -H 'X-Api-Key: {api_key}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{ \"method\": \"virtual\", \"signers\": [{ \"id\": \"{signer_id}\" }] }'\n```\n\nThe `virtual` method requires no input from the signer. To collect input fields, use the `collect` method — see the Assignment section.",
             "x-content": true
         },
         {
@@ -20770,11 +19924,11 @@
         },
         {
             "name": "Authentication",
-            "description": "Authentication can be done in three ways:\n\n- API key in the `X-Api-Key` header: `X-Api-Key: {api-key}`\n- Access token in the `Authorization` header: `Authorization: Bearer {access-token}`\n- Access token as a URL parameter: `?access-token={access-token}`\n\nThe **recommended** method is an API key, which you create from the settings page in the Assinafy app. An access token is obtained through login with email and password; it is a JWT that usually expires in one hour.\n\nBuilding an application that **other people** connect to their own workspace? Don't ask for their API key: use OAuth, which gives your app a token limited to what the user approved. See **OAuth Integration Guide**."
+            "description": "Authentication can be done in three ways:\n\n- API key in the `X-Api-Key` header: `X-Api-Key: {api-key}`\n- Access token in the `Authorization` header: `Authorization: Bearer {access-token}`\n- Access token as a URL parameter: `?access-token={access-token}`\n\nThe **recommended** method is an API key. See *Quick Start → Set up credentials* for the requirements and dashboard steps. Signing in with email and password issues a JWT access token that usually expires in one hour.\n\nBuilding an application that **other people** connect to their own workspace? Don't ask for their API key: use OAuth, which gives your app a token limited to what the user approved. See **OAuth Integration Guide**."
         },
         {
             "name": "OAuth Integration Guide",
-            "description": "Build an application that **other people connect to their own Assinafy workspace**, without ever handling their password or API key. The user approves your app once; you receive tokens limited to the permissions they approved and to one workspace. Standard OAuth 2.1 and OpenID Connect libraries work unchanged.\n\n### Do you need OAuth?\n\n| | API key | OAuth |\n|---|---|---|\n| Acts on | **Your own** workspace | **Someone else's** workspace, with their permission |\n| Can do | Everything your account can do | Only what the user approved |\n| The user can switch it off | No | Yes, at any time |\n| Choose it when | You automate your own account | You build an app that other people connect |\n\nAutomating your own workspace? Keep using your API key; nothing in this guide applies.\n\n### How it works\n\n1. Your app sends the user's browser to the authorization server, `https://auth.assinafy.com.br`.\n2. The user signs in, picks **one** workspace and approves your app.\n3. The browser comes back to your site with a one-time code.\n4. Your server exchanges the code for tokens at `https://api.assinafy.com.br/v1/oauth/token`.\n5. Your server calls this API with `Authorization: Bearer <access_token>`.\n\nTwo hosts on purpose: the browser page lives on the authorization server, and everything your code calls lives on this API.\n\n### Create your application\n\nYou must be an **owner** of the workspace that will own the application, and the workspace's plan must include OAuth applications. In the Assinafy app (https://app.assinafy.com.br), open **Settings → OAuth applications → New application**.\n\n| Field | What to put |\n|---|---|\n| Name | What users see on the approval screen |\n| Description | One sentence on what the app does with their documents |\n| Logo URL | Optional, an `https://` image |\n| Redirect URIs | Where users return after approving, e.g. `https://myapp.com/oauth/callback`. Must be `https://`, without `#`, and is matched **exactly**: `…/callback` and `…/callback/` are different. Add one per environment you run. For local development use an https tunnel; `http://localhost` is not accepted |\n| Permissions | The **most** your app will ever request. You can ask for less at connect time, never more |\n| Type | **Confidential** if your code runs on a server you control; **Public** if it runs on the user's device and cannot keep a secret. Cannot be changed later |\n\nYou get a `client_id` (public) and, for Confidential apps, a `client_secret`.\n\n> **The secret is shown once.** Store it in your server's secret storage straight away. If it is lost, rotate it: the old secret stops working immediately, so deploy the new one at once. Deleting the application disconnects every user immediately.\n\nBuilding one product that **many different Assinafy customers** will connect? Talk to us first: we can register it as a verified application owned by no single workspace, with one `client_id` for every customer.\n\n### Discovery\n\nMost OAuth libraries only need the issuer, `https://auth.assinafy.com.br`, and read the rest from its metadata document. If you configure URLs by hand, copy them from there:\n\n```shell\ncurl \"https://auth.assinafy.com.br/.well-known/oauth-authorization-server\"\n```\n\n```json\n{\n  \"issuer\": \"https://auth.assinafy.com.br\",\n  \"authorization_endpoint\": \"https://auth.assinafy.com.br/oauth/authorize\",\n  \"token_endpoint\": \"https://api.assinafy.com.br/v1/oauth/token\",\n  \"revocation_endpoint\": \"https://api.assinafy.com.br/v1/oauth/revoke\",\n  \"userinfo_endpoint\": \"https://api.assinafy.com.br/v1/oauth/userinfo\",\n  \"jwks_uri\": \"https://auth.assinafy.com.br/.well-known/jwks.json\",\n  \"response_types_supported\": [\"code\"],\n  \"grant_types_supported\": [\"authorization_code\", \"refresh_token\"],\n  \"code_challenge_methods_supported\": [\"S256\"],\n  \"token_endpoint_auth_methods_supported\": [\"client_secret_post\", \"none\"]\n}\n```\n\nThe metadata and key documents are served **only** by the authorization server. This API serves its own protected-resource metadata at `https://api.assinafy.com.br/.well-known/oauth-protected-resource`.\n\n### Connect a user\n\n#### 1. Create a PKCE pair and a state\n\nPKCE is required for **every** application, Confidential ones included. Create a new pair for each connection attempt:\n\n```js\nimport crypto from 'node:crypto';\n\nconst b64url = (buf) => buf.toString('base64url');\n\nconst codeVerifier  = b64url(crypto.randomBytes(32));\nconst codeChallenge = b64url(crypto.createHash('sha256').update(codeVerifier).digest());\nconst state         = b64url(crypto.randomBytes(16));\n\n// Keep codeVerifier and state in the user's session: step 3 and 4 need them.\n```\n\nThe verifier must be 43 to 128 characters from `A-Z a-z 0-9 - . _ ~`.\n\n#### 2. Send the browser to the authorization server\n\nUse a full page navigation (a link or a redirect), not an AJAX call. Shown unencoded for readability; URL-encode every value:\n\n```\nhttps://auth.assinafy.com.br/oauth/authorize\n  ?response_type=code\n  &client_id=YOUR_CLIENT_ID\n  &redirect_uri=https://myapp.com/oauth/callback\n  &scope=documents:read documents:write offline_access\n  &state=STATE\n  &code_challenge=CODE_CHALLENGE\n  &code_challenge_method=S256\n  &resource=https://api.assinafy.com.br\n```\n\n| Parameter | Notes |\n|---|---|\n| `redirect_uri` | One of your registered URIs, character for character |\n| `scope` | Space-separated, within what the application is registered for |\n| `state` | Random per attempt; your CSRF protection |\n| `code_challenge_method` | Only `S256` |\n| `resource` | `https://api.assinafy.com.br`, naming the API the token is for. Recommended |\n| `nonce` | Optional, echoed in the `id_token` when you request `openid` |\n\nA user who has no Assinafy account yet creates one in the Assinafy web app first: signup is not an API call an application can make, as a captcha protects it. Then send them to the authorization server again. In a mobile app, open the signup page and the authorization URL in the system browser (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), never in an embedded web view.\n\nIf the `client_id` or `redirect_uri` is wrong, the user is **not** sent back to you: the authorization server shows an error on its own page, because redirecting to an unverified address would be unsafe. Users reporting that they are stuck on an Assinafy error page usually means one of those two values is wrong.\n\n#### 3. Handle the return\n\nApproved:\n\n```\nhttps://myapp.com/oauth/callback?code=…&state=…&iss=https://auth.assinafy.com.br\n```\n\nDeclined or invalid:\n\n```\nhttps://myapp.com/oauth/callback?error=access_denied&error_description=…&state=…&iss=https://auth.assinafy.com.br\n```\n\nBefore anything else, check that `state` equals what you stored and that `iss` equals `https://auth.assinafy.com.br`. If either differs, stop: the response is not yours.\n\n#### 4. Exchange the code for tokens\n\nFrom your server. The code is single-use and expires **60 seconds** after approval.\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/token\" \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  -d grant_type=authorization_code \\\n  -d code=THE_CODE \\\n  -d redirect_uri=https://myapp.com/oauth/callback \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET \\\n  -d code_verifier=THE_CODE_VERIFIER \\\n  -d resource=https://api.assinafy.com.br\n```\n\nPublic applications send the same request without `client_secret`.\n\n```json\n{\n  \"access_token\": \"…\",\n  \"token_type\": \"Bearer\",\n  \"expires_in\": 3600,\n  \"scope\": \"documents:read documents:write\",\n  \"refresh_token\": \"…\",\n  \"id_token\": \"…\"\n}\n```\n\n- `refresh_token` is present only when you requested `offline_access`; `id_token` only when you requested `openid`. `offline_access` itself never appears in `scope`: it only asks for a refresh token and isn't a permission the access token carries.\n- `scope` is what you **actually** received. Read it instead of assuming.\n- OAuth token responses are plain JSON objects, not wrapped in the `{ status, message, data }` envelope the rest of this API uses.\n\n#### 5. Find the workspace, then call the API\n\nA token belongs to the one workspace the user picked. With an OAuth token, the workspace list returns exactly that workspace:\n\n```shell\ncurl \"https://api.assinafy.com.br/v1/accounts\" \\\n  -H 'Authorization: Bearer ACCESS_TOKEN'\n```\n\nStore `data[0].id` next to the tokens, then call the API:\n\n```shell\ncurl \"https://api.assinafy.com.br/v1/accounts/WORKSPACE_ID/documents\" \\\n  -H 'Authorization: Bearer ACCESS_TOKEN'\n```\n\nAlways send the token in the `Authorization: Bearer` header. A token sent as `X-Api-Key` or in the query string is refused.\n\n### Permissions (scopes)\n\n| Scope | Lets your app |\n|---|---|\n| `documents:read` | Read documents, their signers, assignments and activity, the WhatsApp notifications sent for an assignment, and webhook event types and delivery history |\n| `documents:write` | Create documents and send them for signature |\n| `templates:read` | Read templates |\n| `templates:write` | Create and change templates |\n| `account:read` | Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use |\n| `webhooks:write` | Change where and which webhook events are delivered, deactivate the webhook subscription, manage webhook endpoints, get a new signing secret for one (by turning signing on or rotating it), and re-send a delivery (**Retry Webhook Dispatch**) |\n| `openid` | Receive an `id_token` identifying the user |\n| `profile` | Read the user's name |\n| `email` | Read the user's email and whether it is verified |\n| `offline_access` | Receive a refresh token, to keep working while the user is away |\n\n- Request the minimum. Every permission is another line the user reads before deciding.\n- `documents:write` can spend the workspace's notification credits, since sending for signature notifies signers.\n- The user approves everything you requested, or nothing. If a feature needs more later, run the flow again requesting the larger set.\n- Billing and subscriptions, workspace membership, credentials and administration are **never** available to an OAuth token, whatever its scopes.\n\nCalling an endpoint without the scope it requires returns `403` with a challenge naming the missing scope:\n\n```\nWWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"documents:write\", resource_metadata=\"https://api.assinafy.com.br/.well-known/oauth-protected-resource\"\n```\n\nTreat it as a prompt to reconnect with that scope added, not as a request to retry. A `403` without this header has another cause: a different workspace, the user's own role, or an area OAuth tokens can never reach.\n\n### Resource indicators\n\n`resource` (RFC 8707) names **which service** a token is for. Omit it and you get a token for\nthis API — that is what every direct integration wants, and nothing about it has changed.\n\nAssinafy also runs a separate MCP server, which is its own protected resource. A token minted\nfor it authenticates against *that* server and is refused here, and the reverse is also true.\nIf you are calling this API directly, send `https://api.assinafy.com.br` or omit the parameter.\n\nA refresh may repeat the original `resource` but never change it; a different value is\nrejected with `invalid_target`.\n\n> **Operator note.** The confidential client backing Assinafy's own MCP server is an\n> **internal-service client** (`is_internal_service`), provisioned outside this\n> self-serve flow. It has no `redirect_uris` and cannot pass through the ordinary\n> secret-rotation endpoint — that write requires `redirect_uris` under the client's\n> default validation scenario, which an internal-service client deliberately has none\n> of. If its secret leaks, the recovery path is **disable the client and provision a\n> new one**, then reconfigure the MCP server with the new credentials — not \"rotate the\n> secret.\"\n\n### One connection, one workspace\n\nThe integration mistake we see most often. A token works only for the workspace the user chose; calling any other workspace returns `403`, even one the same user belongs to. If your customer uses several workspaces, connect each one separately and keep tokens per workspace.\n\n### Refresh tokens\n\nAccess tokens last **1 hour**. With `offline_access`, renew them without the user:\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/token\" \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  -d grant_type=refresh_token \\\n  -d refresh_token=CURRENT_REFRESH_TOKEN \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET\n```\n\nEvery refresh returns a **new** refresh token and retires the old one.\n\n> **Using an old refresh token disconnects the user.** A reused refresh token cannot be told apart from a stolen one being replayed, so it ends the whole connection: every token stops working and the user must connect again.\n>\n> 1. Save the new refresh token before doing anything else with the response.\n> 2. Treat a timeout as \"maybe it worked\": re-read your saved token before retrying, never retry blindly with the old one.\n> 3. Refresh one at a time per connection.\n\n- A refresh token is valid for **30 days**, and every refresh returns a new one with a fresh 30 days. A connection only expires if your app goes 30 days without refreshing; after that, the user has to reconnect.\n- If the user approves your app again with different permissions, the previous tokens stop working immediately.\n\n### Disconnecting\n\nWhen a user disconnects in your product, revoke the token instead of only deleting it. The endpoint always answers `200`:\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/revoke\" \\\n  -d token=THE_REFRESH_OR_ACCESS_TOKEN \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET\n```\n\nUsers can also revoke your app themselves under **Connected apps** in their Assinafy profile. Deleting or disabling your application has the same effect. In every case your tokens stop working at once: handle the `401` by asking the user to connect again.\n\n> **Revoking a token requires the `client_id` that owns it.** `/oauth/revoke` only revokes a token issued to the client authenticating the call. This matters for an RFC 8693 exchanged token specifically: it carries the *original* (front-end resource) client's id, not the service client that exchanged it — so a back-channel service client can never revoke a token it derived, and the call still answers `200` per RFC 7009's always-succeed contract, giving no indication that nothing happened. That derived token is inherently short-lived (bounded by the exchanged-token TTL), so it ages out on its own; do not build a cleanup call expecting revoke to work on it.\n\n### Verification and limits\n\n- New applications are **unverified**: the approval screen warns that Assinafy has not reviewed the app, and it can be connected to at most **25 workspaces**. Before launching beyond a pilot, ask us to verify it, telling us what the app does and why it needs each permission.\n- The authorize and token endpoints accept **50 requests per minute per IP**. Normal traffic stays far below that; hitting it usually means a refresh loop.\n- Applications are created in the Assinafy app, not through an API.\n\n### Errors\n\nOn your redirect URI (`?error=…`):\n\n| `error` | Meaning |\n|---|---|\n| `access_denied` | The user declined |\n| `invalid_scope` | A scope your application is not registered for, or none |\n| `invalid_request` | Missing or malformed PKCE parameters |\n| `unsupported_response_type` | Anything other than `response_type=code` |\n| `invalid_target` | A `resource` other than `https://api.assinafy.com.br` |\n\nFrom the token endpoint (`{ \"error\": \"…\", \"error_description\": \"…\" }`):\n\n| `error` | Usual causes |\n|---|---|\n| `invalid_grant` | Code expired or already used, wrong `code_verifier` or `redirect_uri`; refresh token already used or expired, or the user reconnected with different permissions |\n| `invalid_client` | Wrong `client_id` or secret, or the application is disabled |\n| `invalid_target` | `resource` does not match what was authorized |\n| `unsupported_grant_type` | Only `authorization_code` and `refresh_token` exist |\n\nFrom API calls:\n\n| Status | Meaning |\n|---|---|\n| `401` | Token expired, revoked, or not sent as `Bearer`. Refresh; if that fails, ask the user to reconnect |\n| `403` with `insufficient_scope` | Missing permission. Reconnect requesting the scope in `WWW-Authenticate` |\n| `403` otherwise | Another workspace, or an area OAuth tokens cannot reach |\n| `429` | Too many requests. Back off and retry later |\n\n### Signing users in (OpenID Connect)\n\nRequest `openid`, plus `profile` and/or `email`, to receive an `id_token`: a signed JWT saying who approved. Validate it with any OpenID Connect library:\n\n- signature `RS256`, keys at `https://auth.assinafy.com.br/.well-known/jwks.json` (match the `kid`);\n- `iss` equals `https://auth.assinafy.com.br`;\n- `aud` equals your `client_id`;\n- `exp` is in the future, and `nonce` matches the one you sent, if any.\n\n`sub` is the user's stable identifier. For their name and email, call **OpenID Connect userinfo** (`GET https://api.assinafy.com.br/v1/oauth/userinfo`).\n\n### AI assistants\n\nClaude, Claude Code and ChatGPT connect to Assinafy on their own through their connector settings. Your users do not need you to build or register anything for them.\n\n### Before you go live\n\n- A new PKCE verifier and `state` for every connection attempt\n- `state` and `iss` checked on your redirect URI\n- `client_secret` only on your server, never in a mobile app, browser code or a repository\n- The new refresh token saved before use, and one refresh at a time per connection\n- `401` handled: refresh, and if that fails, ask the user to reconnect\n- The workspace id stored per connection, and the returned `scope` read\n- Every production redirect URI registered, `https://` and exact\n- Only the permissions you need\n- Tokens revoked when a user disconnects\n- Verification requested\n",
+            "description": "Build an application that **other people connect to their own Assinafy workspace**, without ever handling their password or API key. The user approves your app once; you receive tokens limited to the permissions they approved and to one workspace. Standard OAuth 2.1 and OpenID Connect libraries work unchanged.\n\n### Do you need OAuth?\n\n| | API key | OAuth |\n|---|---|---|\n| Acts on | **Your own** workspace | **Someone else's** workspace, with their permission |\n| Can do | Everything your account can do | Only what the user approved |\n| The user can switch it off | No | Yes, at any time |\n| Choose it when | You automate your own account | You build an app that other people connect |\n\nAutomating your own workspace? Keep using your API key; nothing in this guide applies.\n\n### How it works\n\n1. Your app sends the user's browser to the authorization server, `https://auth.assinafy.com.br`.\n2. The user signs in, picks **one** workspace and approves your app.\n3. The browser comes back to your site with a one-time code.\n4. Your server exchanges the code for tokens at `https://api.assinafy.com.br/v1/oauth/token`.\n5. Your server calls this API with `Authorization: Bearer <access_token>`.\n\nTwo hosts on purpose: the browser page lives on the authorization server, and everything your code calls lives on this API.\n\n### Register an OAuth client\n\nYou must be an **owner** of the workspace that will own the application, and the workspace's plan must include OAuth applications.\n\n1. Sign in to the [Assinafy dashboard](https://app.assinafy.com.br) or the [sandbox dashboard](https://app-sandbox.assinafy.com.br) and select the workspace that will own the application.\n2. Open **Integrações → Apps OAuth** and select **Novo aplicativo**.\n3. Enter the application details, configure the client type and redirect URIs, and choose the scopes your app needs. Select **Criar aplicativo** to register the client.\n\n| Field | What to put |\n|---|---|\n| Name | What users see on the approval screen |\n| Description | Optional, one sentence on what the app does with their documents |\n| Logo URL | Optional, an `https://` image |\n| Type | **Confidential** if your code runs on a server you control; **Public** if it runs on the user's device and cannot keep a secret. Cannot be changed later |\n| Redirect URIs | Where users return after approving, e.g. `https://myapp.com/oauth/callback`. Must be `https://`, without `#`, and is matched **exactly**: `…/callback` and `…/callback/` are different. Add one per environment you run. For local development use an https tunnel; `http://localhost` is not accepted |\n| Permissions | The **most** your app will ever request. You can ask for less at connect time, never more |\n\nYou get a `client_id` (public) and, for Confidential apps, a `client_secret`.\n\n> **The secret is shown once.** Store it in your server's secret storage straight away. If it is lost, rotate it: the old secret stops working immediately, so deploy the new one at once. Deleting the application disconnects every user immediately.\n\nBuilding one product that **many different Assinafy customers** will connect? Talk to us first: we can register it as a verified application owned by no single workspace, with one `client_id` for every customer.\n\n### Discovery\n\nMost OAuth libraries only need the issuer, `https://auth.assinafy.com.br`, and read the rest from its metadata document. If you configure URLs by hand, copy them from there:\n\n```shell\ncurl \"https://auth.assinafy.com.br/.well-known/oauth-authorization-server\"\n```\n\n```json\n{\n  \"issuer\": \"https://auth.assinafy.com.br\",\n  \"authorization_endpoint\": \"https://auth.assinafy.com.br/oauth/authorize\",\n  \"token_endpoint\": \"https://api.assinafy.com.br/v1/oauth/token\",\n  \"revocation_endpoint\": \"https://api.assinafy.com.br/v1/oauth/revoke\",\n  \"userinfo_endpoint\": \"https://api.assinafy.com.br/v1/oauth/userinfo\",\n  \"jwks_uri\": \"https://auth.assinafy.com.br/.well-known/jwks.json\",\n  \"response_types_supported\": [\"code\"],\n  \"grant_types_supported\": [\"authorization_code\", \"refresh_token\"],\n  \"code_challenge_methods_supported\": [\"S256\"],\n  \"token_endpoint_auth_methods_supported\": [\"client_secret_post\", \"none\"]\n}\n```\n\nThe metadata and key documents are served **only** by the authorization server. This API serves its own protected-resource metadata at `https://api.assinafy.com.br/.well-known/oauth-protected-resource`.\n\n### Connect a user\n\n#### 1. Create a PKCE pair and a state\n\nPKCE is required for **every** application, Confidential ones included. Create a new pair for each connection attempt:\n\n```js\nimport crypto from 'node:crypto';\n\nconst b64url = (buf) => buf.toString('base64url');\n\nconst codeVerifier  = b64url(crypto.randomBytes(32));\nconst codeChallenge = b64url(crypto.createHash('sha256').update(codeVerifier).digest());\nconst state         = b64url(crypto.randomBytes(16));\n\n// Keep codeVerifier and state in the user's session: step 3 and 4 need them.\n```\n\nThe verifier must be 43 to 128 characters from `A-Z a-z 0-9 - . _ ~`.\n\n#### 2. Send the browser to the authorization server\n\nUse a full page navigation (a link or a redirect), not an AJAX call. Shown unencoded for readability; URL-encode every value:\n\n```\nhttps://auth.assinafy.com.br/oauth/authorize\n  ?response_type=code\n  &client_id=YOUR_CLIENT_ID\n  &redirect_uri=https://myapp.com/oauth/callback\n  &scope=documents:read documents:write offline_access\n  &state=STATE\n  &code_challenge=CODE_CHALLENGE\n  &code_challenge_method=S256\n  &resource=https://api.assinafy.com.br\n```\n\n| Parameter | Notes |\n|---|---|\n| `redirect_uri` | One of your registered URIs, character for character |\n| `scope` | Space-separated, within what the application is registered for |\n| `state` | Random per attempt; your CSRF protection |\n| `code_challenge_method` | Only `S256` |\n| `resource` | `https://api.assinafy.com.br`, naming the API the token is for. Recommended |\n| `nonce` | Optional, echoed in the `id_token` when you request `openid` |\n\nA user who has no Assinafy account yet creates one in the Assinafy web app first: signup is not an API call an application can make, as a captcha protects it. Then send them to the authorization server again. In a mobile app, open the signup page and the authorization URL in the system browser (`ASWebAuthenticationSession` on iOS, Custom Tabs on Android), never in an embedded web view.\n\nIf the `client_id` or `redirect_uri` is wrong, the user is **not** sent back to you: the authorization server shows an error on its own page, because redirecting to an unverified address would be unsafe. Users reporting that they are stuck on an Assinafy error page usually means one of those two values is wrong.\n\n#### 3. Handle the return\n\nApproved:\n\n```\nhttps://myapp.com/oauth/callback?code=…&state=…&iss=https://auth.assinafy.com.br\n```\n\nDeclined or invalid:\n\n```\nhttps://myapp.com/oauth/callback?error=access_denied&error_description=…&state=…&iss=https://auth.assinafy.com.br\n```\n\nBefore anything else, check that `state` equals what you stored and that `iss` equals `https://auth.assinafy.com.br`. If either differs, stop: the response is not yours.\n\n#### 4. Exchange the code for tokens\n\nFrom your server. The code is single-use and expires **60 seconds** after approval.\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/token\" \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  -d grant_type=authorization_code \\\n  -d code=THE_CODE \\\n  -d redirect_uri=https://myapp.com/oauth/callback \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET \\\n  -d code_verifier=THE_CODE_VERIFIER \\\n  -d resource=https://api.assinafy.com.br\n```\n\nPublic applications send the same request without `client_secret`.\n\n```json\n{\n  \"access_token\": \"…\",\n  \"token_type\": \"Bearer\",\n  \"expires_in\": 3600,\n  \"scope\": \"documents:read documents:write\",\n  \"refresh_token\": \"…\",\n  \"id_token\": \"…\"\n}\n```\n\n- `refresh_token` is present only when you requested `offline_access`; `id_token` only when you requested `openid`. `offline_access` itself never appears in `scope`: it only asks for a refresh token and isn't a permission the access token carries.\n- `scope` is what you **actually** received. Read it instead of assuming.\n- OAuth token responses are plain JSON objects, not wrapped in the `{ status, message, data }` envelope the rest of this API uses.\n\n#### 5. Find the workspace, then call the API\n\nA token belongs to the one workspace the user picked. With an OAuth token, the workspace list returns exactly that workspace:\n\n```shell\ncurl \"https://api.assinafy.com.br/v1/accounts\" \\\n  -H 'Authorization: Bearer ACCESS_TOKEN'\n```\n\nStore `data[0].id` next to the tokens, then call the API:\n\n```shell\ncurl \"https://api.assinafy.com.br/v1/accounts/WORKSPACE_ID/documents\" \\\n  -H 'Authorization: Bearer ACCESS_TOKEN'\n```\n\nAlways send the token in the `Authorization: Bearer` header. A token sent as `X-Api-Key` or in the query string is refused.\n\n### Permissions (scopes)\n\n| Scope | Lets your app |\n|---|---|\n| `documents:read` | Read documents, their signers, assignments and activity, the WhatsApp notifications sent for an assignment, and webhook event types and delivery history |\n| `documents:write` | Create documents and send them for signature |\n| `templates:read` | Read templates |\n| `templates:write` | Create and change templates |\n| `account:read` | Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use |\n| `webhooks:write` | Change where and which webhook events are delivered, deactivate the webhook subscription, manage webhook endpoints, get a new signing secret for one (by turning signing on or rotating it), and re-send a delivery (**Retry Webhook Dispatch**) |\n| `openid` | Receive an `id_token` identifying the user |\n| `profile` | Read the user's name |\n| `email` | Read the user's email and whether it is verified |\n| `offline_access` | Receive a refresh token, to keep working while the user is away |\n\n- Request the minimum. Every permission is another line the user reads before deciding.\n- `documents:write` can spend the workspace's notification credits, since sending for signature notifies signers.\n- The user approves everything you requested, or nothing. If a feature needs more later, run the flow again requesting the larger set.\n- Billing and subscriptions, workspace membership, credentials and administration are **never** available to an OAuth token, whatever its scopes.\n\nCalling an endpoint without the scope it requires returns `403` with a challenge naming the missing scope:\n\n```\nWWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"documents:write\", resource_metadata=\"https://api.assinafy.com.br/.well-known/oauth-protected-resource\"\n```\n\nTreat it as a prompt to reconnect with that scope added, not as a request to retry. A `403` without this header has another cause: a different workspace, the user's own role, or an area OAuth tokens can never reach.\n\n### Resource indicators\n\n`resource` (RFC 8707) names **which service** a token is for. Omit it and you get a token for\nthis API — that is what every direct integration wants, and nothing about it has changed.\n\nAssinafy also runs a separate MCP server, which is its own protected resource. A token minted\nfor it authenticates against *that* server and is refused here, and the reverse is also true.\nIf you are calling this API directly, send `https://api.assinafy.com.br` or omit the parameter.\n\nA refresh may repeat the original `resource` but never change it; a different value is\nrejected with `invalid_target`.\n\n> **Operator note.** The confidential client backing Assinafy's own MCP server is an\n> **internal-service client** (`is_internal_service`), provisioned outside this\n> self-serve flow. It has no `redirect_uris` and cannot pass through the ordinary\n> secret-rotation endpoint — that write requires `redirect_uris` under the client's\n> default validation scenario, which an internal-service client deliberately has none\n> of. If its secret leaks, the recovery path is **disable the client and provision a\n> new one**, then reconfigure the MCP server with the new credentials — not \"rotate the\n> secret.\"\n\n### One connection, one workspace\n\nThe integration mistake we see most often. A token works only for the workspace the user chose; calling any other workspace returns `403`, even one the same user belongs to. If your customer uses several workspaces, connect each one separately and keep tokens per workspace.\n\n### Refresh tokens\n\nAccess tokens last **1 hour**. With `offline_access`, renew them without the user:\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/token\" \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  -d grant_type=refresh_token \\\n  -d refresh_token=CURRENT_REFRESH_TOKEN \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET\n```\n\nEvery refresh returns a **new** refresh token and retires the old one.\n\n> **Using an old refresh token disconnects the user.** A reused refresh token cannot be told apart from a stolen one being replayed, so it ends the whole connection: every token stops working and the user must connect again.\n>\n> 1. Save the new refresh token before doing anything else with the response.\n> 2. Treat a timeout as \"maybe it worked\": re-read your saved token before retrying, never retry blindly with the old one.\n> 3. Refresh one at a time per connection.\n\n- A refresh token is valid for **30 days**, and every refresh returns a new one with a fresh 30 days. A connection only expires if your app goes 30 days without refreshing; after that, the user has to reconnect.\n- If the user approves your app again with different permissions, the previous tokens stop working immediately.\n\n### Disconnecting\n\nWhen a user disconnects in your product, revoke the token instead of only deleting it. The endpoint always answers `200`:\n\n```shell\ncurl -X POST \"https://api.assinafy.com.br/v1/oauth/revoke\" \\\n  -d token=THE_REFRESH_OR_ACCESS_TOKEN \\\n  -d client_id=YOUR_CLIENT_ID \\\n  -d client_secret=YOUR_CLIENT_SECRET\n```\n\nUsers can also revoke your app themselves under **Connected apps** in their Assinafy profile. Deleting or disabling your application has the same effect. In every case your tokens stop working at once: handle the `401` by asking the user to connect again.\n\n> **Revoking a token requires the `client_id` that owns it.** `/oauth/revoke` only revokes a token issued to the client authenticating the call. This matters for an RFC 8693 exchanged token specifically: it carries the *original* (front-end resource) client's id, not the service client that exchanged it — so a back-channel service client can never revoke a token it derived, and the call still answers `200` per RFC 7009's always-succeed contract, giving no indication that nothing happened. That derived token is inherently short-lived (bounded by the exchanged-token TTL), so it ages out on its own; do not build a cleanup call expecting revoke to work on it.\n\n### Verification and limits\n\n- New applications are **unverified**: the approval screen warns that Assinafy has not reviewed the app, and it can be connected to at most **25 workspaces**. Before launching beyond a pilot, ask us to verify it, telling us what the app does and why it needs each permission.\n- The authorize and token endpoints accept **50 requests per minute per IP**. Normal traffic stays far below that; hitting it usually means a refresh loop.\n- Applications are created in the Assinafy app, not through an API.\n\n### Errors\n\nOn your redirect URI (`?error=…`):\n\n| `error` | Meaning |\n|---|---|\n| `access_denied` | The user declined |\n| `invalid_scope` | A scope your application is not registered for, or none |\n| `invalid_request` | Missing or malformed PKCE parameters |\n| `unsupported_response_type` | Anything other than `response_type=code` |\n| `invalid_target` | A `resource` other than `https://api.assinafy.com.br` |\n\nFrom the token endpoint (`{ \"error\": \"…\", \"error_description\": \"…\" }`):\n\n| `error` | Usual causes |\n|---|---|\n| `invalid_grant` | Code expired or already used, wrong `code_verifier` or `redirect_uri`; refresh token already used or expired, or the user reconnected with different permissions |\n| `invalid_client` | Wrong `client_id` or secret, or the application is disabled |\n| `invalid_target` | `resource` does not match what was authorized |\n| `unsupported_grant_type` | Only `authorization_code` and `refresh_token` exist |\n\nFrom API calls:\n\n| Status | Meaning |\n|---|---|\n| `401` | Token expired, revoked, or not sent as `Bearer`. Refresh; if that fails, ask the user to reconnect |\n| `403` with `insufficient_scope` | Missing permission. Reconnect requesting the scope in `WWW-Authenticate` |\n| `403` otherwise | Another workspace, or an area OAuth tokens cannot reach |\n| `429` | Too many requests. Back off and retry later |\n\n### Signing users in (OpenID Connect)\n\nRequest `openid`, plus `profile` and/or `email`, to receive an `id_token`: a signed JWT saying who approved. Validate it with any OpenID Connect library:\n\n- signature `RS256`, keys at `https://auth.assinafy.com.br/.well-known/jwks.json` (match the `kid`);\n- `iss` equals `https://auth.assinafy.com.br`;\n- `aud` equals your `client_id`;\n- `exp` is in the future, and `nonce` matches the one you sent, if any.\n\n`sub` is the user's stable identifier. For their name and email, call **OpenID Connect userinfo** (`GET https://api.assinafy.com.br/v1/oauth/userinfo`).\n\n### AI assistants\n\nClaude, Claude Code and ChatGPT connect to Assinafy on their own through their connector settings. Your users do not need you to build or register anything for them.\n\n### Before you go live\n\n- A new PKCE verifier and `state` for every connection attempt\n- `state` and `iss` checked on your redirect URI\n- `client_secret` only on your server, never in a mobile app, browser code or a repository\n- The new refresh token saved before use, and one refresh at a time per connection\n- `401` handled: refresh, and if that fails, ask the user to reconnect\n- The workspace id stored per connection, and the returned `scope` read\n- Every production redirect URI registered, `https://` and exact\n- Only the permissions you need\n- Tokens revoked when a user disconnects\n- Verification requested\n",
             "x-content": true
         },
         {
@@ -20796,7 +19950,7 @@
         },
         {
             "name": "Envelopes",
-            "description": "Send several documents to the same signers at once. Each document keeps its own assignment, status, certificate, downloads and webhooks; the envelope groups them.\n\n### Availability\n\nCreating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. Scheduling an envelope (**Schedule an envelope**, `POST /v1/accounts/{accountId}/scheduled-sends`) needs it when scheduled and again when the envelope is sent. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.\n\n### Creating\n\n`POST /v1/accounts/{accountId}/envelopes` takes up to 20 documents, each uploaded and processed (`metadata_ready`) with no assignment yet, and up to 20 of the workspace's signers; its documents hold up to 2,000 fields between them (a virtual document's being one per signer) and up to 100 copy receivers, documents added later included. Each signer is listed once and is on at least one document; a document can have any of them. Every signer signs at once, with no `step`, so a digital-certificate signer is alone on each of their documents, and signs only virtual ones. A document is signed on its virtual page or, with `method: collect` and its `entries`, on fields placed on its pages, as on an assignment: its signers are the ones on its fields, and they sign it with their envelope link through the document's own signing routes. Each document can take its own `expires_at` and `copy_receiver_ids`, as on an assignment. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on; `max_total_credits` caps the total. A refused request creates and charges nothing. Send an `Idempotency-Key` header to retry safely. `POST /v1/accounts/{accountId}/envelopes/estimate-cost` takes the same body and answers what creating it would cost, as an assignment's estimate does, creating and charging nothing.\n\n### Invitations and signing\n\nOne invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` prices that reminder first, sending nothing: one document's reminder, whatever the number of documents, free by e-mail and charged by WhatsApp unless the plan prices them otherwise. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.\n\n### Embedded signers\n\nA signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer Bypass, Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). Mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.\n\n### Reading and cancelling\n\n`GET /v1/accounts/{accountId}/envelopes` lists the workspace's envelopes, the most recent first (`search` finds part of a name; `status` is `open` or `closed`), and `GET /v1/accounts/{accountId}/envelopes/{envelopeId}` reads one: its documents in order (`position`), each with its status and its signers (name, e-mail, WhatsApp number and whether they signed), and how many are in each status. An envelope has no status of its own. `GET /v1/accounts/{accountId}/envelopes/{envelopeId}/activities` is its trail: the activities of every document it has had, one taken out included and none deleted, newest first, each naming its document. `GET /v1/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` zips that file of every document, in order (`bundle`: a folder per document). `GET /v1/accounts/{accountId}/documents?envelope_id=` lists an envelope's documents in full. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` cancels every document that can still be cancelled and answers what happened to each; it is safe to repeat. Each document's owner, each signer and each copy receiver is told once for the whole cancel: e-mails are titled with the envelope's name and list the documents cancelled, the owner's also those every signer signed, which stay valid; WhatsApp names the envelope. While any of its documents is open, a document of an envelope, or one taken out of it, can't be deleted on its own (`409` with code `EnvelopeOpen`): cancel the envelope first.\n\n### Changing and deleting\n\n`PATCH /v1/accounts/{accountId}/envelopes/{envelopeId}` renames an envelope, changes its message or puts its documents in a new order (`document_ids`). Nothing is sent: the reads and every notice from then on follow the change. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents` adds a document to an open envelope for some of its signers, checked as on creation and charging only its digital-certificate signatures (the envelope paid for its document and its signers' notifications and identity checks), up to 20 documents at a time and 60 over its life, ones taken out included: each of them is sent the envelope's invitation again, with the link of their first invitation, now listing it (`409` with code `EnvelopeClosed` once every document is closed). No one new joins an envelope once it was sent. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` takes an open document out: it is cancelled, its people are told, and the other documents carry on (`409` with code `DocumentClosed` for a document already closed). The links sent from it keep opening the rest. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}` deletes an envelope once every document of it is closed (`409` with code `EnvelopeOpen` before): its documents stay as ordinary documents.\n\n### Deleting the workspace\n\nDeleting the workspace cancels its pending documents, envelopes' included, and blanks each envelope's name and message.\n"
+            "description": "Send several documents to the same signers at once. Each document keeps its own assignment, status, certificate, downloads and webhooks; the envelope groups them.\n\n### Availability\n\nCreating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. Scheduling an envelope (**Schedule an envelope**, `POST /v1/accounts/{accountId}/scheduled-sends`) needs it when scheduled and again when the envelope is sent. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.\n\n### Creating\n\n`POST /v1/accounts/{accountId}/envelopes` takes up to 20 documents, each uploaded and processed (`metadata_ready`) with no assignment yet, and up to 20 of the workspace's signers; its documents hold up to 2,000 fields between them (a virtual document's being one per signer) and up to 100 copy receivers, documents added later included. Each signer is listed once and is on at least one document; a document can have any of them. Every signer signs at once, with no `step`, so a digital-certificate signer is alone on each of their documents, and signs only virtual ones. A document is signed on its virtual page or, with `method: collect` and its `entries`, on fields placed on its pages, as on an assignment: its signers are the ones on its fields, and they sign it with their envelope link through the document's own signing routes. Each document can take its own `expires_at` and `copy_receiver_ids`, as on an assignment. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on; `max_total_credits` caps the total. A refused request creates and charges nothing. Send an `Idempotency-Key` header to retry safely. `POST /v1/accounts/{accountId}/envelopes/estimate-cost` takes the same body and answers what creating it would cost, as an assignment's estimate does, creating and charging nothing.\n\n### Invitations and signing\n\nOne invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` prices that reminder first, sending nothing: one document's reminder, whatever the number of documents, free by e-mail and charged by WhatsApp unless the plan prices them otherwise. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.\n\n### Embedded signers\n\nA signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer must use Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). Mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.\n\n### Reading and cancelling\n\n`GET /v1/accounts/{accountId}/envelopes` lists the workspace's envelopes, the most recent first (`search` finds part of a name; `status` is `open` or `closed`), and `GET /v1/accounts/{accountId}/envelopes/{envelopeId}` reads one: its documents in order (`position`), each with its status and its signers (name, e-mail, WhatsApp number and whether they signed), and how many are in each status. An envelope has no status of its own. `GET /v1/accounts/{accountId}/envelopes/{envelopeId}/activities` is its trail: the activities of every document it has had, one taken out included and none deleted, newest first, each naming its document. `GET /v1/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` zips that file of every document, in order (`bundle`: a folder per document). `GET /v1/accounts/{accountId}/documents?envelope_id=` lists an envelope's documents in full. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` cancels every document that can still be cancelled and answers what happened to each; it is safe to repeat. Each document's owner, each signer and each copy receiver is told once for the whole cancel: e-mails are titled with the envelope's name and list the documents cancelled, the owner's also those every signer signed, which stay valid; WhatsApp names the envelope. While any of its documents is open, a document of an envelope, or one taken out of it, can't be deleted on its own (`409` with code `EnvelopeOpen`): cancel the envelope first.\n\n### Changing and deleting\n\n`PATCH /v1/accounts/{accountId}/envelopes/{envelopeId}` renames an envelope, changes its message or puts its documents in a new order (`document_ids`). Nothing is sent: the reads and every notice from then on follow the change. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents` adds a document to an open envelope for some of its signers, checked as on creation and charging only its digital-certificate signatures (the envelope paid for its document and its signers' notifications and identity checks), up to 20 documents at a time and 60 over its life, ones taken out included: each of them is sent the envelope's invitation again, with the link of their first invitation, now listing it (`409` with code `EnvelopeClosed` once every document is closed). No one new joins an envelope once it was sent. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` takes an open document out: it is cancelled, its people are told, and the other documents carry on (`409` with code `DocumentClosed` for a document already closed). The links sent from it keep opening the rest. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}` deletes an envelope once every document of it is closed (`409` with code `EnvelopeOpen` before): its documents stay as ordinary documents.\n\n### Deleting the workspace\n\nDeleting the workspace cancels its pending documents, envelopes' included, and blanks each envelope's name and message.\n"
         },
         {
             "name": "Contracts",
@@ -20837,7 +19991,7 @@
         },
         {
             "name": "Webhook Payloads",
-            "description": "This section documents the HTTP request your endpoint receives whenever a subscribed event is triggered, and the shape of the JSON body sent for each event type.\n\n### Delivery contract\n\nWhen an event occurs, we send an HTTP `POST` request to every active webhook endpoint subscribed to that event. Each endpoint is delivered to independently: a slow or failing endpoint does not delay the others, and each has its own failure count.\n\n| Property | Value |\n|----------|-------|\n| Method | `POST` |\n| Content-Type | `application/json` |\n| Connection header | `close` |\n| `webhook-id` header | Message ID, identical on every attempt of the same event to the same endpoint. Use it to deduplicate. |\n| `webhook-timestamp` header | Unix timestamp (seconds) of the attempt. |\n| `webhook-signature` header | Only when signing is enabled on the endpoint. See **Verifying signatures**. |\n| Success criteria | Any `2xx` response |\n| `User-Agent` header | `Assinafy-Webhooks/1.0` |\n| Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |\n| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Editing the endpoint's URL, or sending `is_active: true`, lifts the pause too. |\n| Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause. |\n| Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |\n\nYour endpoint must respond within a reasonable time and return a `2xx` status. Non-`2xx` responses, connection errors and timeouts are all failed deliveries and count toward the pause; each delivery entry says whether another attempt follows (`will_retry`).\n\n### Verifying signatures\n\nEnable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that proves it came from us and was not altered or replayed. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.\n\nTo verify by hand:\n\n1. Take the **raw** request body, exactly as received (do not re-serialize the parsed JSON).\n2. Build the signed content `{webhook-id}.{webhook-timestamp}.{body}`.\n3. Base64-decode the part of the secret after the `whsec_` prefix and compute the HMAC-SHA256 of the signed content with it. Base64-encode the result.\n4. `webhook-signature` holds one or more space-separated `v1,<signature>` entries; accept the request if any of them equals your value (use a constant-time comparison).\n5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, to prevent replays.\n\n```php\n$secret = base64_decode(substr($endpointSecret, strlen('whsec_')));\n$signedContent = $headers['webhook-id'] . '.' . $headers['webhook-timestamp'] . '.' . $rawBody;\n$expected = 'v1,' . base64_encode(hash_hmac('sha256', $signedContent, $secret, true));\n\n$valid = false;\nforeach (explode(' ', $headers['webhook-signature']) as $signature) {\n    $valid = $valid || hash_equals($expected, $signature);\n}\n$fresh = abs(time() - (int) $headers['webhook-timestamp']) <= 300;\n```\n\nRotating the secret (**Rotate webhook endpoint signing secret**) takes effect immediately: deliveries sent after the rotation are signed only with the new secret. Rotate with `keep_previous: true` to keep the old one signing for 24 hours: during that time `webhook-signature` carries one signature per secret, space-separated, so a receiver that accepts any matching entry (step 4) keeps verifying while it switches to the new secret. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before.\n\n### Common envelope\n\nEvery webhook body shares the same top-level structure:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `id` | integer | Internal activity ID that produced this event. To deduplicate retries, prefer the `webhook-id` header, which also tells deliveries of the same event to different endpoints apart. |\n| `event` | string | Event type identifier. See the catalog below and the **List webhook event types** endpoint. |\n| `message` | string \\\\| null | Human-readable message describing the event. May contain token placeholders. Can be `null`. |\n| `payload` | object \\\\| null | Event-specific parameters. Keys vary per event — see the catalog. Can be `null`. |\n| `origin` | object \\\\| null | Where the action was triggered from, when available: `{ ip, user-agent }`. |\n| `created_at` | integer | Unix timestamp (seconds) when the event was recorded. |\n| `subject` | object | The entity that performed the action. Polymorphic — see below. |\n| `object` | object | The entity the action was performed on. Polymorphic — see below. |\n| `account_id` | string | The ID of the account that owns this event. Always present. |\n\n### About `subject` and `object`\n\nBoth are **polymorphic**: their shape depends on which entity they represent. We always add a `type` property with the entity class name, one of `User`, `Signer`, `Account`, `Document`, or `Template`, or `ActivityEventSubscription` (a webhook endpoint) in a `webhook_test` delivery. The remaining properties match the same fields the REST API returns for that resource. The `object` is serialized with its extra relationships expanded (e.g. a `Document` includes `assignment` and `pages`); the `subject` carries its base fields only. An `object` deleted before the delivery is sent still arrives with its fields as they were when it was deleted (a document cancelled by deleting it has status `rejected_by_user`), and the relationships deleted with it come back empty (`assignment: null`, `pages: []`); a `subject` deleted before the delivery carries only its `type`. Whenever `subject` or `object` is an `Account`, the `integration` property (which includes dispatch history) is removed before sending.\n\nFor `document_ready`, `document_processing_failed` and `template_processing_failed`, the `subject` is the `Account` itself — these events are emitted by the system when processing finishes, not by a particular user.\n\n### Event catalog\n\nEach event also has its own entry under **Webhooks** with a complete example body.\n\n| Event | Subject | Object | `payload` keys | Description |\n|-------|---------|--------|----------------|-------------|\n| `document_uploaded` | User | Document | — | The user uploaded a new document. |\n| `document_metadata_ready` | User | Document | — | The document was normalized to PDF and its pages are available. |\n| `document_prepared` | User | Document | — | The user prepared a document (fields assigned to signers). |\n| `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` | The user created an assignment for the document. Includes a snapshot of the creator profile. |\n| `document_ready` | Account | Document | — | The document was certificated after every signer signed (and, when a signer's identity was under review, after the account approved it). |\n| `document_processing_failed` | Account | Document | `error_message` | The document could not be processed. |\n| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`, `whatsapp` or `bypass`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`; with `bypass` nothing is sent, the event marks the signing link as issued, and no reminder goes out by `bypass` (a signer notified only by Bypass is refused). The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |\n| `signer_created` | User | Signer | `signer_full_name` | The user created a new signer. |\n| `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` | The signer's email was verified through a code linked to the document. |\n| `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` | The signer's WhatsApp number was verified through a code linked to the document. |\n| `signer_data_confirmed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `verification_method` | The signer confirmed their data before signing. |\n| `signer_viewed_document` | Signer | Document | `signer_full_name` | The signer opened the document for the first time. |\n| `signer_identity_verified` | Signer | Document | `signer_full_name`, `evidence` (when available) | The signer passed identity-document verification, directly or after the account's review. |\n| `signer_identity_verification_failed` | Signer | Document | `signer_full_name`, `reason` | The identity-document verification ended without approval. |\n| `signer_identity_review_required` | Signer | Document | `signer_full_name`, `reason_codes` | The verification awaits the account's review. The signer can still sign; the document is certificated only after the account approves (status `pending_identity_review` once every signer has signed). |\n| `signer_identity_review_approved` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `reason_codes` | A user of the account approved the signer's identity after review. |\n| `signer_identity_review_rejected` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `note` | A user of the account rejected the signer's identity after review. The document is cancelled; `user_rejected_document` follows. |\n| `signer_signed_document` | Signer | Document | `signer_full_name` | The signer signed the document. |\n| `signer_rejected_document` | Signer | Document | `signer_full_name` | The signer refused to sign the document. |\n| `user_rejected_document` | User | Document | `user_name` | The document was cancelled by a user of the account. |\n| `template_created` | User | Template | — | The user created a new template. |\n| `template_processed` | User | Template | — | A template's metadata was processed and is ready for use. |\n| `template_processing_failed` | Account | Template | `error_message` | A template could not be processed. |\n\n`assignment_created` and `document_metadata_ready` have no guaranteed ordering: under the virtual pre-metadata flow, `assignment_created` may fire before `document_metadata_ready`. Treat any unknown field as a forward-compatible addition.",
+            "description": "This section documents the HTTP request your endpoint receives whenever a subscribed event is triggered, and the shape of the JSON body sent for each event type.\n\n### Delivery contract\n\nWhen an event occurs, we send an HTTP `POST` request to every active webhook endpoint subscribed to that event. Each endpoint is delivered to independently: a slow or failing endpoint does not delay the others, and each has its own failure count.\n\n| Property | Value |\n|----------|-------|\n| Method | `POST` |\n| Content-Type | `application/json` |\n| Connection header | `close` |\n| `webhook-id` header | Message ID, identical on every attempt of the same event to the same endpoint. Use it to deduplicate. |\n| `webhook-timestamp` header | Unix timestamp (seconds) of the attempt. |\n| `webhook-signature` header | Only when signing is enabled on the endpoint. See **Verifying signatures**. |\n| Success criteria | Any `2xx` response |\n| `User-Agent` header | `Assinafy-Webhooks/1.0` |\n| Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |\n| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Editing the endpoint's URL, or sending `is_active: true`, lifts the pause too. |\n| Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause. |\n| Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |\n\nYour endpoint must respond within a reasonable time and return a `2xx` status. Non-`2xx` responses, connection errors and timeouts are all failed deliveries and count toward the pause; each delivery entry says whether another attempt follows (`will_retry`).\n\n### Verifying signatures\n\nEnable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that proves it came from us and was not altered or replayed. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.\n\nTo verify by hand:\n\n1. Take the **raw** request body, exactly as received (do not re-serialize the parsed JSON).\n2. Build the signed content `{webhook-id}.{webhook-timestamp}.{body}`.\n3. Base64-decode the part of the secret after the `whsec_` prefix and compute the HMAC-SHA256 of the signed content with it. Base64-encode the result.\n4. `webhook-signature` holds one or more space-separated `v1,<signature>` entries; accept the request if any of them equals your value (use a constant-time comparison).\n5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, to prevent replays.\n\n```php\n$secret = base64_decode(substr($endpointSecret, strlen('whsec_')));\n$signedContent = $headers['webhook-id'] . '.' . $headers['webhook-timestamp'] . '.' . $rawBody;\n$expected = 'v1,' . base64_encode(hash_hmac('sha256', $signedContent, $secret, true));\n\n$valid = false;\nforeach (explode(' ', $headers['webhook-signature']) as $signature) {\n    $valid = $valid || hash_equals($expected, $signature);\n}\n$fresh = abs(time() - (int) $headers['webhook-timestamp']) <= 300;\n```\n\nRotating the secret (**Rotate webhook endpoint signing secret**) takes effect immediately: deliveries sent after the rotation are signed only with the new secret. Rotate with `keep_previous: true` to keep the old one signing for 24 hours: during that time `webhook-signature` carries one signature per secret, space-separated, so a receiver that accepts any matching entry (step 4) keeps verifying while it switches to the new secret. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before.\n\n### Common envelope\n\nEvery webhook body shares the same top-level structure:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `id` | integer | Internal activity ID that produced this event. To deduplicate retries, prefer the `webhook-id` header, which also tells deliveries of the same event to different endpoints apart. |\n| `event` | string | Event type identifier. See the catalog below and the **List webhook event types** endpoint. |\n| `message` | string \\\\| null | Human-readable message describing the event. May contain token placeholders. Can be `null`. |\n| `payload` | object \\\\| null | Event-specific parameters. Keys vary per event — see the catalog. Can be `null`. |\n| `origin` | object \\\\| null | Where the action was triggered from, when available: `{ ip, user-agent }`. |\n| `created_at` | integer | Unix timestamp (seconds) when the event was recorded. |\n| `subject` | object | The entity that performed the action. Polymorphic — see below. |\n| `object` | object | The entity the action was performed on. Polymorphic — see below. |\n| `account_id` | string | The ID of the account that owns this event. Always present. |\n\n### About `subject` and `object`\n\nBoth are **polymorphic**: their shape depends on which entity they represent. We always add a `type` property with the entity class name, one of `User`, `Signer`, `Account`, `Document`, or `Template`, or `ActivityEventSubscription` (a webhook endpoint) in a `webhook_test` delivery. The remaining properties match the same fields the REST API returns for that resource. The `object` is serialized with its extra relationships expanded (e.g. a `Document` includes `assignment` and `pages`); the `subject` carries its base fields only. An `object` deleted before the delivery is sent still arrives with its fields as they were when it was deleted (a document cancelled by deleting it has status `rejected_by_user`), and the relationships deleted with it come back empty (`assignment: null`, `pages: []`); a `subject` deleted before the delivery carries only its `type`. Whenever `subject` or `object` is an `Account`, the `integration` property (which includes dispatch history) is removed before sending.\n\nFor `document_ready`, `document_processing_failed` and `template_processing_failed`, the `subject` is the `Account` itself — these events are emitted by the system when processing finishes, not by a particular user.\n\n### Event catalog\n\nEach event also has its own entry under **Webhooks** with a complete example body.\n\n| Event | Subject | Object | `payload` keys | Description |\n|-------|---------|--------|----------------|-------------|\n| `document_uploaded` | User | Document | — | The user uploaded a new document. |\n| `document_metadata_ready` | User | Document | — | The document was normalized to PDF and its pages are available. |\n| `document_prepared` | User | Document | — | The user prepared a document (fields assigned to signers). |\n| `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` | The user created an assignment for the document. Includes a snapshot of the creator profile. |\n| `document_ready` | Account | Document | — | The document was certificated after every signer signed (and, when a signer's identity was under review, after the account approved it). |\n| `document_processing_failed` | Account | Document | `error_message` | The document could not be processed. |\n| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |\n| `signer_created` | User | Signer | `signer_full_name` | The user created a new signer. |\n| `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` | The signer's email was verified through a code linked to the document. |\n| `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` | The signer's WhatsApp number was verified through a code linked to the document. |\n| `signer_data_confirmed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `verification_method` | The signer confirmed their data before signing. |\n| `signer_viewed_document` | Signer | Document | `signer_full_name` | The signer opened the document for the first time. |\n| `signer_identity_verified` | Signer | Document | `signer_full_name`, `evidence` (when available) | The signer passed identity-document verification, directly or after the account's review. |\n| `signer_identity_verification_failed` | Signer | Document | `signer_full_name`, `reason` | The identity-document verification ended without approval. |\n| `signer_identity_review_required` | Signer | Document | `signer_full_name`, `reason_codes` | The verification awaits the account's review. The signer can still sign; the document is certificated only after the account approves (status `pending_identity_review` once every signer has signed). |\n| `signer_identity_review_approved` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `reason_codes` | A user of the account approved the signer's identity after review. |\n| `signer_identity_review_rejected` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `note` | A user of the account rejected the signer's identity after review. The document is cancelled; `user_rejected_document` follows. |\n| `signer_signed_document` | Signer | Document | `signer_full_name` | The signer signed the document. |\n| `signer_rejected_document` | Signer | Document | `signer_full_name` | The signer refused to sign the document. |\n| `user_rejected_document` | User | Document | `user_name` | The document was cancelled by a user of the account. |\n| `template_created` | User | Template | — | The user created a new template. |\n| `template_processed` | User | Template | — | A template's metadata was processed and is ready for use. |\n| `template_processing_failed` | Account | Template | `error_message` | A template could not be processed. |\n\n`assignment_created` and `document_metadata_ready` have no guaranteed ordering: under the virtual pre-metadata flow, `assignment_created` may fire before `document_metadata_ready`. Treat any unknown field as a forward-compatible addition.",
             "x-content": true
         },
         {
@@ -21509,7 +20663,7 @@
         "signature_requested": {
             "post": {
                 "summary": "signature_requested",
-                "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`; with `bypass` nothing is sent, the event marks the signing link as issued, and no reminder goes out by `bypass` (a signer notified only by Bypass is refused). The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`, `whatsapp` or `bypass`).",
+                "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
                 "tags": [
                     "Webhook Payloads"
                 ],

@@ -22,7 +22,7 @@ public sealed class UsageAndPreferenceTests
             """);
         handler.AddRawResponse(HttpMethod.Get, "expand=signing_features", """
             {"status":200,"data":{"id":"acc","signing_features":{"DigitalCertificate":true,
-             "VerificationIdDocumentFaceMatchBasic":true,"WhatsappNotification":true,"VerificationBypass":false,"Embed":true}}}
+             "VerificationIdDocumentFaceMatchBasic":true,"WhatsappNotification":true,"Embed":true}}}
             """);
         using var client = Client(handler);
         var usage = await client.Accounts.GetUsageAsync("override");
@@ -33,8 +33,13 @@ public sealed class UsageAndPreferenceTests
         usage.Balances.Documents.Spent.Should().Be(3);
         usage.Balances.Credits.Balance.Should().Be(12.75m);
         var account = await client.Accounts.GetWithSigningFeaturesAsync();
-        account.SigningFeatures!["DigitalCertificate"].Should().BeTrue();
-        account.SigningFeatures["VerificationBypass"].Should().BeFalse();
+        account.SigningFeatures.Should().BeEquivalentTo(new Dictionary<string, bool>
+        {
+            ["DigitalCertificate"] = true,
+            ["VerificationIdDocumentFaceMatchBasic"] = true,
+            ["WhatsappNotification"] = true,
+            ["Embed"] = true,
+        });
         handler.Requests[0].RequestUri!.AbsolutePath.Should().Be("/v1/accounts/override/usage");
         handler.Requests[1].RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc?expand=signing_features");
         handler.Requests.Should().OnlyContain(r => r.Method == HttpMethod.Get && r.Headers.Contains("X-Api-Key"));

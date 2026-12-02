@@ -16,7 +16,7 @@ public sealed class UserResourceTests
     {
         id,
         name = "API User",
-        email = "user@example.test",
+        email = "user@example.com",
         telephone = (string?)null,
         government_id = "15774136604",
         is_email_verified = true,
@@ -46,10 +46,8 @@ public sealed class UserResourceTests
         signature_requests = 61,
         signature_requests_notification_email = 55,
         signature_requests_notification_whatsapp = 18,
-        signature_requests_notification_bypass = 3,
         signature_requests_verification_email = 48,
         signature_requests_verification_whatsapp = 6,
-        signature_requests_verification_bypass = 3,
         signature_requests_verification_digital_certificate = 4,
         signature_requests_viewed = 44,
         signature_requests_completed = 52,
@@ -66,7 +64,7 @@ public sealed class UserResourceTests
         var result = await CreateResource(handler).GetSelfAsync();
 
         result.Id.Should().Be("user-1");
-        result.Email.Should().Be("user@example.test");
+        result.Email.Should().Be("user@example.com");
         result.GovernmentId.Should().Be("15774136604");
     }
 
@@ -144,10 +142,8 @@ public sealed class UserResourceTests
         row.SignatureRequests.Should().Be(61);
         row.SignatureRequestsNotificationEmail.Should().Be(55);
         row.SignatureRequestsNotificationWhatsapp.Should().Be(18);
-        row.SignatureRequestsNotificationBypass.Should().Be(3);
         row.SignatureRequestsVerificationEmail.Should().Be(48);
         row.SignatureRequestsVerificationWhatsapp.Should().Be(6);
-        row.SignatureRequestsVerificationBypass.Should().Be(3);
         row.SignatureRequestsVerificationDigitalCertificate.Should().Be(4);
 #pragma warning disable CS0618 // Aliases must keep mirroring the notification counters.
         row.SignatureRequestsEmail.Should().Be(55);

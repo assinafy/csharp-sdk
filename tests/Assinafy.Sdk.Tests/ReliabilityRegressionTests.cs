@@ -151,7 +151,7 @@ public sealed class ReliabilityRegressionTests
         var handler = new FakeHttpMessageHandler();
         var firstPage = new[]
         {
-            new { id = "other", full_name = "Other", email = "other@example.invalid" },
+            new { id = "other", full_name = "Other", email = "other@example.com" },
         };
         handler.AddJsonResponse(
             HttpMethod.Get,
@@ -162,12 +162,12 @@ public sealed class ReliabilityRegressionTests
             "&page=2",
             FakeHttpMessageHandler.ApiOk(new[]
             {
-                new { id = "target", full_name = "Target", email = "target@example.invalid" },
+                new { id = "target", full_name = "Target", email = "target@example.com" },
             }));
         using var http = FakeHttpMessageHandler.CreateClient(handler);
         var resource = new SignerResource(http, "account");
 
-        var result = await resource.FindByEmailAsync("target@example.invalid");
+        var result = await resource.FindByEmailAsync("target@example.com");
 
         result.Should().NotBeNull();
         result!.Id.Should().Be("target");
@@ -180,14 +180,14 @@ public sealed class ReliabilityRegressionTests
         var handler = new FakeHttpMessageHandler();
         var repeatedPage = new[]
         {
-            new { id = "other", full_name = "Other", email = "other@example.invalid" },
+            new { id = "other", full_name = "Other", email = "other@example.com" },
         };
         handler.AddJsonResponse(HttpMethod.Get, "&page=1", FakeHttpMessageHandler.ApiOk(repeatedPage));
         handler.AddJsonResponse(HttpMethod.Get, "&page=2", FakeHttpMessageHandler.ApiOk(repeatedPage));
         using var http = FakeHttpMessageHandler.CreateClient(handler);
         var resource = new SignerResource(http, "account");
 
-        var result = await resource.FindByEmailAsync("target@example.invalid");
+        var result = await resource.FindByEmailAsync("target@example.com");
 
         result.Should().BeNull();
         handler.Requests.Should().HaveCount(2);
