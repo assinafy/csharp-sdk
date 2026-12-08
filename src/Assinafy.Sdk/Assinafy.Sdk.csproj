@@ -19,11 +19,11 @@
 
   <PropertyGroup>
     <PackageId>Assinafy.Sdk</PackageId>
-    <Version>3.0.1</Version>
+    <Version>3.1.0</Version>
     <Authors>Assinafy</Authors>
     <Company>Assinafy</Company>
     <Product>Assinafy .NET SDK</Product>
-    <Description>Official .NET SDK for the Assinafy digital signature API. Zero dependencies. Covers OAuth 2.1 with PKCE, API-key and token authentication, documents, contract lifecycle management, signers, signing flows, assignments, fields, templates, tags, public documents, signature images, and webhooks.</Description>
+    <Description>Official .NET SDK for the Assinafy digital signature API. Zero dependencies. Covers OAuth 2.1 with PKCE, API-key and token authentication, documents, envelopes, scheduled sends, embedded signing, contract lifecycle management, signers, assignments, templates, fields, tags, public signing flows, and webhooks.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>assinafy;esignature;digital-signature;signature;contracts;brazil;sdk</PackageTags>
@@ -39,7 +39,7 @@
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
     <!-- Validates that this release stays API-compatible with the previous package. -->
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>3.0.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>3.0.1</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>

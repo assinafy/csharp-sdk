@@ -194,6 +194,24 @@ public sealed partial class SignerResource : BaseResource
             authenticate: false);
     }
 
+    /// <summary><c>PUT /signers/stop-reminders?signer-access-code={code}</c> — stop automatic reminders for this signature request or its whole envelope. Manual reminders and deadline notices continue.</summary>
+    /// <param name="signerAccessCode">The signer access code carried by an automatic reminder link.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when automatic reminders have been stopped.</returns>
+    public Task StopRemindersAsync(
+        string signerAccessCode,
+        CancellationToken cancellationToken = default)
+    {
+        var code = RequireId(signerAccessCode, "Signer access code");
+        var path = AppendQueryString("signers/stop-reminders", AccessCodeQuery(code));
+
+        return CallVoidAsync(
+            path,
+            HttpMethod.Put,
+            cancellationToken: cancellationToken,
+            authenticate: false);
+    }
+
     /// <summary><c>POST /verify</c> — verify an email or WhatsApp one-time code. The API returns no data.</summary>
     /// <param name="signerAccessCode">The signer's per-assignment access code (issued with the signing link) that authorizes this self-service call.</param>
     /// <param name="verificationCode">The one-time verification code delivered to the signer.</param>

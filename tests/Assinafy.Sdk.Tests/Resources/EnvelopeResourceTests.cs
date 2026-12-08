@@ -25,6 +25,7 @@ public sealed class EnvelopeResourceTests
     private static CreateEnvelopeRequest Request() => new()
     {
         Name = "Agreement",
+        Reminder = ReminderCadences.Daily,
         Signers = [new() { Id = "signer", VerificationMethod = SignerChannels.Email, NotificationMethods = ["Email"], Embedded = true }],
         Documents = [new() { Id = "doc", SignerIds = ["signer"], Method = "virtual", ExpiresAt = "2026-12-31T23:59:59Z", CopyReceiverIds = ["copy"] }],
         MaxTotalCredits = 0,
@@ -54,6 +55,7 @@ public sealed class EnvelopeResourceTests
         using var body = JsonDocument.Parse(handler.RequestBodies.Single());
         body.RootElement.GetProperty("name").GetString().Should().Be("Agreement");
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
+        body.RootElement.GetProperty("reminder").GetString().Should().Be("daily");
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
         body.RootElement.GetProperty("signers")[0].GetProperty("embedded").GetBoolean().Should().BeTrue();
         body.RootElement.GetProperty("signers")[0].TryGetProperty("step", out _).Should().BeFalse();

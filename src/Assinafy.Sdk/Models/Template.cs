@@ -12,6 +12,10 @@ public sealed class UpdateTemplateRequest
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 
+    /// <summary>The uploaded file name shown on the template, or <see langword="null"/> to leave it unchanged. This does not name documents created from the template.</summary>
+    [JsonPropertyName("document_name")]
+    public string? DocumentName { get; init; }
+
     /// <summary>The new default invitation message, or <see langword="null"/> to leave it unchanged.</summary>
     [JsonPropertyName("message")]
     public string? Message { get; init; }
@@ -100,7 +104,7 @@ public record TemplateListItem
     [JsonPropertyName("name")]
     public string Name { get; init; } = string.Empty;
 
-    /// <summary>Default name for documents created from this template, or <see langword="null"/> when unset.</summary>
+    /// <summary>The uploaded file name shown on the template, or <see langword="null"/> when unset. Documents created from the template use their requested name or the template's <see cref="Name"/>.</summary>
     [JsonPropertyName("document_name")]
     public string? DocumentName { get; init; }
 

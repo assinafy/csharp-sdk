@@ -114,6 +114,27 @@ public sealed class DocumentResource : BaseResource
     }
 
     /// <summary>
+    /// <c>DELETE /documents/{documentId}?unassigned_only=true</c> — atomically delete a document only
+    /// when it has no assignment. An assigned document is preserved and returns 409
+    /// <c>DocumentAssigned</c> instead of being cancelled.
+    /// </summary>
+    /// <param name="documentId">Document to delete.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the document has been deleted.</returns>
+    public Task DeleteIfUnassignedAsync(
+        string documentId,
+        CancellationToken cancellationToken = default)
+    {
+        var id = PathSegment(documentId, "Document ID");
+        var path = AppendQueryString($"documents/{id}", new Dictionary<string, string?>
+        {
+            ["unassigned_only"] = "true",
+        });
+        return CallVoidAsync(path, HttpMethod.Delete,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
     /// <c>PUT /documents/{documentId}/cancel</c> — cancel a <c>pending_signature</c> or
     /// <c>pending_identity_review</c> document and keep it. It moves to <c>rejected_by_user</c>; signers and the
     /// owner are told, and the document, files and history stay. A document not out for signature answers 400; a

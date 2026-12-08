@@ -198,7 +198,7 @@ public sealed class WebhookResource : BaseResource
     /// <c>PUT /accounts/{account_id}/webhooks/endpoints/{endpoint_id}</c> — change only the fields sent.
     /// Enabling signing generates a secret when the endpoint has none and returns it once in
     /// <see cref="WebhookEndpoint.Secret"/>; disabling signing discards the secret.
-    /// Changing the URL or sending <c>is_active: true</c> lifts a delivery pause.
+    /// Sending the URL for an active endpoint, or sending <c>is_active: true</c>, lifts a delivery pause and queues missed events oldest first.
     /// Returns 400 when another endpoint already uses the URL. OAuth scope <c>webhooks:write</c>.
     /// </summary>
     /// <param name="endpointId">Endpoint to update.</param>

@@ -246,6 +246,16 @@ public static class SignerChannels
     public const string IdDocumentFaceMatchBasic = "IdDocumentFaceMatchBasic";
 }
 
+/// <summary>Allowed values for automatic assignment and envelope reminders.</summary>
+public static class ReminderCadences
+{
+    /// <summary>Send an automatic e-mail reminder each eligible weekday.</summary>
+    public const string Daily = "daily";
+
+    /// <summary>Send an automatic e-mail reminder weekly.</summary>
+    public const string Weekly = "weekly";
+}
+
 /// <summary>
 /// Allowed values for a signer's <c>sign_as</c> capacity (see <see cref="SignerRef.SignAs"/>). Any value
 /// other than <c>Sign</c> prints on the signer's row of the certificate page as the sender's statement.
@@ -390,6 +400,9 @@ public sealed class CreateAssignmentRequest
 
     /// <summary>Expiration as an ISO-8601 date-time string. Defaults to no expiration.</summary>
     public string? ExpiresAt { get; set; }
+
+    /// <summary>Automatic e-mail reminder cadence: <see cref="ReminderCadences.Daily"/>, <see cref="ReminderCadences.Weekly"/>, or <see langword="null"/> for none.</summary>
+    public string? Reminder { get; set; }
 
     /// <summary>Signer IDs that only receive a copy of the document.</summary>
     public string[]? CopyReceivers { get; set; }

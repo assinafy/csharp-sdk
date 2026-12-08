@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `40aed40a6088c50d5d579dce49a4b46aedf86624f7502f82009242631df4f30f`
+- Snapshot SHA-256: `f5be886f480e2f06885de944dd1e204c79ce94bb6d56c25adab4c554e8d2b972`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 147 documented production operations across 112 paths, 62 component schemas, and 35 webhook event payloads.
+- API surface: 148 documented production operations across 113 paths, 62 component schemas, and 35 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -1136,7 +1136,7 @@ When an event occurs, we send an HTTP `POST` request to every active webhook end
 | Success criteria | Any `2xx` response |
 | `User-Agent` header | `Assinafy-Webhooks/1.0` |
 | Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |
-| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Editing the endpoint's URL, or sending `is_active: true`, lifts the pause too. |
+| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Sending `url` for an active endpoint, or `is_active: true`, lifts the pause too, and the events it missed are queued oldest first the same way. |
 | Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause. |
 | Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |
 
@@ -1272,6 +1272,7 @@ User account endpoints.
 | DocumentResource | `ListAsync` | `Task<PaginatedResult<DocumentListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents — list documents in the workspace with optional filters (status, method, search, sort, page, per-page). |
 | DocumentResource | `GetAsync` | `Task<DocumentDetails> GetAsync(string documentId, CancellationToken cancellationToken = default)` | GET /documents/{document_id} — fetch full document details including assignment and artifacts. |
 | DocumentResource | `DeleteAsync` | `Task DeleteAsync(string documentId, CancellationToken cancellationToken = default)` | DELETE /documents/{documentId} — delete a document in a deletable status (see ListStatusesAsync). A pending_signature or pending_identity_review document is cancelled first, exactly as CancelAsync does, and its signers and owner are told. A document of an envelope cannot be deleted while any envelope document is open; cancel the envelope first. |
+| DocumentResource | `DeleteIfUnassignedAsync` | `Task DeleteIfUnassignedAsync(string documentId, CancellationToken cancellationToken = default)` | DELETE /documents/{documentId}?unassigned_only=true — atomically delete a document only when it has no assignment; an assigned document remains and returns 409 DocumentAssigned. |
 | DocumentResource | `CancelAsync` | `Task<DocumentDetails> CancelAsync(string documentId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/cancel — cancel a pending_signature or pending_identity_review document and keep it. It moves to rejected_by_user; signers and the owner are told, and the document, files and history stay. A document not out for signature answers 400; a document every signer signed answers 409 DocumentClosed; a document of an open envelope answers 409 EnvelopeOpen (cancel the envelope or remove the document from it instead). Requires documents:write. |
 | DocumentResource | `RenameAsync` | `Task<DocumentDetails> RenameAsync(string documentId, string name, CancellationToken cancellationToken = default)` | PATCH /documents/{document_id} — rename a document. Only permitted before any assignment exists (status uploaded or metadata_ready with no signers); once signing has started or the document is certificated the name is locked. The server normalizes the name (diacritics are removed and unsupported characters are replaced with dashes), so the returned name may differ. |
 | DocumentResource | `SearchAsync` | `Task<PaginatedResult<DocumentListItem>> SearchAsync(string? search = null, string? status = null, int? page = null, int? perPage = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents/search — search documents by name, returning a compact representation (without the expanded assignment and pages that ListAsync includes). Use ListAsync when you need the full document shape. |
@@ -1355,6 +1356,7 @@ User account endpoints.
 | SignerResource | `FindByEmailAsync` | `Task<Signer?> FindByEmailAsync(string email, string? accountId = null, CancellationToken cancellationToken = default)` | Convenience helper: page through ListAsync filtered by the email (a server-side fuzzy search, 50 per page, the API maximum) and return the first exact, case-insensitive email match across all result pages, or null if none exists. |
 | SignerResource | `GetSelfAsync` | `Task<Signer> GetSelfAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/self — signer-facing endpoint: load the signer's own profile using only an access code. |
 | SignerResource | `AcceptTermsAsync` | `Task<Signer> AcceptTermsAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | PUT /signers/accept-terms — record acceptance of the terms and return the signer name, email, and acceptance flag. |
+| SignerResource | `StopRemindersAsync` | `Task StopRemindersAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | PUT /signers/stop-reminders?signer-access-code={code} — stop automatic reminders for this request or its whole envelope without stopping manual reminders or deadline notices. |
 | SignerResource | `VerifyAsync` | `Task VerifyAsync(string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | POST /verify — verify an email or WhatsApp one-time code. The API returns no data. |
 | SignerResource | `VerifyEmailAsync` | `Task<VerifyEmailResult> VerifyEmailAsync(string signerAccessCode, string verificationCode, CancellationToken cancellationToken = default)` | **Obsolete:** Use VerifyAsync. The API returns no data, so this result is not read from the response. POST /verify — verify an emailed OTP. The API returns no data; the returned VerifyEmailResult is a synthetic legacy result. |
 | SignerResource | `ConfirmDataAsync` | `Task ConfirmDataAsync(string documentId, string signerAccessCode, ConfirmSignerDataRequest request, CancellationToken cancellationToken = default)` | PUT /documents/{document_id}/signers/confirm-data — signer-facing endpoint: confirm the signer's email or WhatsApp number and optionally record terms acceptance. Virtual assignments require this call to succeed before SignAsync. Only email, whatsapp_phone_number, and has_accepted_terms are sent. Set the name and CPF/CNPJ with UpdateAsync before creating the assignment. |
@@ -1396,7 +1398,7 @@ User account endpoints.
 | TemplateResource | `CreateAsync` | `Task<TemplateDetails> CreateAsync(Stream fileStream, string fileName, string? name = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates — create a reusable template from a PDF. The API derives the template name from the multipart file name, so name replaces that name and receives a .pdf suffix when needed. The returned template can remain in an upload or processing status until its pages are ready. For seekable streams, the 25MB cap is checked against the bytes remaining from the current position; the API enforces its upload limit for every stream. |
 | TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace with optional search, page, and per-page filters. |
 | TemplateResource | `GetAsync` | `Task<TemplateDetails> GetAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id} — fetch template details including roles, pages, and field placements. |
-| TemplateResource | `UpdateAsync` | `Task<TemplateDetails> UpdateAsync(string templateId, UpdateTemplateRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/templates/{template_id} — update a template's display name and/or default invitation message. Properties left null are omitted. |
+| TemplateResource | `UpdateAsync` | `Task<TemplateDetails> UpdateAsync(string templateId, UpdateTemplateRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/templates/{template_id} — update a template's display name, uploaded file name, and/or default invitation message. Properties left null are omitted. |
 | TemplateResource | `DeleteAsync` | `Task DeleteAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/templates/{template_id} — permanently delete a reusable template. |
 | TemplateResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync(string templateId, string pageId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id}/pages/{page_id}/download — download a rendered template page as JPEG bytes. |
 | UserResource | `GetSelfAsync` | `Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)` | GET /users/self — retrieve the authenticated user's profile. Not available to OAuth access tokens (403); an OAuth application reads the user's identity with GetUserInfoAsync. |
@@ -1459,6 +1461,7 @@ new UploadAndRequestSignaturesOptions
     Method = AssignmentMethods.Virtual,       // virtual or collect
     Message = "Please sign",                 // optional
     ExpiresAt = "2026-12-31T23:59:59Z",      // optional ISO-8601
+    Reminder = ReminderCadences.Weekly,       // optional automatic e-mail reminder cadence
     CopyReceivers = [copyReceiverSignerId],   // optional existing signer IDs
     Entries = null,                           // collect entries with known signer IDs
     EntriesFactory = signerIds =>             // or build entries from new signer IDs
@@ -1830,6 +1833,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | POST | `/v1/verify` | application/json | 410, 200, 400, 429, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/documents/{documentId}/signers/confirm-data` | application/json | 410, 404, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/accept-terms` | none | 410, 200, 400, 401, 500 | signerAccessCode |
+| Signing | PUT | `/v1/signers/stop-reminders` | none | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | POST | `/v1/signature` | image/png, image/jpeg | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/signature/{signatureType}` | none | 410, 200, 404, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/signers/{signerId}/documents` | none | 410, 200, 403, 404, 400, 401, 500 | signerAccessCode or bearerAuth or apiKeyAuth |
@@ -2929,12 +2933,25 @@ All schemas, parameters, examples, security requirements, and response codes are
               "type": "string",
               "format": "date-time"
             },
-            "copy_receivers": {
-              "description": "Signer IDs that only receive a copy.",
+            "copy_receiver_ids": {
+              "description": "IDs of the workspace's signers who receive a copy of the signed document. An empty or unknown ID answers `400`.",
               "type": "array",
               "items": {
                 "type": "string"
               }
+            },
+            "reminder": {
+              "description": "Automatic reminders by e-mail to each signer who hasn't signed: `daily` or `weekly`, counted from the invitation or the last reminder, manual or automatic, up to 5 per signer. They go out on weekdays from 9h to 18h, São Paulo time, only to signers whose notification method is `Email`, and are charged as a manual e-mail reminder. Not on the free plan: `403` with code `PlanRestricted`, and a workspace that moves to it sends none. They stop when the signer signs or stops them from the link each one carries (**Stop automatic reminders**), when the document closes or its deadline passes, and after an e-mail to the signer bounced for good or was reported as spam. Each records `signature_requested` and `signature_reminder_sent`, with the document as the subject. Left out or `null`, none; anything else answers `400`. Set on creation only.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "daily",
+                "weekly",
+                null
+              ],
+              "example": "weekly"
             },
             "max_total_credits": {
               "description": "Optional ceiling on what this request may spend: refused with `409` and code `CreditCeilingExceeded`, nothing charged, when its `total_credits` is above this. Send the `total_credits` of the last estimate. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it.",
@@ -2995,13 +3012,13 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The body cannot make an assignment: a signer, method, step, field or expiration is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents or credits it needs (e.g. `At least one signer is required.`)."
+      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents or credits it needs (e.g. `At least one signer is required.`)."
     },
     "409": {
       "$ref": "#/components/responses/CreditCeilingExceeded"
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -5708,11 +5725,20 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "Delete document",
-  "description": "Delete a document by its ID. Only documents in a deletable status can be removed (see GET /v1/documents/statuses). A document out for signature (`pending_signature`) or held for an identity review (`pending_identity_review`) is cancelled first, as `PUT /v1/documents/{documentId}/cancel` cancels it: its signers and owner are told, and the cancellation is recorded. To cancel it and keep it, use that route instead. A document of an envelope, or one taken out of it, can't be deleted while any of the envelope's documents is open: cancel the envelope (`PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel`) first.",
+  "description": "Delete a document by its ID. Only documents in a deletable status can be removed (see GET /v1/documents/statuses). A document out for signature (`pending_signature`) or held for an identity review (`pending_identity_review`) is cancelled first, as `PUT /v1/documents/{documentId}/cancel` cancels it: its signers and owner are told, and the cancellation is recorded. To cancel it and keep it, use that route instead. A document of an envelope, or one taken out of it, can't be deleted while any of the envelope's documents is open: cancel the envelope (`PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/cancel`) first. With `unassigned_only=true`, a document with an assignment, whatever its status, is left as it is and answers `409` `DocumentAssigned`; the check and the deletion are one step, so an assignment created at the same moment is either found and the document kept, or refused because the document is gone.",
   "operationId": "c15973e0c193ff1867dca0bee0ebb770",
   "parameters": [
     {
       "$ref": "#/components/parameters/DocumentId"
+    },
+    {
+      "name": "unassigned_only",
+      "in": "query",
+      "description": "`true` deletes the document only if it has no assignment, and never cancels one. A scheduled send that hasn't run yet is not an assignment: the document is deleted, and the send fails when it runs, as without the parameter. Absent or `false`: deleted as described above. `1`, `yes` and `on` read as `true`, `0`, `no` and `off` as `false`; any other value, an empty one included, answers `400`.",
+      "required": false,
+      "schema": {
+        "type": "boolean"
+      }
     }
   ],
   "responses": {
@@ -5745,7 +5771,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/NotFound"
     },
     "409": {
-      "description": "The document belongs to an envelope that is still open (`EnvelopeOpen`).",
+      "description": "The document belongs to an envelope that is still open (`EnvelopeOpen`), or, with `unassigned_only=true`, has an assignment (`DocumentAssigned`).",
       "content": {
         "application/json": {
           "schema": {
@@ -5763,7 +5789,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "code": {
                     "type": "string",
                     "enum": [
-                      "EnvelopeOpen"
+                      "EnvelopeOpen",
+                      "DocumentAssigned"
                     ]
                   }
                 },
@@ -5775,7 +5802,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The document is certificated, or still being uploaded or processed.",
+      "description": "The document is certificated, or still being uploaded or processed, or `unassigned_only` is neither `true` nor `false`.",
       "content": {
         "application/json": {
           "schema": {
@@ -10609,7 +10636,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -13365,6 +13392,77 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### PUT /v1/signers/stop-reminders
+
+```json
+{
+  "tags": [
+    "Signing"
+  ],
+  "summary": "Stop automatic reminders (signer)",
+  "description": "The signer stops the automatic reminders of their request (Create assignment's `reminder`): for a document of an envelope, those of the whole envelope. Manual reminders and the notice before the deadline still go out. Uses the signer access code, the one in the reminder's link, and needs no verification code first. Calling it again changes nothing.",
+  "operationId": "ec03bd6e41a9c530ff8a0bbff522738e",
+  "responses": {
+    "410": {
+      "$ref": "#/components/responses/SignerAccessClosed"
+    },
+    "200": {
+      "description": "Automatic reminders stopped. `data` is an empty list.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": [],
+                    "example": []
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "description": "The signer's step has not started yet (sequential signing), or the access code is missing.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
+    "401": {
+      "description": "No request has this access code.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          }
+        }
+      }
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "signerAccessCode": []
+    }
+  ]
+}
+```
+
 ### POST /v1/signature
 
 ```json
@@ -13373,7 +13471,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Upload signature image",
-  "description": "Upload the signer's signature (or initials) image as the raw request body, a PNG or JPEG file. Uses the signer access code. The image is stored on the signer, one per `type`, and serves all of their documents: an upload replaces the previous image of its type, and a document is stamped with the image stored when it is certificated, so documents signed earlier and not yet certificated get the new one too. An image larger than 1000 px on a side is scaled down to fit; transparency is kept.",
+  "description": "Upload the signer's signature (or initials) image as the raw request body, a PNG or JPEG file. Uses the signer access code. The image is stored on the signer, one per `type`, and serves all of their documents: an upload replaces the previous image of its type for what is signed next. A signature keeps the images stored when it is completed, and its document is stamped with those, so a later upload does not change documents already signed (signatures completed before this behaviour use the image stored when their document is certificated). An image larger than 1000 px on a side is scaled down to fit; transparency is kept.",
   "operationId": "ccaf35a93d501e9b80ddbd4629b7006c",
   "parameters": [
     {
@@ -14998,7 +15096,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "Create document from template",
-  "description": "Generate a new document from a template. The request is checked (roles, fields, balance) before it returns, but the assignment is created in the background, so the response has `status: uploaded` and `assignment: null`. Follow the outcome on `GET /v1/documents/{documentId}` or through webhooks: when the send succeeds the status moves to `pending_signature` and `assignment_created` is sent; when it fails the status becomes `failed`, `document_processing_failed` is sent with the reason, and nothing is charged. When the template has fields, every signing role used must have at least one field; otherwise `400`. A template with placed signer fields sends a `collect` assignment, so it cannot take a `DigitalCertificate` signer (`400`); certificate signing needs a template without placed signer fields. Provide one signer entry per template role. An entry with `id` uses that existing signer; an entry with `email` reuses the account's signer with that email or creates one.",
+  "description": "Generate a new document from a template. The request is checked (roles, fields, balance) before it returns, but the assignment is created in the background, so the response has `status: uploaded` and `assignment: null`. Follow the outcome on `GET /v1/documents/{documentId}` or through webhooks: when the send succeeds the status moves to `pending_signature` and `assignment_created` is sent; when it fails the status becomes `failed`, `document_processing_failed` is sent with the reason, and nothing is charged. When the template has fields, every signing role used must have at least one field; otherwise `400`. A template with placed signer fields sends a `collect` assignment, so it cannot take a `DigitalCertificate` signer (`400`); certificate signing needs a template without placed signer fields. Provide one signer entry per template role. An entry with `id` uses that existing signer; an entry with `email` reuses the account's signer with that email or creates one. A signer whose address was recorded as typed by them while confirming their data is not reused: the first such entry creates a separate signer for the address, which later entries reuse.",
   "operationId": "3033df68c84a12871530151fb6459ce0",
   "parameters": [
     {
@@ -15052,7 +15150,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": "fa8c140cb49b79f940aab95fddd"
                   },
                   "email": {
-                    "description": "Used when `id` is not sent: the account's signer with this email is reused, or a new one is created with `name`.",
+                    "description": "Used when `id` is not sent: the account's signer with this email is reused, or a new one is created with `name`. A signer whose address was recorded as typed by them while confirming their data is not reused.",
                     "type": "string",
                     "example": "signer@example.com"
                   },
@@ -18659,6 +18757,19 @@ All schemas, parameters, examples, security requirements, and response codes are
       "minimum": 0,
       "example": 1.5
     },
+    "reminder": {
+      "description": "Automatic e-mail reminders, as on an assignment, for the whole envelope: each signer gets one for all their documents of it still to sign, from their invitation, and stopping them stops the envelope's. A document added later takes the envelope's. Left out or `null`, none; anything else answers `400`, and any on the free plan `403` (`PlanRestricted`). The estimate checks it and prices nothing for it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "daily",
+        "weekly",
+        null
+      ],
+      "example": "weekly"
+    },
     "signers": {
       "description": "Every signer of the envelope, once, by id: up to 20. They all sign at once: an envelope takes no `step`.",
       "type": "array",
@@ -19287,7 +19398,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "template.pdf"
     },
     "document_name": {
-      "description": "Default name for documents created from this template.",
+      "description": "The uploaded file's name, which Update template can change. It does not name the documents created from the template: they take the `name` sent to Create from template, or the template's `name`.",
       "type": [
         "string",
         "null"
@@ -19548,7 +19659,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": true
     },
     "is_held": {
-      "description": "Whether deliveries are paused after 10 failures in a row: we probe the endpoint on a growing schedule and deliver what it missed when it answers (see **Delivery contract**). Editing the URL, or sending `is_active: true`, lifts the pause.",
+      "description": "Whether deliveries are paused after 10 failures in a row: we probe the endpoint on a growing schedule and deliver what it missed when it answers (see **Delivery contract**). Sending `url` for an active endpoint, or `is_active: true`, lifts the pause and queues the events it missed oldest first.",
       "type": "boolean",
       "example": false
     },
@@ -19874,7 +19985,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": 1790000000
     },
     "subject": {
-      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired` and `signature_reminder_sent`), plus a `type` property naming it.",
+      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired`, `signature_reminder_sent` and an automatic reminder's `signature_requested`), plus a `type` property naming it.",
       "type": "object",
       "additionalProperties": true
     },
@@ -21713,7 +21824,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 {
   "post": {
     "summary": "signature_requested",
-    "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
+    "description": "A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` and each automatic reminder (Create assignment's `reminder`), whose subject is the document. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. **Subject:** User (the document for an automatic reminder) · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
     "tags": [
       "Webhook Payloads"
     ],
@@ -21927,7 +22038,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 {
   "post": {
     "summary": "signature_reminder_sent",
-    "description": "A reminder went out to a signer with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` (or, for an envelope, on each of its documents still to sign). `signature_requested` is sent with it, as before. One event per notification method that went out, named in `notification_method`. **Subject:** Document · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
+    "description": "A reminder went out to a signer with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`, or an automatic one (Create assignment's `reminder`), by e-mail (for an envelope, on each of its documents still to sign). `signature_requested` is sent with it, as before. One event per notification method that went out, named in `notification_method`. **Subject:** Document · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`).",
     "tags": [
       "Webhook Payloads"
     ],

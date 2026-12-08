@@ -43,7 +43,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.0.1
+dotnet add package Assinafy.Sdk --version 3.1.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -635,6 +635,7 @@ var assignment = await client.Assignments.CreateAsync(document.Id, new CreateAss
 {
     Method = AssignmentMethods.Virtual,
     Message = "Please review and sign.",
+    Reminder = ReminderCadences.Weekly,
     Signers =
     [
         new SignerRef
@@ -812,6 +813,9 @@ var cancelled = await client.Documents.CancelAsync(pendingDocumentId);
 
 // Delete cancels a pending document first, then removes it.
 await client.Documents.DeleteAsync(document.Id);
+
+// Atomic cleanup: preserve the document and return 409 DocumentAssigned if it gained an assignment.
+await client.Documents.DeleteIfUnassignedAsync(unassignedDocumentId);
 ```
 
 `ListAsync` accepts `status`, `method`, `search`, `tags` (comma-separated tag IDs, matching
@@ -861,6 +865,7 @@ var templates = await client.Templates.ListAsync(new Dictionary<string, string?>
 await client.Templates.UpdateAsync(template.Id, new UpdateTemplateRequest
 {
     Name = "Mutual NDA v2",
+    DocumentName = "mutual-nda-v2.pdf",
     Message = "Please review and sign.",
 });
 
@@ -879,7 +884,10 @@ await client.Templates.DeleteAsync(template.Id);
 ```
 
 The template display name is carried as the multipart file name, so `CreateAsync` appends `.pdf` to
-`name` when needed rather than sending a second form field.
+`name` when needed rather than sending a second form field. `DocumentName` is the template's uploaded
+file name; generated documents use `CreateDocumentFromTemplateOptions.Name`, or the template `Name`
+when it is omitted. A signer address entered during signer confirmation is not reused by template
+creation; the first matching role creates a separate workspace signer for that address.
 
 ## Signers
 
@@ -946,6 +954,12 @@ notified only once the previous one completes. `SignerChannels.Whatsapp` is paid
 extra credits. `SignerChannels.DigitalCertificate` and `SignerChannels.IdDocumentFaceMatchBasic`
 are verification methods only.
 
+Set `CreateAssignmentRequest.Reminder` to `ReminderCadences.Daily` or
+`ReminderCadences.Weekly` for automatic weekday e-mail reminders, up to five per signer. They are
+plan-gated and charged like manual e-mail reminders;
+the signer can stop them through `StopRemindersAsync`, while manual reminders and the deadline notice
+continue. The same property on `CreateEnvelopeRequest` applies once to the whole envelope.
+
 ## The signer-facing flow
 
 These endpoints belong to the person signing, not to your workspace. They authenticate with the
@@ -962,6 +976,9 @@ var profile = await client.Signers.GetSelfAsync(signerAccessCode);
 
 // Record acceptance of the terms.
 await client.Signers.AcceptTermsAsync(signerAccessCode);
+
+// Optional link action: stop automatic reminders for this request or envelope.
+await client.Signers.StopRemindersAsync(signerAccessCode);
 
 // Verify a one-time code delivered by email or WhatsApp.
 await client.Signers.VerifyAsync(signerAccessCode, verificationCode);
@@ -1156,7 +1173,8 @@ var image = await client.Signatures.DownloadAsync(signerAccessCode, SignatureIma
 
 `Signer.HasSignature`, `HasInitial`, and `IsSignatureReusable` (returned by `GetSelfAsync`) tell you
 whether a stored image exists and whether the signer agreed to reuse it. When
-`IsSignatureReusable` is `false`, do not pre-render the stored image even if one exists.
+`IsSignatureReusable` is `false`, do not pre-render the stored image even if one exists. A completed
+signature keeps the images stored when it completed, so a later upload changes only future signatures.
 
 ## Public documents
 
@@ -1338,6 +1356,7 @@ static async Task<DocumentEnvelope> SendEnvelopeAsync(
     {
         Name = "Agreement and attachments",
         Message = "Please review every document before signing.",
+        Reminder = ReminderCadences.Weekly,
         Signers = [new EnvelopeSignerRequest
         {
             Id = signerId,
@@ -1364,6 +1383,9 @@ Certificate charges apply per document, and a certificate signer must be alone o
 virtual documents. Biometric verification is shared across the envelope. Estimates charge nothing
 and ignore `MaxTotalCredits`; creation refuses a higher actual cost with 409 `CreditCeilingExceeded`
 without creating or charging anything.
+
+Automatic reminders use the envelope's single cadence for every pending e-mail signer. A document
+added later inherits it, and one signer opt-out stops automatic reminders for the whole envelope.
 
 Persist a unique idempotency key for each intended creation before sending it. Reuse that exact
 case-sensitive key after an uncertain response: a replay returns the original envelope regardless
@@ -1493,6 +1515,7 @@ await client.ScheduledSends.CancelAsync(scheduled.Id);
 `ScheduleEnvelopeAsync` takes the same `CreateEnvelopeRequest` as `Envelopes.CreateAsync` plus a
 `DateTimeOffset`. Send times must be one hour to ninety days ahead; any expiration must be at
 least two hours after the scheduled time. A document can have only one pending/processing send.
+Assignment and envelope reminder cadence is retained and starts when the scheduled send runs.
 Schedule creation has no idempotency key. All scheduling routes, including listing, require
 `documents:write` for OAuth. `SendNowAsync` creates immediately with the normal costs and credit
 ceiling; a refusal leaves the send pending. `CancelAsync` accepts only pending sends. Neither
@@ -1745,6 +1768,8 @@ channels or incompatible combinations return 400. Use the cost estimate for the 
 **Assignment methods** (`AssignmentMethods`) — `virtual`, `collect`.
 `DigitalCertificate` signers require `virtual`; templates with placed fields produce `collect`.
 
+**Automatic reminders** (`ReminderCadences`) — `daily`, `weekly`.
+
 **Signature image types** (`SignatureImageTypes`) — `signature`, `initial`.
 
 **Statistics granularity** (`DocumentStatsGranularities`) — `monthly`, `daily` (requires `Month`).
@@ -1815,7 +1840,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 147 production operations with request and response payloads, error bodies,
+  signature, and all 148 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

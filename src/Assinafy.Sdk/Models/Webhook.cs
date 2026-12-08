@@ -198,7 +198,7 @@ public sealed record WebhookEndpoint
     [JsonPropertyName("is_active")]
     public bool IsActive { get; init; }
 
-    /// <summary>Whether deliveries are paused after ten consecutive failures. Updating the URL or sending is_active: true lifts the pause.</summary>
+    /// <summary>Whether deliveries are paused after ten consecutive failures. Sending the URL for an active endpoint, or sending is_active: true, lifts the pause and queues missed events oldest first.</summary>
     [JsonPropertyName("is_held")]
     public bool IsHeld { get; init; }
 

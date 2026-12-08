@@ -224,6 +224,7 @@ public sealed class AssinafyClientTests
             FileStream = stream,
             FileName = "contract.pdf",
             WaitForReady = false,
+            Reminder = ReminderCadences.Weekly,
             Signers = [new UploadAndRequestSignaturesSigner
             {
                 FullName = "Test Signer", GovernmentId = "52998224725",
@@ -245,6 +246,7 @@ public sealed class AssinafyClientTests
             .Should().Be(verificationMethod);
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString()
             .Should().Be("Witness");
+        assignmentBody.RootElement.GetProperty("reminder").GetString().Should().Be("weekly");
     }
 
     [Fact]

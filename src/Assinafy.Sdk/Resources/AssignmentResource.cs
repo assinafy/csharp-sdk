@@ -39,7 +39,7 @@ public sealed class AssignmentResource : BaseResource
     /// A free workspace that exceeds its signer limit answers 403 <c>FreePlanSignerLimit</c>; a verification or notification method outside the plan answers 403 <c>PlanRestricted</c>.
     /// On a free plan whose daily signer e-mail limit has no room, the API answers 429 <c>FreePlanEmailLimit</c> with <c>Retry-After</c>.</remarks>
     /// <param name="documentId">Document to attach the assignment to.</param>
-    /// <param name="request">Assignment configuration: <c>method</c> (<c>virtual</c> or <c>collect</c>, see <see cref="AssignmentMethods"/>; defaults to <c>virtual</c>), the signers, and optional message, <c>expires_at</c>, copy receivers, and entries.</param>
+    /// <param name="request">Assignment configuration: <c>method</c> (<c>virtual</c> or <c>collect</c>, see <see cref="AssignmentMethods"/>; defaults to <c>virtual</c>), the signers, and optional message, <c>expires_at</c>, automatic reminder cadence, copy receivers, and entries.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The newly created assignment.</returns>
     /// <exception cref="ValidationException">A <c>DigitalCertificate</c> signer is combined with a method other than <c>virtual</c>; <see cref="ValidationException.Code"/> is <c>digital_certificate_requires_virtual</c>.</exception>
@@ -278,7 +278,8 @@ public sealed class AssignmentResource : BaseResource
         if (request.MaxTotalCredits is not null) body["max_total_credits"] = request.MaxTotalCredits;
         if (request.Message is not null) body["message"] = request.Message;
         if (request.ExpiresAt is not null) body["expires_at"] = request.ExpiresAt;
-        if (request.CopyReceivers?.Length > 0) body["copy_receivers"] = request.CopyReceivers;
+        if (request.Reminder is not null) body["reminder"] = request.Reminder;
+        if (request.CopyReceivers?.Length > 0) body["copy_receiver_ids"] = request.CopyReceivers;
         if (request.Entries?.Count > 0) body["entries"] = request.Entries;
 
         return body;

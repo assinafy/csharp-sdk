@@ -167,6 +167,7 @@ public sealed class TemplateResourceTests
             {
                 id = "tmpl-1",
                 name = "NDA v2",
+                document_name = "nda-v2.pdf",
                 message = "Please sign",
                 status = "Ready",
                 pages = Array.Empty<object>(),
@@ -181,11 +182,17 @@ public sealed class TemplateResourceTests
         var resource = CreateResource(handler);
         var updated = await resource.UpdateAsync(
             "tmpl-1",
-            new UpdateTemplateRequest { Name = "NDA v2", Message = "Please sign" });
+            new UpdateTemplateRequest
+            {
+                Name = "NDA v2",
+                DocumentName = "nda-v2.pdf",
+                Message = "Please sign",
+            });
         await resource.DeleteAsync("tmpl-1");
         var page = await resource.DownloadPageAsync("tmpl-1", "page-1");
 
         updated.Name.Should().Be("NDA v2");
+        updated.DocumentName.Should().Be("nda-v2.pdf");
         page.Should().Equal(Encoding.UTF8.GetBytes("jpeg"));
         handler.Requests.Select(r => (r.Method, r.RequestUri!.AbsolutePath)).Should().Equal(
             (HttpMethod.Put, "/v1/accounts/acc/templates/tmpl-1"),
@@ -193,8 +200,9 @@ public sealed class TemplateResourceTests
             (HttpMethod.Get, "/v1/accounts/acc/templates/tmpl-1/pages/page-1/download"));
 
         using var body = JsonDocument.Parse(handler.RequestBodies[0]);
-        body.RootElement.EnumerateObject().Select(property => property.Name).Should().Equal("name", "message");
+        body.RootElement.EnumerateObject().Select(property => property.Name).Should().Equal("name", "document_name", "message");
         body.RootElement.GetProperty("name").GetString().Should().Be("NDA v2");
+        body.RootElement.GetProperty("document_name").GetString().Should().Be("nda-v2.pdf");
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
     }
 

@@ -420,9 +420,23 @@ public sealed class DocumentResourceTests
         var resource = CreateResource(handler);
         await resource.DeleteAsync("doc-1");
 
-        handler.Requests.Should().Contain(r =>
-            r.RequestUri!.PathAndQuery.Contains("/documents/doc-1") &&
-            r.Method == HttpMethod.Delete);
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1");
+        request.Method.Should().Be(HttpMethod.Delete);
+    }
+
+    [Fact]
+    public async Task Delete_UnassignedOnlyPreservesTheQueryOption()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Delete, "/documents/doc-1?unassigned_only=true",
+            FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+
+        await CreateResource(handler).DeleteIfUnassignedAsync("doc-1");
+
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.RequestUri!.PathAndQuery.Should().Be("/v1/documents/doc-1?unassigned_only=true");
+        request.Method.Should().Be(HttpMethod.Delete);
     }
 
     [Fact]

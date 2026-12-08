@@ -210,6 +210,38 @@ public sealed class SignerResourceTests
     }
 
     [Fact]
+    public async Task StopReminders_UsesOnlyTheSignerAccessCode()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Put, "/signers/stop-reminders?signer-access-code=access",
+            FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+        var resource = new SignerResource(
+            FakeHttpMessageHandler.CreateClient(handler),
+            "test-account",
+            request => request.Headers.Add("X-Api-Key", "must-not-leak"));
+
+        await resource.StopRemindersAsync("access");
+
+        var sent = handler.Requests.Should().ContainSingle().Subject;
+        sent.Method.Should().Be(HttpMethod.Put);
+        sent.RequestUri!.PathAndQuery.Should().Be(
+            "/v1/signers/stop-reminders?signer-access-code=access");
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+        sent.Content.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StopReminders_RejectsBlankAccessCodeBeforeTransport()
+    {
+        var handler = new FakeHttpMessageHandler();
+
+        var act = () => CreateResource(handler).StopRemindersAsync(" ");
+
+        await act.Should().ThrowAsync<ValidationException>();
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Verify_UsesGenericOtpPayloadWithoutAccountCredentials()
     {
         var handler = new FakeHttpMessageHandler();

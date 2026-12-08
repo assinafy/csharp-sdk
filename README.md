@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.0.1
+dotnet add package Assinafy.Sdk --version 3.1.0
 ```
 
 ## Cliente e credenciais
@@ -94,6 +94,7 @@ divergentes geram `ValidationException`). Não é transacional: recursos já cri
 Cada signatário usa exatamente um canal de notificação (`Email` ou `Whatsapp`). Email e WhatsApp
 validam um OTP. `DigitalCertificate` e `IdDocumentFaceMatchBasic` usam um desses canais apenas para
 notificar; sempre chame `Assignments.EstimateCostAsync`, pois plano e créditos podem bloquear o pedido.
+Assignments e envelopes aceitam `ReminderCadences.Daily` ou `Weekly`; o signatário pode interromper os lembretes com `Signers.StopRemindersAsync`.
 
 | `VerificationMethod` | Fluxo |
 |---|---|
@@ -178,7 +179,7 @@ lê entrega/abertura. Veja o [guia inglês](README.en.md#scheduled-sends-watcher
 
 `Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users` e `Signatures`
 seguem o mesmo padrão tipado. Contratos usam `updated_at` para concorrência otimista e não devem ser
-reenviados automaticamente. A matriz de 147 operações, payloads completos, OAuth, webhooks e as
+reenviados automaticamente. A matriz de 148 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,
@@ -194,6 +195,5 @@ dotnet test
 dotnet pack src/Assinafy.Sdk/Assinafy.Sdk.csproj -c Release -o ./artifacts
 ```
 
-Testes de integração usam somente o sandbox e se ignoram sem configuração. Consulte
-[README.en.md](README.en.md) para a referência por recurso, [docs/API.md](docs/API.md) para contratos
-HTTP completos, [CHANGELOG.md](CHANGELOG.md) para versões e [SECURITY.md](SECURITY.md) para segurança.
+Testes de integração usam somente o sandbox e se ignoram sem configuração. Consulte [README.en.md](README.en.md)
+para a referência por recurso, [docs/API.md](docs/API.md) para contratos HTTP completos, [CHANGELOG.md](CHANGELOG.md) para versões e [SECURITY.md](SECURITY.md) para segurança.

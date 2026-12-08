@@ -152,12 +152,15 @@ public sealed class AssignmentResourceTests
             Signers = ["a"],
             Message = "hi",
             ExpiresAt = "2026-12-31T00:00:00Z",
+            Reminder = ReminderCadences.Weekly,
             CopyReceivers = ["c"],
         });
 
         body["message"].Should().Be("hi");
         body["expires_at"].Should().Be("2026-12-31T00:00:00Z");
-        body["copy_receivers"].Should().BeEquivalentTo(new[] { "c" });
+        body["reminder"].Should().Be("weekly");
+        body["copy_receiver_ids"].Should().BeEquivalentTo(new[] { "c" });
+        body.Should().NotContainKey("copy_receivers");
     }
 
     [Fact]
@@ -197,6 +200,13 @@ public sealed class AssignmentResourceTests
             "PartyJointDebtor", "ContractingParty", "ContractedParty", "Landlord", "Tenant", "Buyer", "Seller",
             "AttorneyInFact", "LegalRepresentative", "Employer", "Employee");
         typeof(SignerCapacities).GetFields().Should().OnlyContain(field => field.Name == (string)field.GetRawConstantValue()!);
+    }
+
+    [Fact]
+    public void ReminderCadences_MatchTheApiEnum()
+    {
+        typeof(ReminderCadences).GetFields().Select(field => (string)field.GetRawConstantValue()!)
+            .Should().Equal("daily", "weekly");
     }
 
     [Fact]

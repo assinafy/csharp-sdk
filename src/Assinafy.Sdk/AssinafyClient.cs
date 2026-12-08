@@ -436,6 +436,7 @@ public sealed class AssinafyClient : IDisposable
                 Message = options.Message,
                 MaxTotalCredits = options.MaxTotalCredits,
                 ExpiresAt = options.ExpiresAt,
+                Reminder = options.Reminder,
                 CopyReceivers = options.CopyReceivers,
                 Entries = entries,
             },

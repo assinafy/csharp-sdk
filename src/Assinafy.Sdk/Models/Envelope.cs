@@ -91,6 +91,9 @@ public sealed class CreateEnvelopeRequest
     /// <summary>Optional invitation message.</summary>
     public string? Message { get; set; }
 
+    /// <summary>Automatic e-mail reminder cadence for the envelope: <see cref="ReminderCadences.Daily"/>, <see cref="ReminderCadences.Weekly"/>, or <see langword="null"/> for none.</summary>
+    public string? Reminder { get; set; }
+
     /// <summary>One to twenty distinct existing signers. Every signer must occur on a document; envelopes have no signing steps.</summary>
     public required IReadOnlyList<EnvelopeSignerRequest> Signers { get; set; }
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.1.0] - 2026-12-08
+
+### Added
+
+- Daily or weekly automatic reminders for assignment, envelope, scheduled-send, and upload-helper
+  requests, plus signer opt-out with `Signers.StopRemindersAsync`.
+- `Documents.DeleteIfUnassignedAsync` for atomic cleanup without cancelling a document that gained
+  an assignment.
+- Template uploaded-file renaming through `UpdateTemplateRequest.DocumentName`.
+
+### Fixed
+
+- Assignment copy recipients are sent with the `copy_receiver_ids` request key.
+- Completed signatures retain the images captured at signing; later uploads apply only to future
+  signatures.
+
 ## [3.0.1] - 2026-12-02
 
 ### Changed

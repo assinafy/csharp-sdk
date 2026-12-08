@@ -10,7 +10,7 @@ public sealed class SignatureResource : BaseResource
         : base(http, authenticate: authenticate) { }
 
     /// <summary><c>POST /signature?signer-access-code={code}&amp;type={type}</c> — upload the signer's signature or initial image, a PNG or JPEG.</summary>
-    /// <remarks>One image per type is stored on the signer and used for all of their documents: an upload replaces the previous one, and documents signed but not yet certificated get the new image. An image larger than 1000 px on a side is scaled down to fit.</remarks>
+    /// <remarks>One image per type is stored on the signer. An upload replaces it for future signatures; a completed signature keeps the images stored when it completed, so a later upload does not change an already signed document. An image larger than 1000 px on a side is scaled down to fit.</remarks>
     /// <param name="imageStream">Nonblank PNG or JPEG image data to upload. The SDK leaves this caller-owned stream open.</param>
     /// <param name="signerAccessCode">The signer's access code authorizing the upload.</param>
     /// <param name="type">Which image to upload; one of the <see cref="SignatureImageTypes"/> values (<c>signature</c> or <c>initial</c>). Defaults to <c>signature</c>.</param>
@@ -32,7 +32,7 @@ public sealed class SignatureResource : BaseResource
             cancellationToken);
 
     /// <summary><c>POST /signature?signer-access-code={code}&amp;type={type}&amp;reuse={reuse}</c> — upload a signature or initial image, a PNG or JPEG, and choose whether it may be reused.</summary>
-    /// <remarks>One image per type is stored on the signer and used for all of their documents: an upload replaces the previous one, and documents signed but not yet certificated get the new image. An image larger than 1000 px on a side is scaled down to fit.</remarks>
+    /// <remarks>One image per type is stored on the signer. An upload replaces it for future signatures; a completed signature keeps the images stored when it completed, so a later upload does not change an already signed document. An image larger than 1000 px on a side is scaled down to fit.</remarks>
     /// <param name="imageStream">Nonblank PNG or JPEG image data to upload. The SDK leaves this caller-owned stream open.</param>
     /// <param name="signerAccessCode">The signer's access code authorizing the upload.</param>
     /// <param name="reuse">Whether the uploaded image may be reused in future signing processes.</param>

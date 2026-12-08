@@ -64,6 +64,9 @@ public sealed class UploadAndRequestSignaturesOptions
     /// <summary>Optional assignment expiration as an ISO-8601 date-time string; no expiration by default.</summary>
     public string? ExpiresAt { get; set; }
 
+    /// <summary>Automatic e-mail reminder cadence: <see cref="ReminderCadences.Daily"/>, <see cref="ReminderCadences.Weekly"/>, or <see langword="null"/> for none.</summary>
+    public string? Reminder { get; set; }
+
     /// <summary>Optional existing signer IDs that receive a copy of the assignment.</summary>
     public string[]? CopyReceivers { get; set; }
 

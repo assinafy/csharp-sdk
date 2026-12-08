@@ -90,11 +90,11 @@ public sealed class TemplateResource : BaseResource
     }
 
     /// <summary>
-    /// <c>PUT /accounts/{account_id}/templates/{template_id}</c> — update a template's display name
-    /// and/or default invitation message. Properties left <see langword="null"/> are omitted.
+    /// <c>PUT /accounts/{account_id}/templates/{template_id}</c> — update a template's display name,
+    /// uploaded file name, and/or default invitation message. Properties left <see langword="null"/> are omitted.
     /// </summary>
     /// <param name="templateId">Template to update.</param>
-    /// <param name="request">New name and/or default invitation message.</param>
+    /// <param name="request">New display name, uploaded file name, and/or default invitation message.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The updated template, including its status, pages, roles, and tags.</returns>
