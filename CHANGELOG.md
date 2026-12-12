@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.2.0] - 2026-12-12
+
+### Added
+
+- Workspace teams, membership, credential visibility, team OAuth scopes and document and envelope filing.
+- Workspace identity, subscription type and features, signer language selection and user language.
+- Immediate collect assignments can infer signers from fields. Assignment expiration accepts Unix seconds.
+
+### Fixed
+
+- Assignment creation rejects duplicate signers, invalid signing order and missing collect placements.
+- Signature requests reject incompatible verification, notification and embedding choices before sending.
+- OAuth authorization and code exchange require an absolute HTTPS callback without a fragment.
+
 ## [3.1.0] - 2026-12-08
 
 ### Added

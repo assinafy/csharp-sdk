@@ -194,6 +194,7 @@ public sealed class AccountResource : BaseResource
         var id = AccountId(accountId);
         return CallVoidAsync($"accounts/{id}/logo", HttpMethod.Delete, cancellationToken: cancellationToken);
     }
+
     /// <summary><c>GET /accounts/{accountId}?expand=signing_features</c> — read the workspace and the signing features its plan allows.</summary>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -202,10 +203,22 @@ public sealed class AccountResource : BaseResource
         CallAsync<Account>($"accounts/{AccountId(accountId)}?expand=signing_features", HttpMethod.Get,
             cancellationToken: cancellationToken);
 
+    /// <summary><c>GET /accounts/{accountId}/customer</c> — read the workspace identity. Owners only, unavailable to OAuth apps. Unsaved fields are null.</summary>
+    public Task<AccountIdentity> GetIdentityAsync(string? accountId = null, CancellationToken cancellationToken = default) =>
+        CallAsync<AccountIdentity>($"accounts/{AccountId(accountId)}/customer", HttpMethod.Get, cancellationToken: cancellationToken);
+
+    /// <summary><c>PUT /accounts/{accountId}/customer</c> — save the full identity initially or update selected fields. Owners only, unavailable to OAuth apps.</summary>
+    public Task<AccountIdentity> UpdateIdentityAsync(UpdateAccountIdentityRequest request,
+        string? accountId = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return CallAsync<AccountIdentity>($"accounts/{AccountId(accountId)}/customer", HttpMethod.Put, request, cancellationToken);
+    }
+
     /// <summary><c>GET /accounts/{accountId}/usage</c> — read plan and allowance balances, without prices or payments. Third-party OAuth applications receive 403.</summary>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The plan name, next document renewal date and balances.</returns>
+    /// <returns>The subscription type, included features, plan name, next document renewal date and balances.</returns>
     public Task<AccountUsage> GetUsageAsync(string? accountId = null, CancellationToken cancellationToken = default) =>
         CallAsync<AccountUsage>($"accounts/{AccountId(accountId)}/usage", HttpMethod.Get,
             cancellationToken: cancellationToken);

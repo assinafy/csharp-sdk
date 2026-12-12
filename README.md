@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.1.0
+dotnet add package Assinafy.Sdk --version 3.2.0
 ```
 
 ## Cliente e credenciais
@@ -24,7 +24,6 @@ using var client = new AssinafyClient(new AssinafyClientOptions
 {
     ApiKey = Environment.GetEnvironmentVariable("ASSINAFY_API_KEY"),
     AccountId = Environment.GetEnvironmentVariable("ASSINAFY_ACCOUNT_ID"),
-    BaseUrl = "https://sandbox.assinafy.com.br/v1", // omita em produção
 });
 ```
 
@@ -55,7 +54,8 @@ await using var pdf = File.OpenRead("contrato.pdf");
 var documento = await client.Documents.UploadAsync(pdf, "contrato.pdf");
 documento = await client.Documents.WaitUntilReadyAsync(documento.Id);
 
-var signatario = await client.Signers.CreateAsync(new CreateSignerRequest
+var signatario = await client.Signers.FindByEmailAsync("joao@example.com")
+    ?? await client.Signers.CreateAsync(new CreateSignerRequest
 {
     FullName = "João da Silva",
     Email = "joao@example.com",
@@ -78,14 +78,27 @@ var pedido = new CreateAssignmentRequest
 };
 
 var custo = await client.Assignments.EstimateCostAsync(documento.Id, pedido);
-if (!custo.HasSufficientResources)
-    throw new InvalidOperationException(custo.BlockingReason);
+if (!custo.HasSufficientResources || custo.TotalCredits > 0)
+    throw new InvalidOperationException(custo.BlockingReason ?? "Custo acima do limite.");
 
 var assignment = await client.Assignments.CreateAsync(documento.Id, pedido);
-// Guarde assignment.SigningUrls ou deixe a Assinafy entregar os convites.
 ```
 
-`AssignmentMethods.Virtual` cobre assinatura remota; `Collect` exige `Entries` posicionando campos.
+Após o evento `document_ready`, confirme o estado e baixe o PDF certificado com o ID salvo.
+
+```csharp
+var concluido = await client.Documents.GetAsync(documento.Id);
+if (concluido.Status == "certificated")
+{
+    var arquivo = await client.Documents.DownloadAsync(concluido.Id);
+    await File.WriteAllBytesAsync("contrato-assinado.pdf", arquivo);
+}
+```
+
+`AssignmentMethods.Virtual` cobre assinatura remota; `Collect` exige `Entries` com campos e `DisplaySettings`.
+No envio imediato com `Collect`, os campos identificam os signatários. Cada signatário listado deve
+ter um campo. Para estimar e agendar, informe `Signers`. Use `ExpiresAt` (data ou instante ISO 8601)
+ou `ExpiresAtUnixSeconds` (zero para nenhum vencimento).
 `UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
 divergentes geram `ValidationException`). Não é transacional: recursos já criados permanecem.
 
@@ -104,9 +117,16 @@ Assignments e envelopes aceitam `ReminderCadences.Daily` ou `Weekly`; o signatá
 | `SignerChannels.DigitalCertificate` | Certificado ICP-Brasil A1/A3 via Web PKI; assignment `virtual` |
 
 Rotas do signatário recebem somente `signerAccessCode`; a credencial da workspace nunca é enviada.
-Carregue a sessão com `Signing.GetAsync`, confirme dados/termos com `Signers.ConfirmDataAsync`, valide
-OTP com `Signers.VerifyAsync` e assine com `Signing.SignAsync` (campos em `collect`, lista vazia em
+Antes da verificação, `Signers.SetLanguageAsync(codigo, "en")` salva o idioma da página e das mensagens
+na workspace. A API aceita `pt-BR` e `en` e normaliza variantes regionais.
+Confirme dados/termos com `Signers.ConfirmDataAsync`. No fluxo com OTP, valide o código com
+`Signers.VerifyAsync` antes de abrir o documento com `Signing.GetAsync`. Em `collect`, salve as imagens de
+assinatura e rubrica antes de assinar. Envie os valores com `Signing.SignAsync` (campos em `collect`, lista vazia em
 `virtual`). `Signing.DeclineAsync` registra a recusa. Código ausente ou vazio falha antes da rede.
+
+Em `SigningUrls`, o link de e-mail permite solicitar outro convite e não dá acesso ao documento.
+WhatsApp e assinatura incorporada retornam URL nula. Os eventos `signature_request_delivered`
+e `signature_request_opened` indicam entrega e abertura. Uma abertura não comprova assinatura.
 
 Na biometria, obtenha consentimento explícito antes de `Signing.StartIdentityVerificationAsync`. Abra a URL completa, inclusive o fragmento, sem log ou
 armazenamento no navegador. `InReview` permite assinar, mas mantém o documento em
@@ -122,7 +142,7 @@ rotas existem somente em produção. O artefato `pades` existe quando a assinatu
 
 Use OAuth para conectar workspaces de outras pessoas. Gere `state` e um par PKCE S256 novo com
 `OAuthResource.CreateState()` e `CreatePkcePair()`, monte a URL com `BuildAuthorizationUrl` e abra-a
-como navegação completa. No retorno, valide `state` e `iss`, trate `error`, consuma o código uma vez
+como navegação completa. Registre o retorno HTTPS exato, sem fragmento. No retorno, valide `state` e `iss`, trate `error`, consuma o código uma vez
 com `OAuth.ExchangeCodeAsync` e confira os escopos concedidos. Aplicativos públicos/móveis omitem
 `ClientSecret`; confidenciais o guardam somente no servidor.
 
@@ -171,15 +191,30 @@ O original exige `Signing.DownloadOriginalAsync` e código; cópias certificadas
 com o token da mensagem. `SendCertifiedCopyAsync` solicita nova entrega. `Accounts.GetUsageAsync` informa saldos.
 O [guia completo](README.en.md) cobre cancelamento, notificações, preferências push e payloads.
 
-`ScheduledSends` agenda assignments/envelopes; `SignerRef.SignAs` usa `SignerCapacities`. `Documents.CancelAsync`
+Em planos pagos ou contratos ativos, `ScheduledSends` agenda assignments e envelopes. `SignerRef.SignAs` usa `SignerCapacities`. `Documents.CancelAsync`
 cancela um documento pendente e o mantém. `Documents.SetWatchersAsync` define observadores e `Assignments.GetNotificationHistoryAsync`
 lê entrega/abertura. Veja o [guia inglês](README.en.md#scheduled-sends-watchers-and-delivery-status) e os [payloads](docs/API.md).
+
+## Equipes e identidade da workspace
+
+Consulte `Accounts.GetUsageAsync` para ler `Type`, `Features` e saldos. O proprietário consulta e
+salva os dados cadastrais com `Accounts.GetIdentityAsync` e `UpdateIdentityAsync` usando chave de API.
+No primeiro envio, informe nome, CPF/CNPJ, telefone, e-mail e endereço com rua, número, bairro e CEP.
+
+Liste equipes com `Teams.ListAsync` (`teams:read`). Proprietários gerenciam equipes e membros com
+`teams:write`. Para restringir o acesso desde a criação, use `Documents.UploadToTeamAsync` ou
+`TeamId` nas opções do template ou do fluxo de envio. `Documents.SetTeamAsync` muda a equipe de
+um documento avulso. Para um envelope inteiro, use `Envelopes.SetTeamAsync`. Somente proprietários
+podem passar `null` para tornar os documentos visíveis a toda a workspace.
+Veja [visibilidade e permissões](README.en.md#teams-and-workspace-identity).
 
 ## Outros recursos e erros
 
 `Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users` e `Signatures`
-seguem o mesmo padrão tipado. Contratos usam `updated_at` para concorrência otimista e não devem ser
-reenviados automaticamente. A matriz de 148 operações, payloads completos, OAuth, webhooks e as
+seguem o mesmo padrão tipado. Após o upload, use `Contracts.SetAsync` para definir os termos.
+Isso não inicia a assinatura. Leia com `Contracts.GetAsync` e envie o `updated_at` recebido nas
+alterações. Se receber `409 ContractChanged`, leia novamente antes de decidir o que alterar.
+A matriz de 162 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,

@@ -16,6 +16,99 @@ public sealed class AssignmentResourceTests
         => new(FakeHttpMessageHandler.CreateClient(handler), defaultAccountId);
 
     [Fact]
+    public async Task Collect_CanInferFieldOwnersOnlyOnImmediateCreation()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/documents/doc/assignments";
+        handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(new { id = "a" }));
+        using var client = new AssinafyClient(new AssinafyClientOptions { ApiKey = "example" }, FakeHttpMessageHandler.CreateClient(handler));
+        var request = new CreateAssignmentRequest
+        {
+            Method = AssignmentMethods.Collect,
+            ExpiresAtUnixSeconds = 2100000000,
+            Entries = [new()
+            {
+                PageId = "page",
+                Fields = [new()
+                {
+                    FieldId = "field", SignerId = "owner",
+                    DisplaySettings = new() { Left = 1, Top = 1, Width = 60, Height = 20, FontSize = 12 },
+                }],
+            }],
+        };
+        await client.Assignments.CreateAsync("doc", request);
+        await Assert.ThrowsAsync<ValidationException>(() => client.ScheduledSends.ScheduleAssignmentAsync("doc", request, DateTimeOffset.UtcNow.AddDays(1)));
+        request.Signers = ["other"];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Assignments.CreateAsync("doc", request));
+        request.Signers = ["owner"];
+        request.Entries[0].Fields[0].DisplaySettings = null;
+        await Assert.ThrowsAsync<ValidationException>(() => client.Assignments.CreateAsync("doc", request));
+        request.Entries = [];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Assignments.CreateAsync("doc", request));
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.TryGetProperty("signers", out _).Should().BeFalse();
+        body.RootElement.GetProperty("entries")[0].GetProperty("fields")[0].GetProperty("signer_id").GetString().Should().Be("owner");
+        body.RootElement.GetProperty("expires_at").GetInt64().Should().Be(2100000000);
+    }
+
+    [Fact]
+    public void Create_RejectsAmbiguousSignersAndExpirations()
+    {
+        Assert.Throws<ValidationException>(() => AssignmentResource.BuildPayload(new() { SignerIds = ["abc", "ABC "] }));
+        Assert.Throws<ValidationException>(() => AssignmentResource.BuildPayload(new() { Signers = [new() { Id = "a", Step = 0 }] }));
+        Assert.Throws<ValidationException>(() => AssignmentResource.BuildPayload(new()
+        {
+            Signers = ["a"],
+            ExpiresAt = "2028-01-01",
+            ExpiresAtUnixSeconds = 0,
+        }));
+    }
+
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(1, 3)]
+    [InlineData(1, 1)]
+    [InlineData(null, null)]
+    public void CertificateSigner_RequiresItsOwnContiguousStep(int? first, int? second)
+    {
+        var request = new CreateAssignmentRequest
+        {
+            Signers = [new() { Id = "a", Step = first, VerificationMethod = SignerChannels.DigitalCertificate },
+                new() { Id = "b", Step = second }],
+        };
+        Assert.Throws<ValidationException>(() => AssignmentResource.BuildPayload(request));
+    }
+
+    [Theory]
+    [InlineData("Email", "Whatsapp", false)]
+    [InlineData("Whatsapp", "Email", false)]
+    [InlineData("DigitalCertificate", "Email", true)]
+    [InlineData("IdDocumentFaceMatchBasic", "Whatsapp", true)]
+    [InlineData("Email", "Email", false, "Whatsapp")]
+    public async Task IncompatibleMethods_AreRejectedBeforeSending(string verification, string channel, bool embedded, string? extra = null)
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var client = new AssinafyClient(new AssinafyClientOptions { ApiKey = "example", AccountId = "a" }, FakeHttpMessageHandler.CreateClient(handler));
+        string[] channels = extra is null ? [channel] : [channel, extra];
+        var request = new CreateAssignmentRequest
+        {
+            Signers = [new() { Id = "s", VerificationMethod = verification, Embedded = embedded, NotificationMethods = channels }],
+        };
+        await Assert.ThrowsAsync<ValidationException>(() => client.Assignments.CreateAsync("doc", request));
+        await Assert.ThrowsAsync<ValidationException>(() => client.Assignments.EstimateCostAsync("doc", request));
+        await Assert.ThrowsAsync<ValidationException>(() => client.Documents.CreateFromTemplateAsync("template",
+            [new() { Id = "s", RoleId = "r", VerificationMethod = verification, Embedded = embedded, NotificationMethods = channels }]));
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(new()
+        {
+            Name = "Envelope",
+            Documents = [new() { Id = "d", SignerIds = ["s"] }],
+            Signers = [new() { Id = "s", VerificationMethod = verification, Embedded = embedded, NotificationMethods = channels }],
+        }));
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public void BuildPayload_NormalisesStringSignerIds()
     {
         var body = AssignmentResource.BuildPayload(new CreateAssignmentRequest

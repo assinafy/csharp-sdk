@@ -40,6 +40,9 @@ public sealed class UploadAndRequestSignaturesSigner
 /// </summary>
 public sealed class UploadAndRequestSignaturesOptions
 {
+    /// <summary>File under this team at creation. Omit for workspace-wide visibility.</summary>
+    public string? TeamId { get; set; }
+
     /// <summary>Maximum credits for assignment creation; zero permits only free operations. Uploads and signer creation still precede this check.</summary>
     public decimal? MaxTotalCredits { get; set; }
 

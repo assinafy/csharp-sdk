@@ -39,15 +39,16 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 25. [Envelopes](#envelopes)
 26. [Embedded signing](#embedded-signing)
 27. [Scheduled sends, watchers and delivery status](#scheduled-sends-watchers-and-delivery-status)
+28. [Teams and workspace identity](#teams-and-workspace-identity)
 
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.1.0
+dotnet add package Assinafy.Sdk --version 3.2.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
-Contributors use the .NET SDK pinned in [`global.json`](global.json) (10.0.404).
+Contributors use the .NET SDK pinned in [`global.json`](global.json) (10.0.405).
 
 ## Credentials and environments
 
@@ -161,7 +162,7 @@ using an API key.
 The flow spans two hosts on purpose: the approval page belongs to the authorization server
 (`https://auth.assinafy.com.br`), while every call your code makes — the token exchange included —
 belongs to this API. Register the application under **Integrations → OAuth apps** in the
-Assinafy app; redirect URIs must be `https://` and are matched character for character, so
+Assinafy app; redirect URIs must use HTTPS without a fragment and match character for character, so
 `…/callback` and `…/callback/` are different URIs.
 
 ### 1. Start the connection
@@ -342,6 +343,8 @@ await oauth.OAuth.RevokeAsync(new OAuthRevokeRequest
 | `TemplatesRead` | `templates:read` | Read templates |
 | `TemplatesWrite` | `templates:write` | Create and change templates |
 | `AccountRead` | `account:read` | Read the workspace profile, theme, logo, and webhook subscription |
+| `TeamsRead` | `teams:read` | List workspace teams |
+| `TeamsWrite` | `teams:write` | Manage teams, membership and bulk filing as a workspace owner |
 | `WebhooksWrite` | `webhooks:write` | Configure and deactivate the workspace webhook subscription |
 | `OpenId` | `openid` | Receive an `id_token` identifying the user |
 | `Profile` | `profile` | Read the user's name |
@@ -349,8 +352,7 @@ await oauth.OAuth.RevokeAsync(new OAuthRevokeRequest
 | `OfflineAccess` | `offline_access` | Receive a refresh token |
 
 Request the minimum: the user approves everything or nothing, and `documents:write` can spend the
-workspace's notification credits. Billing, workspace membership, credentials, and administration are
-never reachable with an OAuth token, whatever its scopes.
+workspace's notification credits. OAuth apps cannot change workspace membership, billing or credential visibility.
 
 ### OpenID Connect and discovery
 
@@ -623,19 +625,20 @@ await using var pdf = File.OpenRead("contract.pdf");
 var document = await client.Documents.UploadAsync(pdf, "contract.pdf");
 document = await client.Documents.WaitUntilReadyAsync(document.Id);
 
-// 3. Create the signer.
-var signer = await client.Signers.CreateAsync(new CreateSignerRequest
+// 3. Reuse an existing contact with the same email.
+var signer = await client.Signers.FindByEmailAsync("john@example.com")
+    ?? await client.Signers.CreateAsync(new CreateSignerRequest
 {
     FullName = "John Doe",
     Email = "john@example.com",
 });
 
-// 4. Request the signature. This sends the invitation.
-var assignment = await client.Assignments.CreateAsync(document.Id, new CreateAssignmentRequest
+// 4. Check the cost, then send the invitation.
+var request = new CreateAssignmentRequest
 {
+    MaxTotalCredits = 0,
     Method = AssignmentMethods.Virtual,
     Message = "Please review and sign.",
-    Reminder = ReminderCadences.Weekly,
     Signers =
     [
         new SignerRef
@@ -645,9 +648,11 @@ var assignment = await client.Assignments.CreateAsync(document.Id, new CreateAss
             NotificationMethods = [SignerChannels.Email],
         },
     ],
-});
-
-// assignment.SigningUrls carries a per-signer link if you would rather deliver it yourself.
+};
+var estimate = await client.Assignments.EstimateCostAsync(document.Id, request);
+if (!estimate.HasSufficientResources || estimate.TotalCredits > 0)
+    throw new InvalidOperationException(estimate.BlockingReason ?? "Credit ceiling exceeded.");
+var assignment = await client.Assignments.CreateAsync(document.Id, request);
 
 // 5. Wait for signing to finish, then download the certified PDF.
 using var deadline = new CancellationTokenSource(TimeSpan.FromHours(1));
@@ -656,6 +661,8 @@ do
 {
     await Task.Delay(TimeSpan.FromSeconds(10), deadline.Token);
     completed = await client.Documents.GetAsync(document.Id, deadline.Token);
+    if (completed.Status is "failed" or "expired" or "rejected_by_user" or "rejected_by_signer")
+        throw new InvalidOperationException(completed.Status);
 }
 while (!string.Equals(completed.Status, "certificated", StringComparison.OrdinalIgnoreCase));
 
@@ -712,7 +719,11 @@ reject every other method before transport with `ValidationException.Code` set t
 `digital_certificate_requires_virtual`. A template with any placed field produces a `collect`
 assignment, so do not use `DigitalCertificate` for that template's signers.
 
-A collect assignment needs an entry per page describing which signer fills which field:
+Each collect field needs a page, signer, field ID and display settings. An immediate request can
+omit `Signers` to infer contacts from fields. List a contact at most once to override defaults,
+and give every listed signer a field. Estimates and scheduled sends require explicit signers.
+Set either `ExpiresAt` (ISO date or date-time) or `ExpiresAtUnixSeconds` (zero for no expiration).
+A date alone ends at 23:59 UTC. The latest allowed expiration is 2106-02-07T06:28:15Z.
 
 ```csharp
 var collect = await client.Assignments.CreateAsync(document.Id, new CreateAssignmentRequest
@@ -750,7 +761,11 @@ EntriesFactory = signerIds =>
     new AssignmentEntry
     {
         PageId = pageId,
-        Fields = [new AssignmentEntryField { SignerId = signerIds[0], FieldId = fieldId }],
+        Fields = [new AssignmentEntryField
+        {
+            SignerId = signerIds[0], FieldId = fieldId,
+            DisplaySettings = new() { Left = 100, Top = 640, Width = 220, Height = 40, FontSize = 12 },
+        }],
     },
 ],
 ```
@@ -962,6 +977,14 @@ continue. The same property on `CreateEnvelopeRequest` applies once to the whole
 
 ## The signer-facing flow
 
+An email entry in `SigningUrls` lets the recipient request the invitation again. It cannot open the
+document. WhatsApp-only and embedded signers have a null URL. Read-only members may receive no entries.
+
+Before verification, call `await client.Signers.SetLanguageAsync(signerAccessCode, "en-US")`
+to save the signer's preferred language for this workspace. The response exposes the normalized
+`Language` (`en` or `pt-BR`). Later signing pages and messages use it. `Signer.Language` and
+`UserProfile.Language` are null until chosen. This signer call sends only the access code.
+
 These endpoints belong to the person signing, not to your workspace. They authenticate with the
 per-assignment **signer access code** carried in the signing link, and the SDK deliberately does
 **not** attach your API key or bearer token to any of them.
@@ -970,45 +993,43 @@ Implement them when you host the signing experience yourself; skip the whole sec
 Assinafy notify signers and host the signing page.
 
 ```csharp
-// Load everything the signer needs.
-var toSign = await client.Signing.GetAsync(signerAccessCode);
+// Use the contact details and terms acceptance confirmed by this signer.
 var profile = await client.Signers.GetSelfAsync(signerAccessCode);
-
-// Record acceptance of the terms.
-await client.Signers.AcceptTermsAsync(signerAccessCode);
-
-// Optional link action: stop automatic reminders for this request or envelope.
-await client.Signers.StopRemindersAsync(signerAccessCode);
-
-// Verify a one-time code delivered by email or WhatsApp.
-await client.Signers.VerifyAsync(signerAccessCode, verificationCode);
-
-// Virtual assignments require confirmed signer data before signing; otherwise the API returns 400.
 await client.Signers.ConfirmDataAsync(documentId, signerAccessCode, new ConfirmSignerDataRequest
 {
-    Email = "john@example.com",
+    Email = profile.Email,
     HasAcceptedTerms = true,
 });
+await client.Signers.VerifyAsync(signerAccessCode, verificationCode);
+var toSign = await client.Signing.GetAsync(signerAccessCode);
+if (toSign.IsSignerAccessClosed == true || toSign.Assignment is null)
+    throw new InvalidOperationException("Signing is unavailable.");
 
-// For collect, select an item from toSign.Assignment.Items.
-var item = toSign.Assignment!.Items[0];
-await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode,
-[
-    new SignAssignmentValue
-    {
-        ItemId = item.Id,
-        FieldId = item.Field!.Id,
-        PageId = item.Page!.Id,
-        Value = "John Doe",
-    },
-]);
-
-// For virtual, there are no fields: send an empty list after confirming data.
-// await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode, []);
-
-// Or decline, with a reason.
-await client.Signing.DeclineAsync(documentId, assignmentId, signerAccessCode, "Wrong counterparty");
+// This example handles a virtual request or a single text field.
+if (toSign.Assignment.Method == AssignmentMethods.Virtual)
+{
+    await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode, []);
+}
+else
+{
+    var item = toSign.Assignment.Items.Single();
+    await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode,
+    [
+        new SignAssignmentValue
+        {
+            ItemId = item.Id,
+            FieldId = item.Field!.Id,
+            PageId = item.Page!.Id,
+            Value = "John Doe",
+        },
+    ]);
+}
 ```
+
+Use `Signers.AcceptTermsAsync` for separate acceptance. Only call `Signers.StopRemindersAsync`
+on request. If the signer declines, call `Signing.DeclineAsync` with their reason instead of signing.
+Collect signing requires stored signature and initials images. Verify the one-time code before
+loading the document. Handle `409 DocumentNotReady` with backoff and stop on `409 DocumentClosed`.
 
 `ConfirmDataAsync` confirms contact details and accepted terms and returns no data. Set the
 signer's name and CPF/CNPJ with workspace `Signers.CreateAsync` or `Signers.UpdateAsync` before
@@ -1484,7 +1505,8 @@ registered origins. Keep API credentials and signer access codes out of the embe
 allowed `sign_as` values are the `SignerCapacities` constants.
 
 Upload and wait for the document, create or reuse its contacts, then estimate a normal assignment
-or envelope before scheduling it. Scheduling sends no invitation and charges nothing. The due
+or envelope before scheduling it. Creating a schedule requires an active paid plan or contract.
+Otherwise the API returns `403 PlanRestricted`. Scheduling sends no invitation and charges nothing. The due
 job checks every five minutes and repeats membership, plan, document and balance validation as
 the scheduling member. A failed send charges nothing and emails that member, or the workspace
 owners if the member has left.
@@ -1522,6 +1544,9 @@ ceiling; a refusal leaves the send pending. `CancelAsync` accepts only pending s
 operation is retried. `ScheduledSend.Status` is pending, processing, sent, cancelled or failed;
 sent means assignment/envelope creation succeeded and invitations were queued.
 
+For document or envelope activities, sort by `event` or `-event` for event names and by `id` or
+`-id` for chronological order. The default is newest first.
+
 Set `SignerRef.SignAs` when creating an assignment (also accepted by the upload helper). The
 capacity is fixed at creation and defaults to `Sign`; it records the sender's statement on the
 certificate page without verifying authority. Envelope and template signer inputs do not accept it.
@@ -1540,7 +1565,8 @@ notifications without a signing link or file. Set the list before closing the do
 contacts are omitted from reads. Watcher routes accept API keys/user sessions, not third-party OAuth.
 `SignerNotificationHistory.NotificationHistory` includes nullable `DeliveredAt` and `OpenedAt`
 ISO timestamps. Email records its first delivery/open/click; WhatsApp records the latest delivery/read.
-An open is a delivery hint, not proof that someone read or signed. Envelope reminder estimates
+Subscribe to `signature_request_delivered` and `signature_request_opened` for updates.
+An open does not prove that someone read or signed. Envelope reminder estimates
 charge each method once across the envelope and do not check whether a reminder can currently send.
 
 ## Webhooks
@@ -1657,6 +1683,45 @@ object deleted before delivery retains its deletion-time fields with empty relat
 subject contains only `type`. `assignment_created` and `document_metadata_ready` have no guaranteed
 ordering, and unknown fields are forward-compatible additions. The event catalog and delivery
 contract are in [docs/API.md](docs/API.md#webhook-payloads).
+
+## Teams and workspace identity
+
+Use `Accounts.GetUsageAsync()` to read the subscription `Type` (`plan` or `custom_contract`) and
+`Features` (ID, code and name). A plan without Teams rejects creation, membership additions and
+filing under a team with `403 PlanRestricted`. Existing teams continue to restrict visibility.
+Owners see all documents. A `team` filing is visible to the team's members, a `sender` filing
+to its sender, and an unfiled document to the whole workspace. Hidden documents are absent from
+lists and return 404 on direct reads.
+
+```csharp
+var teams = await client.Teams.ListAsync();
+var legal = teams.Single(t => t.Name == "Legal");
+await using var file = File.OpenRead("contract.pdf");
+var uploaded = await client.Documents.UploadToTeamAsync(file, "contract.pdf", legal.Id);
+var ready = await client.Documents.WaitUntilReadyAsync(uploaded.Id);
+```
+
+For templates or the combined upload helper, set `TeamId` on the options before sending. Filing
+at creation avoids an interval of workspace-wide access. Use `Documents.SetTeamAsync` to move a
+standalone document or `Envelopes.SetTeamAsync` for an envelope and all its documents. Only owners
+can clear the team with null. A scheduled send uses the scheduling member's own access.
+
+Owners use `Teams.CreateAsync` and `UpdateAsync` with a `TeamRequest` (name up to 64 characters
+and visibility), then `AddMembersAsync` or `RemoveMemberAsync` with workspace user IDs.
+`MoveAsync` moves all contents. `DeleteAsync` refuses a nonempty team with 409.
+`MoveAndDeleteAsync` moves the contents and deletes the team in one request. **A null destination
+makes all moved documents and envelopes visible to everyone in the workspace.**
+
+With an owner's API key, `Teams.GetCredentialReachAsync` reads access for a member's existing
+credentials. `UpdateCredentialReachAsync` takes `ApiKeyWorkspaceWide` and a map of grant IDs
+to booleans in `OAuthGrants`. True grants access to every team, false restores the member's
+own visibility, and omitted settings stay unchanged. These operations never issue credentials.
+OAuth apps cannot access these settings and receive an empty credentials list when adding members.
+
+Owners use `Accounts.GetIdentityAsync()` and `Accounts.UpdateIdentityAsync(request)` with an
+API key. Before the first save, identity fields are null. Supply `Name`, `TaxpayerId` (CPF or
+CNPJ), `PhoneNumber`, `Email` and an `Address` with `Line1`, `HouseNumber`, `Neighborhood` and
+`PostalCode` on the first save. Later calls accept partial changes.
 
 ## Accounts and users
 
@@ -1777,7 +1842,7 @@ channels or incompatible combinations return 400. Use the cost estimate for the 
 **Notification sender** (`AccountNotificationSenderTypes`) — `User`, `Account`.
 
 **OAuth scopes** (`OAuthScopes`) — `documents:read`, `documents:write`, `templates:read`,
-`templates:write`, `account:read`, `webhooks:write`, `openid`, `profile`, `email`, `offline_access`. See
+`templates:write`, `account:read`, `teams:read`, `teams:write`, `webhooks:write`, `openid`, `profile`, `email`, `offline_access`. See
 [OAuth 2.1 for multi-workspace apps](#oauth-21-for-multi-workspace-apps).
 
 Document status codes are not fixed constants; retrieve the live list, with each status's deletion
@@ -1840,7 +1905,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 148 production operations with request and response payloads, error bodies,
+  signature, and all 162 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

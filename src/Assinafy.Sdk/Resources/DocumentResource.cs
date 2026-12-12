@@ -42,17 +42,32 @@ public sealed class DocumentResource : BaseResource
     /// <param name="accountId">Workspace account to upload into; falls back to the client default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The uploaded document and its initial processing state.</returns>
-    public async Task<DocumentDetails> UploadAsync(
+    public Task<DocumentDetails> UploadAsync(
         Stream fileStream,
         string fileName,
         string? accountId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        UploadCoreAsync(fileStream, fileName, null, accountId, cancellationToken);
+
+    /// <summary><c>POST /accounts/{accountId}/documents</c> — upload a PDF or Office document directly into a team. Requires Teams and membership or ownership. The stream stays open.</summary>
+    public Task<DocumentDetails> UploadToTeamAsync(Stream fileStream, string fileName, string teamId,
+        string? accountId = null, CancellationToken cancellationToken = default) =>
+        UploadCoreAsync(fileStream, fileName, RequireId(teamId, "Team ID"), accountId, cancellationToken);
+
+    /// <summary><c>PUT /documents/{documentId}/team</c> — file a document under a team. Only owners may pass null to make it visible workspace-wide. Move envelope documents through their envelope.</summary>
+    public Task<DocumentDetails> SetTeamAsync(string documentId, string? teamId, CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentDetails>($"documents/{PathSegment(documentId, "Document ID")}/team", HttpMethod.Put,
+            TeamResource.TeamBody(teamId), cancellationToken);
+
+    internal async Task<DocumentDetails> UploadCoreAsync(Stream fileStream, string fileName, string? teamId,
+        string? accountId, CancellationToken cancellationToken)
     {
         var contentType = ValidateUpload(fileStream, fileName, "Document", allowOffice: true);
 
         var id = AccountId(accountId);
 
         using var content = BuildUploadContent(fileStream, fileName, contentType);
+        if (teamId is not null) content.Add(new StringContent(teamId), "team_id");
 
         var result = await CallContentAsync<DocumentDetails>(
             $"accounts/{id}/documents",
@@ -420,6 +435,7 @@ public sealed class DocumentResource : BaseResource
 
         var body = new Dictionary<string, object?> { ["signers"] = BuildTemplateSigners(signers, false) };
 
+        if (options?.TeamId is not null) body["team_id"] = RequireId(options.TeamId, "Team ID");
         if (options?.Name is not null) body["name"] = options.Name;
         if (options?.Message is not null) body["message"] = options.Message;
         if (options?.ExpiresAt is not null) body["expires_at"] = options.ExpiresAt;
@@ -479,6 +495,7 @@ public sealed class DocumentResource : BaseResource
             if (signer is null || string.IsNullOrWhiteSpace(signer.RoleId))
                 throw new ValidationException("Template role ID is required.");
 
+            AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
             var payload = new Dictionary<string, object?> { ["role_id"] = signer.RoleId };
             if (!estimate)
             {

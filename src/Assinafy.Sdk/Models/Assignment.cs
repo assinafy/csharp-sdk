@@ -140,14 +140,14 @@ public sealed record AssignmentItem
     public bool Completed { get; init; }
 }
 
-/// <summary>A signer's direct signing link for an assignment.</summary>
+/// <summary>A signer's invitation recovery or embedding information.</summary>
 public sealed record SigningUrl
 {
     /// <summary>The signer this URL belongs to.</summary>
     [JsonPropertyName("signer_id")]
     public string SignerId { get; init; } = string.Empty;
 
-    /// <summary>The direct link the signer uses to open and sign the document.</summary>
+    /// <summary>Email invitation recovery page. It grants no document access. Null for WhatsApp-only and embedded signers.</summary>
     [JsonPropertyName("url")]
     public string? Url { get; init; }
 
@@ -211,7 +211,7 @@ public sealed record Assignment
     [JsonPropertyName("summary")]
     public AssignmentSummary? Summary { get; init; }
 
-    /// <summary>Direct signing links, one per signer.</summary>
+    /// <summary>Invitation recovery records for eligible signers. Omitted on read-only access.</summary>
     [JsonPropertyName("signing_urls")]
     public IReadOnlyList<SigningUrl> SigningUrls { get; init; } = [];
 }
@@ -389,7 +389,7 @@ public sealed class CreateAssignmentRequest
     /// <summary>Assignment method — one of <see cref="AssignmentMethods"/> (<c>virtual</c> to sign without input fields, or <c>collect</c> to place input fields on specific pages). <c>DigitalCertificate</c> signers require <c>virtual</c>.</summary>
     public string? Method { get; set; }
 
-    /// <summary>Signers to request, each with optional per-signer verification/notification/step settings. Required for the <c>virtual</c> method. Takes precedence over <see cref="SignerIds"/>.</summary>
+    /// <summary>Signers to request, each with optional per-signer verification/notification/step settings. Required for virtual, estimates and scheduled sends. Immediate collect requests can infer signers from placed fields. Takes precedence over <see cref="SignerIds"/>.</summary>
     public List<SignerRef>? Signers { get; set; }
 
     /// <summary>Convenience shortcut for supplying signer IDs with default settings, used only when <see cref="Signers"/> is empty.</summary>
@@ -398,8 +398,11 @@ public sealed class CreateAssignmentRequest
     /// <summary>Text included in the invitation sent to signers.</summary>
     public string? Message { get; set; }
 
-    /// <summary>Expiration as an ISO-8601 date-time string. Defaults to no expiration.</summary>
+    /// <summary>ISO 8601 date or date-time. Dates alone expire at 23:59 UTC. Omit for no expiration.</summary>
     public string? ExpiresAt { get; set; }
+
+    /// <summary>Unix seconds instead of ExpiresAt. Zero clears expiration. The latest allowed instant is 2106-02-07T06:28:15Z.</summary>
+    public long? ExpiresAtUnixSeconds { get; set; }
 
     /// <summary>Automatic e-mail reminder cadence: <see cref="ReminderCadences.Daily"/>, <see cref="ReminderCadences.Weekly"/>, or <see langword="null"/> for none.</summary>
     public string? Reminder { get; set; }

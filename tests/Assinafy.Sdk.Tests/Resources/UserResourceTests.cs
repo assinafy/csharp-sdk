@@ -16,6 +16,7 @@ public sealed class UserResourceTests
     {
         id,
         name = "API User",
+        language = "pt-BR",
         email = "user@example.com",
         telephone = (string?)null,
         government_id = "15774136604",
@@ -62,6 +63,7 @@ public sealed class UserResourceTests
             FakeHttpMessageHandler.ApiOk(User("user-1")));
 
         var result = await CreateResource(handler).GetSelfAsync();
+        result.Language.Should().Be("pt-BR");
 
         result.Id.Should().Be("user-1");
         result.Email.Should().Be("user@example.com");

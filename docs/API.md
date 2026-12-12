@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `f5be886f480e2f06885de944dd1e204c79ce94bb6d56c25adab4c554e8d2b972`
+- Snapshot SHA-256: `89fd6d4bca81eff041b5c668c44c3e35c6266fbe936784570e853baf77712592`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 148 documented production operations across 113 paths, 62 component schemas, and 35 webhook event payloads.
+- API surface: 162 documented production operations across 123 paths, 67 component schemas, and 37 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -468,6 +468,8 @@ Always send the token in the `Authorization: Bearer` header. A token sent as `X-
 | `templates:write` | Create and change templates |
 | `account:read` | Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use |
 | `webhooks:write` | Change where and which webhook events are delivered, deactivate the webhook subscription, manage webhook endpoints, get a new signing secret for one (by turning signing on or rotating it), and re-send a delivery (**Retry Webhook Dispatch**) |
+| `teams:read` | List the workspace's teams |
+| `teams:write` | Create, change (name and visibility) and delete teams, add or remove their members, and move everything a team holds to another team or to none, where the whole workspace sees it, when the user who authorized the app is an owner. How far a member's API key or app reaches is never read or set through an app |
 | `openid` | Receive an `id_token` identifying the user |
 | `profile` | Read the user's name |
 | `email` | Read the user's email and whether it is verified |
@@ -901,7 +903,7 @@ Frame events are UI hints: the signer can close the tab, lose connection or fini
 
 ### Accounts
 
-Workspace accounts: profile, logo and theme.
+Workspace accounts: profile, identity, logo and theme.
 
 ### Signers
 
@@ -917,7 +919,7 @@ Send several documents to the same signers at once. Each document keeps its own 
 
 ### Availability
 
-Creating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. Scheduling an envelope (**Schedule an envelope**, `POST /v1/accounts/{accountId}/scheduled-sends`) needs it when scheduled and again when the envelope is sent. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.
+Creating an envelope needs the Envelopes feature on the workspace's plan (added to every plan, contract and subscription when it arrived): without it, `POST /v1/accounts/{accountId}/envelopes` answers `403` with code `PlanRestricted`. Adding a document to an envelope and estimating an envelope's cost need it too; every other envelope route works for every workspace. Scheduling an envelope (**Schedule an envelope**, `POST /v1/accounts/{accountId}/scheduled-sends`) needs it when scheduled and again when the envelope is sent; scheduling also needs an active paid plan or a contract. OAuth apps create, change, cancel and delete with `documents:write` and read with `documents:read`.
 
 ### Creating
 
@@ -939,10 +941,18 @@ A signer sent with `embedded: true` signs inside your app, as on an assignment, 
 
 `PATCH /v1/accounts/{accountId}/envelopes/{envelopeId}` renames an envelope, changes its message or puts its documents in a new order (`document_ids`). Nothing is sent: the reads and every notice from then on follow the change. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/documents` adds a document to an open envelope for some of its signers, checked as on creation and charging only its digital-certificate signatures (the envelope paid for its document and its signers' notifications and identity checks), up to 20 documents at a time and 60 over its life, ones taken out included: each of them is sent the envelope's invitation again, with the link of their first invitation, now listing it (`409` with code `EnvelopeClosed` once every document is closed). No one new joins an envelope once it was sent. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` takes an open document out: it is cancelled, its people are told, and the other documents carry on (`409` with code `DocumentClosed` for a document already closed). The links sent from it keep opening the rest. `DELETE /v1/accounts/{accountId}/envelopes/{envelopeId}` deletes an envelope once every document of it is closed (`409` with code `EnvelopeOpen` before): its documents stay as ordinary documents.
 
+### Teams
+
+An envelope's documents belong to one team, or to none, and the envelope takes their team (`team_id`): a document of another team than the others, or than the envelope's when added, is refused (`400`). A member outside the team who is not an owner does not see the envelope or its documents: they answer `404` and lists leave them out. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/team` moves the envelope with its documents to another team (an owner, or its sender into a team they belong to when every document it has held, taken-out ones included, is theirs) or, for an owner, out of every team (`null`). An envelope with no team is seen by everyone in the workspace, as before. Under a `sender` team an envelope is seen whole by its sender, the documents of other senders it holds included. Scheduling takes its member's own reach, not an app's: it refuses a document outside it with `404` (for an envelope, one the app does not see either is refused as **Estimate envelope cost** refuses it, `400` with the document in `errors`). Once scheduled, a send goes at its time even if its documents move to another team or its member leaves a team since; **Send now** needs the documents in reach of whoever sends it.
+
 ### Deleting the workspace
 
 Deleting the workspace cancels its pending documents, envelopes' included, and blanks each envelope's name and message.
 
+
+### Teams
+
+Which members of a workspace see which documents and envelopes. One filed under a team is seen by its members (for a `sender` team, each by its sender only) and by owners; one with no team is seen by everyone in the workspace, as before. A document or envelope a member does not see answers `404` to them, and lists leave it out. Owners manage teams, and decide which API keys and OAuth grants see every team. On the plans that include Teams; others answer `403` with code `PlanRestricted` to creating or changing a team, adding members and filing under one, and a workspace that loses the feature keeps its teams enforced, for its owners to unwind.
 
 ### Contracts
 
@@ -1232,8 +1242,13 @@ User account endpoints.
 
 ## SDK method index
 
+The four Authentication operations in the HTTP reference cover login and password management.
+Use the Assinafy app to manage users and API keys. The SDK accepts an existing API key or an OAuth access token.
+
 | Resource | Method | Full signature | Summary |
 |---|---|---|---|
+| AccountResource | `GetIdentityAsync` | `Task<AccountIdentity> GetIdentityAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/customer — read the workspace identity. Owners only, unavailable to OAuth apps. Unsaved fields are null. |
+| AccountResource | `UpdateIdentityAsync` | `Task<AccountIdentity> UpdateIdentityAsync(UpdateAccountIdentityRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/customer — save the full identity initially or update selected fields. Owners only, unavailable to OAuth apps. |
 | AccountResource | `ListAsync` | `Task<IReadOnlyList<Account>> ListAsync(CancellationToken cancellationToken = default)` | GET /accounts — list the workspace accounts the authenticated user belongs to. |
 | AccountResource | `CreateAsync` | `Task<Account> CreateAsync(CreateAccountRequest request, CancellationToken cancellationToken = default)` | POST /accounts — create a new workspace account owned by the authenticated user. |
 | AccountResource | `GetAsync` | `Task<Account> GetAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id} — retrieve a workspace account the user belongs to. |
@@ -1267,6 +1282,8 @@ User account endpoints.
 | ContractResource | `GetRelatedWithOptionsAsync` | `Task<DocumentContract> GetRelatedWithOptionsAsync(string documentId, bool expandDocument, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/documents/{documentId}/contract/related — read the family with optional document expansion. |
 | ContractResource | `RenewAsync` | `Task<DocumentContract> RenewAsync(string documentId, IDictionary<string, object?> request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/documents/{documentId}/contract/renew — start the next term, reopening an expired contract. Terminated contracts are refused. Supply the current term or a later end_date so a repeated call cannot renew twice. The SDK never retries. |
 | ContractResource | `TerminateAsync` | `Task<DocumentContract> TerminateAsync(string documentId, IDictionary<string, object?>? request = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/documents/{documentId}/contract/terminate — close a contract and stop its lifecycle alerts. |
+| DocumentResource | `UploadToTeamAsync` | `Task<DocumentDetails> UploadToTeamAsync(Stream fileStream, string fileName, string teamId, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/documents — upload a PDF or Office document directly into a team. Requires Teams and membership or ownership. The stream stays open. |
+| DocumentResource | `SetTeamAsync` | `Task<DocumentDetails> SetTeamAsync(string documentId, string? teamId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/team — file a document under a team. Only owners may pass null to make it visible workspace-wide. Move envelope documents through their envelope. |
 | DocumentResource | `ListStatusesAsync` | `Task<IReadOnlyList<DocumentStatusInfo>> ListStatusesAsync(CancellationToken cancellationToken = default)` | GET /documents/statuses — list all possible document status codes and whether each is deletable. |
 | DocumentResource | `UploadAsync` | `Task<DocumentDetails> UploadAsync(Stream fileStream, string fileName, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/documents — upload a PDF, DOC, DOCX or ODT to a workspace. Office documents are converted to PDF. This method validates the file extension and, for seekable streams, the 25MB cap against the bytes remaining from the current position. The API enforces size for every stream and additionally enforces a 2000-page limit server-side. |
 | DocumentResource | `ListAsync` | `Task<PaginatedResult<DocumentListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/documents — list documents in the workspace with optional filters (status, method, search, sort, page, per-page). |
@@ -1304,6 +1321,7 @@ User account endpoints.
 | EmbedResource | `DeleteOriginAsync` | `Task DeleteOriginAsync(string originId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/embed-origins/{originId} — remove an allowed origin. Removing the last prevents new sessions; unavailable to OAuth applications. |
 | EmbedResource | `CreateSessionAsync` | `Task<EmbedSession> CreateSessionAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions — mint a five-minute, single-use iframe URL for an embedded signer. Requires Embed and an allowed origin; limited to 30 sessions per signer per hour. |
 | EmbedResource | `ExchangeSessionAsync` | `Task<EmbedSessionExchange> ExchangeSessionAsync(string token, string? parentOrigin = null, CancellationToken cancellationToken = default)` | Not for integrating backends. POST /embed/sessions/{token}/exchange — consume a session token and return its signer credential. Intended for Assinafy's embed page, not integrating backends. Sends no workspace credential. |
+| EnvelopeResource | `SetTeamAsync` | `Task<DocumentEnvelope> SetTeamAsync(string envelopeId, string? teamId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/envelopes/{envelopeId}/team — file the envelope and its documents together. Only owners may pass null to make them visible workspace-wide. |
 | EnvelopeResource | `ListAsync` | `Task<PaginatedResult<DocumentEnvelope>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/envelopes — list envelopes newest first, with document statuses and signers. |
 | EnvelopeResource | `CreateAsync` | `Task<DocumentEnvelope> CreateAsync(CreateEnvelopeRequest request, string? idempotencyKey = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes — send processed documents to shared signers. Requires the Envelopes plan feature. |
 | EnvelopeResource | `EstimateCostAsync` | `Task<AssignmentCostEstimate> EstimateCostAsync(CreateEnvelopeRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/envelopes/estimate-cost — validate and price an envelope without creating or charging anything. |
@@ -1340,14 +1358,15 @@ User account endpoints.
 | PublicDocumentResource | `GetDetailsAsync` | `Task<DocumentDetails> GetDetailsAsync(string documentId, CancellationToken cancellationToken = default)` | GET /public/documents/{document_id} — fetch the complete public document payload (no authentication required). |
 | PublicDocumentResource | `SendTokenAsync` | `Task SendTokenAsync(string documentId, string? email = null, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — resend a signer this document's signature request by e-mail. Sends { "channel": "email", "recipient": email } without credentials and discards the response data; see SendTokenAsync(string, SendDocumentTokenRequest, CancellationToken) for the conditions, the limit, and the returned data. |
 | PublicDocumentResource | `SendTokenAsync` | `Task<SendDocumentTokenResult> SendTokenAsync(string documentId, SendDocumentTokenRequest request, CancellationToken cancellationToken = default)` | PUT /public/documents/{document_id}/send-token — resend a signer this document's signature request by e-mail, with its existing link and, when the signer's verification method uses one, its verification code. Nothing is renewed. Public endpoint: no credentials are sent. |
-| ScheduledSendResource | `ScheduleAssignmentAsync` | `Task<ScheduledSend> ScheduleAssignmentAsync(string documentId, CreateAssignmentRequest request, DateTimeOffset sendAt, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/scheduled-sends — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries. |
-| ScheduledSendResource | `ScheduleEnvelopeAsync` | `Task<ScheduledSend> ScheduleEnvelopeAsync(CreateEnvelopeRequest request, DateTimeOffset sendAt, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/scheduled-sends — retain an envelope request for later. Requires Envelopes; nothing is created or charged now. Each call creates a send; idempotency keys are not supported. |
+| ScheduledSendResource | `ScheduleAssignmentAsync` | `Task<ScheduledSend> ScheduleAssignmentAsync(string documentId, CreateAssignmentRequest request, DateTimeOffset sendAt, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/scheduled-sends — retain an assignment request for later. Requires an active paid plan or contract. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries. |
+| ScheduledSendResource | `ScheduleEnvelopeAsync` | `Task<ScheduledSend> ScheduleEnvelopeAsync(CreateEnvelopeRequest request, DateTimeOffset sendAt, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/scheduled-sends — retain an envelope request for later. Requires Envelopes and an active paid plan or contract. Nothing is created or charged now. Each call creates a send; idempotency keys are not supported. |
 | ScheduledSendResource | `ListAsync` | `Task<PaginatedResult<ScheduledSend>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/scheduled-sends — list all scheduled-send states, newest first. Requires documents:write because failures can reveal balance and membership information. |
 | ScheduledSendResource | `CancelAsync` | `Task<ScheduledSend> CancelAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel — cancel a pending send without charging. Other states return 409. |
 | ScheduledSendResource | `SendNowAsync` | `Task<ScheduledSend> SendNowAsync(string scheduledSendId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/scheduled-sends/{scheduledSendId}/send — send a pending request now as its scheduling member. Normal create checks and charges apply; refusal leaves it pending. No retries. |
 | SignatureResource | `UploadAsync` | `Task UploadAsync(Stream imageStream, string signerAccessCode, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&type={type} — upload the signer's signature or initial image, a PNG or JPEG. |
 | SignatureResource | `UploadAsync` | `Task UploadAsync(Stream imageStream, string signerAccessCode, bool reuse, string type = SignatureImageTypes.Signature, string contentType = "image/png", CancellationToken cancellationToken = default)` | POST /signature?signer-access-code={code}&type={type}&reuse={reuse} — upload a signature or initial image, a PNG or JPEG, and choose whether it may be reused. |
 | SignatureResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerAccessCode, string type = SignatureImageTypes.Signature, CancellationToken cancellationToken = default)` | GET /signature/{type}?signer-access-code={code} — download the signer's signature or initial image. |
+| SignerResource | `SetLanguageAsync` | `Task<SignerLanguage> SetLanguageAsync(string signerAccessCode, string language, CancellationToken cancellationToken = default)` | PUT /signers/language?signer-access-code={code} — save the signing page and message language before or after verification. Regional variants such as en-US normalize to en. |
 | SignerResource | `CreateAsync` | `Task<Signer> CreateAsync(CreateSignerRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/signers — create a signer within the workspace. |
 | SignerResource | `GetAsync` | `Task<Signer> GetAsync(string signerId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers/{signer_id} — fetch a single signer's profile. |
 | SignerResource | `ListAsync` | `Task<PaginatedResult<Signer>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/signers — list signers with optional search, page, and per-page filters. |
@@ -1395,6 +1414,16 @@ User account endpoints.
 | TagResource | `SetForDocumentAsync` | `Task<IReadOnlyList<Tag>> SetForDocumentAsync(string documentId, IReadOnlyList<string> tags, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/documents/{document_id}/tags — replace a document's tags with exactly the supplied set (pass an empty list to clear all). |
 | TagResource | `RemoveFromDocumentAsync` | `Task RemoveFromDocumentAsync(string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a single tag from a document without deleting the tag itself. |
 | TagResource | `RemoveFromDocumentWithResultAsync` | `Task<DetachTagResult> RemoveFromDocumentWithResultAsync(string documentId, string tagId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/documents/{document_id}/tags/{tag_id} — detach a tag and return the API's {"detached":boolean} payload. |
+| TeamResource | `ListAsync` | `Task<IReadOnlyList<Team>> ListAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/teams — list teams by name. Requires teams:read for OAuth. |
+| TeamResource | `CreateAsync` | `Task<Team> CreateAsync(TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/teams — create a named team. Requires Teams, ownership and teams:write for OAuth. |
+| TeamResource | `UpdateAsync` | `Task<Team> UpdateAsync(string teamId, TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/teams/{teamId} — change the name or visibility. Requires Teams, ownership and teams:write for OAuth. |
+| TeamResource | `DeleteAsync` | `Task<DeleteTeamResult> DeleteAsync(string teamId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId} — delete an empty team. Returns 409 if it still holds documents or envelopes. Owners only, teams:write for OAuth. |
+| TeamResource | `MoveAndDeleteAsync` | `Task<DeleteTeamResult> MoveAndDeleteAsync(string teamId, string? destinationTeamId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId}?team_id=… — move all contents and delete the team in one call. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth. |
+| TeamResource | `MoveAsync` | `Task<TeamMoveResult> MoveAsync(string teamId, string? destinationTeamId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/teams/{teamId}/move — move all documents and envelopes without changing scheduled sends. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth. |
+| TeamResource | `AddMembersAsync` | `Task<AddTeamMembersResult> AddMembersAsync(string teamId, IReadOnlyList<string> userIds, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/teams/{teamId}/members — add workspace members. Requires Teams, ownership and teams:write for OAuth. OAuth receives no credential details. |
+| TeamResource | `RemoveMemberAsync` | `Task<Team> RemoveMemberAsync(string teamId, string userId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId}/members/{userId} — remove a member and return the team. Owners only, teams:write for OAuth. |
+| TeamResource | `GetCredentialReachAsync` | `Task<TeamCredentialReach> GetCredentialReachAsync(string userId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/members/{userId}/credentials — read a member's credential visibility. Owners only, unavailable to OAuth apps. |
+| TeamResource | `UpdateCredentialReachAsync` | `Task<TeamCredentialReach> UpdateCredentialReachAsync(string userId, UpdateTeamCredentialReachRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/members/{userId}/credentials — update visibility of existing credentials. Widening requires Teams. Owners only, unavailable to OAuth apps. |
 | TemplateResource | `CreateAsync` | `Task<TemplateDetails> CreateAsync(Stream fileStream, string fileName, string? name = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates — create a reusable template from a PDF. The API derives the template name from the multipart file name, so name replaces that name and receives a .pdf suffix when needed. The returned template can remain in an upload or processing status until its pages are ready. For seekable streams, the 25MB cap is checked against the bytes remaining from the current position; the API enforces its upload limit for every stream. |
 | TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace with optional search, page, and per-page filters. |
 | TemplateResource | `GetAsync` | `Task<TemplateDetails> GetAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id} — fetch template details including roles, pages, and field placements. |
@@ -1435,7 +1464,20 @@ User account endpoints.
 
 The package has no NuGet dependencies and ships no container adapter. For dependency injection, register a named `HttpClient` with `ConfigurePrimaryHttpMessageHandler(AssinafyClient.CreatePrimaryHandler)` and `SetHandlerLifetime(Timeout.InfiniteTimeSpan)`, then register `AssinafyClient` as a singleton over `IHttpClientFactory.CreateClient`. `AssinafyClient.CreatePrimaryHandler()` is public and returns the SDK's own handler: automatic redirects disabled, five-minute pooled connection lifetime, TLS 1.2 or 1.3 only. See the README for the full registration. Limit any retry policy on that client to safe methods, and make OAuth token and revoke calls through a separate client constructed without an `HttpClient`: its transport is `CreatePrimaryHandler()` alone, outside `IHttpClientFactory`, so no retry or hedging handler — one registered with `ConfigureHttpClientDefaults` included — can resend them.
 
-Every constructed client exposes `OAuth`, `Accounts`, `Users`, `Documents`, `Envelopes`, `ScheduledSends`, `Embed`, `Contracts`, `Signers`, `Assignments`, `Templates`, `Tags`, `Fields`, `PublicDocuments`, `Signing`, `Signatures`, and `Webhooks`. The SDK authenticates with an API key or an OAuth access token only; user login, password, two-factor and API-key management stay in the Assinafy web app.
+Every constructed client exposes `OAuth`, `Accounts`, `Teams`, `Users`, `Documents`, `Envelopes`, `ScheduledSends`, `Embed`, `Contracts`, `Signers`, `Assignments`, `Templates`, `Tags`, `Fields`, `PublicDocuments`, `Signing`, `Signatures`, and `Webhooks`. The SDK authenticates with an API key or an OAuth access token only; user login, password, two-factor and API-key management stay in the Assinafy web app.
+
+### Team filing and assignment inputs
+
+`UploadToTeamAsync` adds a multipart `team_id` field. Template creation uses JSON `team_id`.
+For document, envelope and team moves, a null destination sends `{"team_id":null}` and makes
+the contents visible workspace-wide. `Teams.DeleteAsync` omits the query and refuses nonempty
+teams. `MoveAndDeleteAsync` sends `?team_id={destination}` or `?team_id=` for a null destination.
+
+`CreateAssignmentRequest.ExpiresAt` and `ExpiresAtUnixSeconds` map to the same `expires_at`
+key as a string or integer. Supply at most one. For immediate collect requests, each field requires
+`display_settings` and the API can infer signers from field owners. Estimates and scheduled sends
+require explicit signers. An email `signing_urls` entry opens an invitation recovery page.
+WhatsApp-only and embedded signers have a null URL.
 
 ### SDK errors
 
@@ -1457,8 +1499,10 @@ new UploadAndRequestSignaturesOptions
     FileStream = pdf,                         // required Stream
     FileName = "contract.pdf",               // required .pdf, .doc, .docx or .odt name
     AccountId = accountId,                    // optional account override
+    TeamId = teamId,                          // optional filing at upload
+    MaxTotalCredits = 0,                      // enforce a zero-credit ceiling
     WaitForReady = true,                      // default true
-    Method = AssignmentMethods.Virtual,       // virtual or collect
+    Method = AssignmentMethods.Collect,       // virtual without entries
     Message = "Please sign",                 // optional
     ExpiresAt = "2026-12-31T23:59:59Z",      // optional ISO-8601
     Reminder = ReminderCadences.Weekly,       // optional automatic e-mail reminder cadence
@@ -1475,6 +1519,7 @@ new UploadAndRequestSignaturesOptions
                 {
                     SignerId = signerIds[0],
                     FieldId = "field-id",
+                    DisplaySettings = new() { Left = 100, Top = 640, Width = 220, Height = 40, FontSize = 12 },
                 },
             ],
         },
@@ -1733,10 +1778,10 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Accounts | POST | `/v1/accounts` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/assignments` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/assignments` | application/json | 200, 400, 409, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | POST | `/v1/documents/{documentId}/assignments` | application/json | 200, 400, 409, 429, 403, 404, 503, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | POST | `/v1/documents/{documentId}/assignments/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | none | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1746,6 +1791,8 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Authentication | PUT | `/v1/authentication/request-password-reset` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/reset-password` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/change-password` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}/customer` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | PUT | `/v1/accounts/{accountId}/customer` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | GET | `/v1/accounts/{accountId}/contracts` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1762,10 +1809,11 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Documents | PUT | `/v1/documents/{documentId}/cancel` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/download/{artifactName}` | none | 200, 403, 404, 410, 400, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
 | Documents | GET | `/v1/documents/{documentSignatureHash}/verify` | none | 200, 500 | public |
-| Documents | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/documents/{documentId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/watchers` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | PUT | `/v1/documents/{documentId}/watchers` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | GET | `/v1/accounts/{accountId}/embed-origins` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1787,6 +1835,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | application/json | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Fields | GET | `/v1/accounts/{accountId}/fields` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Fields | POST | `/v1/accounts/{accountId}/fields` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Fields | GET | `/v1/accounts/{accountId}/fields/{fieldId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1833,6 +1882,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | POST | `/v1/verify` | application/json | 410, 200, 400, 429, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/documents/{documentId}/signers/confirm-data` | application/json | 410, 404, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/accept-terms` | none | 410, 200, 400, 401, 500 | signerAccessCode |
+| Signing | PUT | `/v1/signers/language` | application/json | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/stop-reminders` | none | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | POST | `/v1/signature` | image/png, image/jpeg | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/signature/{signatureType}` | none | 410, 200, 404, 400, 401, 500 | signerAccessCode |
@@ -1842,12 +1892,21 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | POST | `/v1/sign/certified-copy` | application/json | 200, 404, 409, 429, 500, 400, 401 | signerAccessCode |
 | Signing | GET | `/v1/signers/downloads/{token}` | none | 200, 302, 404, 500 | public |
 | Signing | POST | `/v1/signers/downloads/{token}/resend` | none | 200, 404, 409, 429, 500 | public |
-| Accounts | GET | `/v1/accounts/{accountId}/stats` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}/stats` | none | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Users | GET | `/v1/users/self/stats` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Tags | GET | `/v1/accounts/{accountId}/tags` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Tags | POST | `/v1/accounts/{accountId}/tags` | application/json | 200, 400, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Tags | PUT | `/v1/accounts/{accountId}/tags/{tagId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Tags | DELETE | `/v1/accounts/{accountId}/tags/{tagId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Tags | DELETE | `/v1/accounts/{accountId}/tags/{tagId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | GET | `/v1/accounts/{accountId}/teams` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | POST | `/v1/accounts/{accountId}/teams` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}/move` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | POST | `/v1/accounts/{accountId}/teams/{teamId}/members` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}/members/{userId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | GET | `/v1/accounts/{accountId}/members/{userId}/credentials` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Templates | GET | `/v1/accounts/{accountId}/templates` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | application/json | 200, 400, 404, 409, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1856,7 +1915,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/inactivate` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | GET | `/v1/webhooks/event-types` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | POST | `/v1/accounts/{accountId}/webhooks/{historyId}/retry` | none | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1868,7 +1927,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | none | 200, 404, 429, 401, 500 | bearerAuth or apiKeyAuth |
 | OAuth | GET | `/.well-known/oauth-protected-resource` | none | 200, 500 | public |
-| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
 
 ## Full operation request and response payloads
 
@@ -2177,7 +2236,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Accounts"
   ],
   "summary": "Get account usage",
-  "description": "The workspace's plan and what is left of it, for a plan and credit meter. Nothing about prices or payments: those stay in **Get current subscription**. Not available to third-party OAuth applications (`403`), whatever their scopes: this is billing data. Assinafy's own apps can read it with the `account:read` scope.",
+  "description": "The workspace's plan, what is left of it and the features it includes, for a plan and credit meter. Every member can read it, a read-only member too. Nothing about prices or payments: those stay in **Get current subscription**. Not available to third-party OAuth applications (`403`), whatever their scopes: this is billing data. Assinafy's own apps can read it with the `account:read` scope.",
   "operationId": "569cfc5ec3a3dc3384aff421edf5e13e",
   "parameters": [
     {
@@ -2540,7 +2599,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "List document activities",
-  "description": "List the activities recorded for a document, newest first (`sort=id` for oldest first). Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`. Each entry carries an event-specific `payload` snapshot (keys vary per event) and the request `origin` (`ip`, `user-agent`).",
+  "description": "List the activities recorded for a document, newest first (`sort=id` for oldest first). Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`. Each entry carries an event-specific `payload` snapshot (keys vary per event) and the request `origin` (`ip`, `user-agent`). The e-mail delivery events (`signature_request_delivered`, `signature_request_opened`) go to the webhooks subscribed to them only, not into this list.",
   "operationId": "737e469a367b00f097c6c4cf068d3b76",
   "parameters": [
     {
@@ -2549,7 +2608,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "sort",
       "in": "query",
-      "description": "`-id` (default, newest first) or `id`.",
+      "description": "`-id` (default, newest first) or `id`; `event` or `-event` orders by event name.",
       "schema": {
         "type": "string"
       }
@@ -2798,13 +2857,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "content": {
       "application/json": {
         "schema": {
-          "required": [
-            "method",
-            "signers"
-          ],
           "properties": {
             "method": {
-              "description": "`virtual` signs without input fields; `collect` places input fields on pages. Signers with `DigitalCertificate` verification need `virtual` (`collect` returns `400`).",
+              "description": "`virtual` (the default) signs without input fields; `collect` places input fields on pages. Signers with `DigitalCertificate` verification need `virtual` (`collect` returns `400`).",
               "type": "string",
               "enum": [
                 "virtual",
@@ -2813,6 +2868,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "virtual"
             },
             "signers": {
+              "description": "Required for `virtual`, with at least one signer. For `collect` it may be left out: the signers are the ones on the placed fields, and one listed here, to set its methods, step, capacity or `embedded`, must own a field (`400` otherwise).",
               "type": "array",
               "items": {
                 "required": [
@@ -2820,6 +2876,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                 ],
                 "properties": {
                   "id": {
+                    "description": "The contact's id. A contact listed twice answers `400`, also when the second id differs only in letter case or a trailing space.",
                     "type": "string",
                     "example": "615605f50e968054a5b7c9b8"
                   },
@@ -2835,7 +2892,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": "Email"
                   },
                   "notification_methods": {
-                    "description": "How the signer is told a signature is being requested. **Exactly one method per signer** — the array shape is historical, and sending two returns `400`. The method must also be compatible with `verification_method`: `Email` verification takes `Email`, `Whatsapp` verification takes `Whatsapp`, and `DigitalCertificate` and `IdDocumentFaceMatchBasic` take either. WhatsApp incurs an additional cost and is available only on paid subscriptions. Omit it to have it inferred from `verification_method`, or `{\"Email\"}` when neither is sent. See **Verification & Notification Methods** for the full pairing table.",
+                    "description": "How the signer is told a signature is being requested. **Exactly one method per signer** — the array shape is historical, and sending two returns `400`. The method must also be compatible with `verification_method`: `Email` verification takes `Email`, `Whatsapp` verification takes `Whatsapp`, and `DigitalCertificate` and `IdDocumentFaceMatchBasic` take either. WhatsApp incurs an additional cost and is available only on paid subscriptions. Omit it, or send an empty array, to have it inferred from `verification_method`, or `{\"Email\"}` when neither is sent. See **Verification & Notification Methods** for the full pairing table.",
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -2844,17 +2901,19 @@ All schemas, parameters, examples, security requirements, and response codes are
                         "Whatsapp"
                       ]
                     },
+                    "maxItems": 1,
                     "example": [
                       "Email"
                     ]
                   },
                   "embedded": {
-                    "description": "Mark this signer as embedded: they sign inside an iframe in your application through a short-lived embed session, and your backend gets no signing link for them (`signing_urls` returns `url: null, embedded: true`). They still receive the normal invitation with their code, and can also sign from it. Requires the Embed plan feature (`403 PlanRestricted` otherwise) and works with Email or Whatsapp verification. Defaults to `false`.",
+                    "description": "Mark this signer as embedded: they sign inside an iframe in your application through a short-lived embed session, and your backend gets no signing link for them (`signing_urls` returns `url: null, embedded: true`). They still receive the normal invitation with their code, and can also sign from it. Requires the Embed plan feature (`403 PlanRestricted` otherwise); not with `DigitalCertificate` or `IdDocumentFaceMatchBasic` verification (`400`). Defaults to `false`.",
                     "type": "boolean",
                     "example": false
                   },
                   "step": {
                     "type": "integer",
+                    "minimum": 1,
                     "example": 1
                   },
                   "sign_as": {
@@ -2896,9 +2955,13 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "entries": {
-              "description": "Required for `collect`: field placements per page. In `collect`, every signer listed in `signers` must appear once and own at least one field here; otherwise `400`.",
+              "description": "Required for `collect`: field placements per page, at least one field in all (`400` otherwise). In `collect`, every signer listed in `signers` must appear once and own at least one field here; otherwise `400`.",
               "type": "array",
               "items": {
+                "required": [
+                  "page_id",
+                  "fields"
+                ],
                 "properties": {
                   "page_id": {
                     "type": "string"
@@ -2906,6 +2969,11 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "fields": {
                     "type": "array",
                     "items": {
+                      "required": [
+                        "signer_id",
+                        "field_id",
+                        "display_settings"
+                      ],
                       "properties": {
                         "signer_id": {
                           "type": "string"
@@ -2925,13 +2993,22 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "message": {
-              "description": "Text included in the invitation email.",
+              "description": "Text included in the invitation, by e-mail or WhatsApp.",
               "type": "string"
             },
             "expires_at": {
-              "description": "ISO 8601; default is no expiration. Must be at least one hour in the future. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day.",
-              "type": "string",
-              "format": "date-time"
+              "description": "An ISO 8601 date-time or date, or a Unix time; `null`, the number `0`, an empty string or left out, no expiration. Must be at least one hour in the future and no later than 2106-02-07T06:28:15Z. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "copy_receiver_ids": {
               "description": "IDs of the workspace's signers who receive a copy of the signed document. An empty or unknown ID answers `400`.",
@@ -2954,8 +3031,12 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "weekly"
             },
             "max_total_credits": {
-              "description": "Optional ceiling on what this request may spend: refused with `409` and code `CreditCeilingExceeded`, nothing charged, when its `total_credits` is above this. Send the `total_credits` of the last estimate. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it.",
-              "type": "number",
+              "description": "Optional ceiling on what this request may spend (`null` or left out, none): refused with `409` and code `CreditCeilingExceeded`, nothing charged, when its `total_credits` is above this. Send the `total_credits` of the last estimate. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
               "example": 1.5
             }
           },
@@ -3012,13 +3093,47 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents or credits it needs (e.g. `At least one signer is required.`)."
+      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents or credits it needs (e.g. `At least one signer is required.`)."
     },
     "409": {
       "$ref": "#/components/responses/CreditCeilingExceeded"
     },
+    "429": {
+      "description": "On the free plan, the invitations don't fit the daily signer email limit now (`FreePlanEmailLimit`, with `Retry-After` giving the seconds until they do), or they are more than the whole daily limit, which answers without a code: send to fewer signers at a time. Nothing is kept or charged.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "The free plan has reached its daily signer email limit. Try again in 3 hours."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "FreePlanEmailLimit"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a workspace scheduled for deletion, or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -3073,6 +3188,34 @@ All schemas, parameters, examples, security requirements, and response codes are
                   "message": {
                     "type": "string",
                     "example": "Document not found."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked just now. Nothing is kept or charged; try again in a moment.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
                   }
                 },
                 "type": "object"
@@ -3520,6 +3663,10 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -4409,6 +4556,210 @@ All schemas, parameters, examples, security requirements, and response codes are
     "403": {
       "$ref": "#/components/responses/Forbidden",
       "description": "The address is not the authenticated user's: `You can only change your own password.`"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/accounts/{accountId}/customer
+
+```json
+{
+  "tags": [
+    "Accounts"
+  ],
+  "summary": "Get account identity",
+  "description": "Retrieve the workspace's identity: the person or company behind it (CPF or CNPJ, legal name, address and contact). Before an identity is saved, every field is null, and so is every field of `address`. Only the workspace's owner can call it; other members get `403`. Not available to OAuth applications (`403`), whatever their scopes: call it with an API key or a signed-in user's access token.",
+  "operationId": "0d2c19a9017aec8066448852d8eccca3",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The account identity",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/AccountIdentity"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/customer
+
+```json
+{
+  "tags": [
+    "Accounts"
+  ],
+  "summary": "Update account identity",
+  "description": "Save the workspace's identity: the person or company behind it (CPF or CNPJ, legal name, address and contact).\n\nThe first call creates the identity and must send `name`, `taxpayer_id`, `phone_number`, `email` and `address` (`line1`, `house_number`, `neighborhood` and `postal_code`). Later calls can send only the fields that change.\n\nOnly the workspace's owner can call it; other members get `403`. Not available to OAuth applications (`403`), whatever their scopes: call it with an API key or a signed-in user's access token.",
+  "operationId": "5808665972b9a85d97ab53bd559e0c5f",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "properties": {
+            "name": {
+              "description": "Full name of the person, or the trading name of the company.",
+              "type": "string",
+              "example": "Clínica Sorriso"
+            },
+            "taxpayer_id": {
+              "description": "CPF (11 digits) or CNPJ (14 chars, may be alphanumeric: A-Z in positions 1–12, numeric check digits).",
+              "type": "string",
+              "example": "12.345.678/0001-95"
+            },
+            "phone_number": {
+              "type": "string",
+              "example": "48999999999"
+            },
+            "email": {
+              "type": "string",
+              "format": "email",
+              "example": "contato@example.com"
+            },
+            "municipal_inscription": {
+              "description": "Municipal registration.",
+              "type": "string",
+              "example": "123456"
+            },
+            "state_inscription": {
+              "description": "State registration.",
+              "type": "string",
+              "example": "ISENTO"
+            },
+            "company": {
+              "description": "Legal name of the company.",
+              "type": "string",
+              "example": "Clínica Sorriso LTDA"
+            },
+            "address": {
+              "properties": {
+                "line1": {
+                  "type": "string",
+                  "example": "Rua das Flores"
+                },
+                "line2": {
+                  "type": "string",
+                  "example": "Sala 2"
+                },
+                "house_number": {
+                  "type": "string",
+                  "example": "123"
+                },
+                "neighborhood": {
+                  "type": "string",
+                  "example": "Centro"
+                },
+                "city": {
+                  "description": "",
+                  "type": "string",
+                  "example": "Criciúma"
+                },
+                "state": {
+                  "description": "",
+                  "type": "string",
+                  "example": "SC"
+                },
+                "postal_code": {
+                  "type": "string",
+                  "example": "88800-000"
+                }
+              },
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The updated account identity",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/AccountIdentity"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -5367,6 +5718,10 @@ All schemas, parameters, examples, security requirements, and response codes are
               "description": "The file to upload: PDF, DOC, DOCX or ODT.",
               "type": "string",
               "format": "binary"
+            },
+            "team_id": {
+              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out or `null`, no team: everyone in the workspace sees it, as before.",
+              "type": "string"
             }
           },
           "type": "object"
@@ -6213,6 +6568,93 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### PUT /v1/documents/{documentId}/team
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Move a document to a team",
+  "description": "Files the document under a team (`team_id`), or under none (`null`, owners only). An owner moves any document; its sender moves it into a team they belong to. A document of an envelope moves with its envelope.",
+  "operationId": "a9d65c63ae948e9ad4c5c1d710fadca2",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/DocumentId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "team_id"
+          ],
+          "properties": {
+            "team_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The document",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Document"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
 ### GET /v1/accounts/{accountId}/documents/{documentId}/tags
 
 ```json
@@ -6263,6 +6705,10 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -6352,6 +6798,10 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -6440,6 +6890,10 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -6520,6 +6974,10 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -7900,7 +8358,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "List envelope activities",
-  "description": "The envelope's trail: the activities of every document it has had, one taken out included (not one deleted, whose own list answers 404), newest first (`sort=id` for oldest first), each naming its document (`document_id`, `document_name`). Each entry is otherwise a document activity, as `GET /v1/documents/{documentId}/activities` answers it. Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`.",
+  "description": "The envelope's trail: the activities of every document it has had, one taken out included (not one deleted, whose own list answers 404), newest first (`sort=id` for oldest first), each naming its document (`document_id`, `document_name`). Each entry is otherwise a document activity, as `GET /v1/documents/{documentId}/activities` answers it, and the e-mail delivery events (`signature_request_delivered`, `signature_request_opened`) are left out as there. Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`.",
   "operationId": "4e63b2ec1d3d85c6f17299c8ca209a51",
   "parameters": [
     {
@@ -7912,7 +8370,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "sort",
       "in": "query",
-      "description": "`-id` (default, newest first) or `id`.",
+      "description": "`-id` (default, newest first) or `id`; `event` or `-event` orders by event name.",
       "schema": {
         "type": "string"
       }
@@ -8618,6 +9076,96 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/team
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Move an envelope to a team",
+  "description": "Files the envelope and its documents under a team (`team_id`), or under none (`null`, owners only). An owner moves any envelope; its sender moves it into a team they belong to when every document it has held, taken-out ones included, is theirs (`403` otherwise).",
+  "operationId": "a3a45fc1b74a3d1d9933f0a5951b99cd",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "$ref": "#/components/parameters/EnvelopeId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "team_id"
+          ],
+          "properties": {
+            "team_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The envelope",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/DocumentEnvelope"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -10524,7 +11072,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Schedule an assignment",
-  "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Free workspaces can schedule assignments for up to three signers by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit).",
+  "description": "Keeps a **Create assignment** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create assignment** then. Nothing is sent or charged now, and nothing changes for the document: it can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate assignment cost** checks it (the method, each signer's methods, the plan's features), and each signer named must be a contact of the workspace; the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due. On a free plan whose daily signer email limit has no room for its invitations then, it is not failed: it stays `pending` with `next_attempt_at` set to when the room is there, the workspace's other due sends waiting behind it in `send_at` order, for up to 7 days after `send_at`, after which it fails. Any other send that can't be made then becomes `failed` with the reason, nothing is charged, and the member who scheduled it is e-mailed; if that member has left the workspace, it is not made as anyone else: it fails and the workspace's active owners are e-mailed. **List scheduled sends**, **Cancel a scheduled send** and **Send a scheduled send now** follow it. Only an active paid plan or a contract schedules: any other workspace gets `403 PlanRestricted` once the request passes the checks above. A send kept before the workspace left its plan still goes, and can still be listed, cancelled or sent now.",
   "operationId": "0a37e9f88de36cc3c76d7577ce2322a5",
   "parameters": [
     {
@@ -10636,7 +11184,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the workspace is on no active paid plan or contract, or the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending.",
       "content": {
         "application/json": {
           "schema": {
@@ -10672,7 +11220,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "404": {
-      "description": "The document is not in the workspace, or a signer named is not a contact of it.",
+      "description": "The document is not in the workspace or is filed under a team the member does not reach on their own (scheduling takes its member's own reach, regardless of the app's; once scheduled, a send goes at its time whatever changes in teams since), or a signer named is not a contact of it.",
       "content": {
         "application/json": {
           "schema": {
@@ -10823,7 +11371,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Schedule an envelope",
-  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**).",
+  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. One of several moves to another team only with the others (moving everything its team holds), not alone. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**). Only an active paid plan or a contract schedules, as for **Schedule an assignment**.",
   "operationId": "629950248a869b5fe0f8d4cecc0c623a",
   "parameters": [
     {
@@ -10909,10 +11457,58 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "$ref": "#/components/responses/EnvelopesFeatureForbidden"
+      "description": "The workspace is on no active paid plan or contract, its plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a role, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 403
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Scheduled sends are not available for your current plan."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "PlanRestricted",
+                      "FreePlanSignerLimit",
+                      "InsufficientScope"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "404": {
-      "$ref": "#/components/responses/NotFound"
+      "description": "The workspace does not exist, or a document is filed under a team the member does not reach on their own though the app does: scheduling takes its member's own reach, regardless of the app's. Once scheduled, a send goes at its time whatever changes in teams since.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "message": "Document not found."
+          }
+        }
+      }
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -13392,6 +13988,98 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### PUT /v1/signers/language
+
+```json
+{
+  "tags": [
+    "Signing"
+  ],
+  "summary": "Choose the signer's language",
+  "description": "Save the language the signer reads the signing page and their messages in. It stays on the signer, so their later signature requests in the same workspace use it too. Uses the signer access code. Available before verification, so the signer can choose it on the first screen.",
+  "operationId": "45c447728d5ab9525da59627b79fc2b7",
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "language"
+          ],
+          "properties": {
+            "language": {
+              "description": "Regional variants are accepted (`en-US` is saved as `en`).",
+              "type": "string",
+              "enum": [
+                "pt-BR",
+                "en"
+              ],
+              "example": "en"
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "410": {
+      "$ref": "#/components/responses/SignerAccessClosed"
+    },
+    "200": {
+      "description": "The saved language",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "required": [
+                      "language"
+                    ],
+                    "properties": {
+                      "language": {
+                        "type": "string",
+                        "enum": [
+                          "pt-BR",
+                          "en"
+                        ],
+                        "example": "en"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "signerAccessCode": []
+    }
+  ]
+}
+```
+
 ### PUT /v1/signers/stop-reminders
 
 ```json
@@ -14507,7 +15195,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Accounts"
   ],
   "summary": "Account document KPIs",
-  "description": "Precomputed per-account document-funnel KPIs. `granularity=monthly` (default) returns the last 12 months, most recent first; `granularity=daily` with `month=YYYY-MM` returns that month's days. Series are zero-filled. Requires the `account:read` OAuth scope.",
+  "description": "Precomputed per-account document-funnel KPIs. `granularity=monthly` (default) returns the last 12 months, most recent first; `granularity=daily` with `month=YYYY-MM` returns that month's days. Series are zero-filled. In a workspace with teams, only a member who sees every team reads them (an owner, or a credential an owner made workspace-wide); anyone else gets `403`. Requires the `account:read` OAuth scope.",
   "operationId": "bd3114013a0533517d85f6e2fcbb1fe8",
   "parameters": [
     {
@@ -14566,6 +15254,10 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/ValidationError",
       "description": "Invalid month"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "A workspace with teams, for a member who does not see every team."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -14592,7 +15284,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Users"
   ],
   "summary": "My cross-account document KPIs",
-  "description": "The authenticated user's document-funnel KPIs summed across all accounts they currently belong to. `granularity=monthly` (default) returns the last 12 months, most recent first; `granularity=daily` with `month=YYYY-MM` returns that month's days. Series are zero-filled. Not available to OAuth access tokens (`403`): a token is bound to one workspace, so an OAuth app reads that workspace's figures from **Account document KPIs** instead.",
+  "description": "The authenticated user's document-funnel KPIs summed across all accounts they currently belong to, but those with teams where they do not see every team. `granularity=monthly` (default) returns the last 12 months, most recent first; `granularity=daily` with `month=YYYY-MM` returns that month's days. Series are zero-filled. Not available to OAuth access tokens (`403`): a token is bound to one workspace, so an OAuth app reads that workspace's figures from **Account document KPIs** instead.",
   "operationId": "3244687bf958f0d655d5ea992b592c1c",
   "parameters": [
     {
@@ -14944,7 +15636,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Tags"
   ],
   "summary": "Delete tag",
-  "description": "Delete a tag. Pass `?force=true` to detach it from any documents/templates it is attached to.",
+  "description": "Delete a tag. Pass `?force=true` to detach it from any documents/templates it is attached to. In a workspace with teams, only a member who sees every team deletes a tag (`403` otherwise); a tag's `documents_count` and `in_use` (`expand`) are read the same way on every tag route.",
   "operationId": "12cf354dabea81eb5f5ef55d9530ed93",
   "parameters": [
     {
@@ -14997,6 +15689,823 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "A workspace with teams, for a member who does not see every team; or a role refuses it."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/accounts/{accountId}/teams
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "List teams",
+  "description": "The workspace's teams, by name. A document or envelope filed under a team is seen by its members (or only by its sender, as the team is set up) and by owners. Requires the `teams:read` OAuth scope.",
+  "operationId": "21989a0c1feca3010bd1ec1cee14df6f",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The teams",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Team"
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not a member of the workspace."
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### POST /v1/accounts/{accountId}/teams
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Create team",
+  "description": "Owners only. Requires the `teams:write` OAuth scope.",
+  "operationId": "c8088402576c93dd3c376ff4398c8c51",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 64,
+              "example": "Legal"
+            },
+            "visibility": {
+              "description": "`team` (default): its members see its documents; `sender`: each document is seen by its sender only (and by owners).",
+              "type": "string",
+              "enum": [
+                "team",
+                "sender"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The created team",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Team"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or the plan does not include Teams (`PlanRestricted`)."
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/teams/{teamId}
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Update team",
+  "description": "Owners only. Requires the `teams:write` OAuth scope.",
+  "operationId": "731d472a2f89953fc1c7a53792df5edd",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "teamId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "visibility": {
+              "type": "string",
+              "enum": [
+                "team",
+                "sender"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The updated team",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Team"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or the plan does not include Teams (`PlanRestricted`)."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### DELETE /v1/accounts/{accountId}/teams/{teamId}
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Delete team",
+  "description": "Owners only. A team that still has documents or envelopes answers 409: move them first, or give `team_id` to move them in the same call. Requires the `teams:write` OAuth scope.",
+  "operationId": "17624ee6a343a53b0f3092f9764fb8d5",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "teamId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "team_id",
+      "in": "query",
+      "description": "Where everything the team holds goes before it is deleted: another team's id, or empty for none (the whole workspace sees them). Moving into a team needs the plan's Teams.",
+      "required": false,
+      "allowEmptyValue": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "Team deleted",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "deleted": {
+                        "type": "boolean",
+                        "example": true
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError",
+      "description": "`team_id` names no team of the workspace, or this team."
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or `team_id` names a team and the plan does not include Teams (`PlanRestricted`)."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "409": {
+      "description": "The team still has documents or envelopes, and no `team_id` was given."
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/teams/{teamId}/move
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Move everything a team holds",
+  "description": "Owners only. Files every document and envelope of the team under another team (`team_id`), or under none (`null`, never an empty string), where the whole workspace sees them. Moving into a team needs the plan's Teams; taking them out does not. Scheduled sends of the moved documents still go at their time. Requires the `teams:write` OAuth scope.",
+  "operationId": "f7036e4554cf6da820e303f7566b5811",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "teamId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "team_id"
+          ],
+          "properties": {
+            "team_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "How many moved",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "documents": {
+                        "type": "integer",
+                        "example": 12
+                      },
+                      "envelopes": {
+                        "type": "integer",
+                        "example": 2
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError",
+      "description": "`team_id` missing, or naming no team of the workspace, or this team."
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or `team_id` names a team and the plan does not include Teams (`PlanRestricted`)."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### POST /v1/accounts/{accountId}/teams/{teamId}/members
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Add team members",
+  "description": "Owners only. Answers the team and, for each member added, their credentials and whether each sees every team (their API key in this workspace, their integrations' OAuth grants to it), to widen or narrow with Set a member's credential reach. Requires the `teams:write` OAuth scope; an OAuth application gets an empty `credentials` list.",
+  "operationId": "caf4caed09a175b99262719199a9c620",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "teamId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "user_ids"
+          ],
+          "properties": {
+            "user_ids": {
+              "description": "Member ids, as the member list gives them.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The team and the added members' credentials",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "properties": {
+                      "team": {
+                        "$ref": "#/components/schemas/Team"
+                      },
+                      "credentials": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/TeamCredentialReach"
+                        }
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or the plan does not include Teams (`PlanRestricted`)."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### DELETE /v1/accounts/{accountId}/teams/{teamId}/members/{userId}
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Remove a team member",
+  "description": "Owners only. Requires the `teams:write` OAuth scope.",
+  "operationId": "9141f0cedf01fb8ca488e5a7a9b791ea",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "teamId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "userId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The team",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Team"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### GET /v1/accounts/{accountId}/members/{userId}/credentials
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Get a member's credential reach",
+  "description": "Owners only. The member's API key in this workspace and their integrations' active OAuth grants to it, each with whether it sees every team. Not available to OAuth applications (`403`), whatever their scopes.",
+  "operationId": "07c098d88863c016bf2af22338045921",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "userId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The reach",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/TeamCredentialReach"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/members/{userId}/credentials
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Set a member's credential reach",
+  "description": "Owners only. `true` lets the credential see every team; `false` narrows it to what the member sees. An API key keeps its reach when its member rotates it; a member who leaves the workspace has their apps' grants narrowed again. Widening (`true`) needs the Teams plan feature; narrowing never does. Not available to OAuth applications (`403`), whatever their scopes.",
+  "operationId": "ef6e124a41e3e8bdbe9bd6f7812b8ea2",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "userId",
+      "in": "path",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "properties": {
+            "api_key": {
+              "type": "boolean"
+            },
+            "oauth_grants": {
+              "description": "Grant id to `true` or `false`.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "boolean"
+              }
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The reach",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/TeamCredentialReach"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or widening without the Teams plan feature (`PlanRestricted`)."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -15244,6 +16753,13 @@ All schemas, parameters, examples, security requirements, and response codes are
               "items": {
                 "type": "string"
               }
+            },
+            "team_id": {
+              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out or `null`, no team: everyone in the workspace sees it, as before.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "max_total_credits": {
               "description": "Optional ceiling on what this request may spend: refused with `409` and code `CreditCeilingExceeded`, nothing charged, when its `total_credits` is above this. Send the `total_credits` of the last estimate. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it. If the cost rises after the request is accepted, as when the plan's documents run out, nothing is charged, the document ends `failed` and `document_processing_failed` carries the reason in `error_message`.",
@@ -16019,6 +17535,10 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "A workspace with teams, for a member who does not see every team; or a role refuses it."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -17021,6 +18541,10 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The document is not found: not in the workspace, or of a team the member does not see."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -17164,6 +18688,18 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "boolean",
       "example": true
     },
+    "language": {
+      "description": "The language the user chose for messages, e-mails and app push alerts. `null` until they choose one: each request is then answered in the language of its `Accept-Language` header (see **Language** in the introduction).",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "pt-BR",
+        "en"
+      ],
+      "example": "en"
+    },
     "created_at": {
       "type": "string",
       "format": "date-time",
@@ -17264,6 +18800,18 @@ All schemas, parameters, examples, security requirements, and response codes are
     "has_accepted_terms": {
       "type": "boolean",
       "example": false
+    },
+    "language": {
+      "description": "The language the signer chose on the signing page, kept for their later signature requests in the workspace and for the e-mails sent to them. `null` until they choose one: their e-mails are then in Brazilian Portuguese.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "pt-BR",
+        "en"
+      ],
+      "example": null
     }
   },
   "type": "object"
@@ -17446,6 +18994,14 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "d199996981dbd199996981db"
     },
     "template_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
+    },
+    "team_id": {
+      "description": "The team the document is filed under; `null` when everyone in the workspace sees it.",
       "type": [
         "string",
         "null"
@@ -17857,6 +19413,89 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "is_visible": {
       "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: Team
+
+```json
+{
+  "description": "A team of a workspace, for workspaces whose plan includes Teams (others answer creating or changing a team, adding members, and a `team_id` sent, `403` with code `PlanRestricted`; a workspace that loses the feature keeps its teams, still read, unwound and enforced). Its documents and envelopes are seen by its members, or only by their sender, as `visibility` says; owners see every team's.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "example": "7a1c2d3e4f5a6b7c8d9e0f1a2b3c"
+    },
+    "name": {
+      "type": "string",
+      "example": "Legal"
+    },
+    "visibility": {
+      "type": "string",
+      "enum": [
+        "team",
+        "sender"
+      ],
+      "example": "team"
+    },
+    "member_ids": {
+      "description": "The members' ids, as the member list gives them.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: TeamCredentialReach
+
+```json
+{
+  "description": "A member's credentials in the workspace and whether each sees every team, not only what the member sees. Assinafy's own apps follow their member, as the dashboard does, and are not listed.",
+  "properties": {
+    "user_id": {
+      "description": "Only in Add team members.",
+      "type": "string"
+    },
+    "api_key": {
+      "description": "Whether the member's API key, in this workspace, sees every team; `false` without a key.",
+      "type": "boolean"
+    },
+    "oauth_grants": {
+      "description": "The member's active OAuth grants of integrations to this workspace.",
+      "type": "array",
+      "items": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspace_wide": {
+            "description": "Whether the grant sees every team.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      }
     }
   },
   "type": "object"
@@ -18404,7 +20043,7 @@ All schemas, parameters, examples, security requirements, and response codes are
         "string",
         "null"
       ],
-      "example": "https://api.assinafy.com.br/v1/sign/doc1?email=joe@example.com"
+      "example": "https://app.assinafy.com.br/sign/doc1?email=joe%40example.com"
     },
     "embedded": {
       "description": "Whether the signer was marked `embedded` when the assignment was created.",
@@ -18715,6 +20354,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/schemas/AssignmentSummary"
     },
     "signing_urls": {
+      "description": "Left out for a read-only member.",
       "type": "array",
       "items": {
         "$ref": "#/components/schemas/SigningUrl"
@@ -18953,6 +20593,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "id",
     "name",
     "message",
+    "team_id",
     "documents",
     "counts",
     "signing_urls",
@@ -18971,6 +20612,14 @@ All schemas, parameters, examples, security requirements, and response codes are
     "name": {
       "type": "string",
       "example": "Contrato de prestação de serviços"
+    },
+    "team_id": {
+      "description": "The team of its documents, which share one or none; `null` when everyone in the workspace sees them.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
     },
     "message": {
       "type": [
@@ -19094,7 +20743,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "signing_urls": {
-      "description": "One entry per signer, as on an assignment (`SigningUrl`): the link of the document their invitation is sent from while it waits for them, else of their first document that still does (the e-mail page asks that document for the invitation again; any of their links opens the whole envelope).",
+      "description": "One entry per signer, as on an assignment (`SigningUrl`): the link of the document their invitation is sent from while it waits for them, else of their first document that still does (the e-mail page asks that document for the invitation again; any of their links opens the whole envelope). Left out for a read-only member.",
       "type": "array",
       "items": {
         "$ref": "#/components/schemas/SigningUrl"
@@ -19470,6 +21119,31 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### Schema: Feature
+
+```json
+{
+  "description": "An add-on feature enabled by a plan or subscription.",
+  "properties": {
+    "id": {
+      "type": "string",
+      "example": "101b6d67a254d4235db42b7942b7"
+    },
+    "code": {
+      "description": "Internal feature code.",
+      "type": "string",
+      "example": "WhatsappNotification"
+    },
+    "name": {
+      "description": "Human-readable feature name.",
+      "type": "string",
+      "example": "WhatsApp Notification"
+    }
+  },
+  "type": "object"
+}
+```
+
 ### Schema: Balance
 
 ```json
@@ -19516,6 +21190,15 @@ All schemas, parameters, examples, security requirements, and response codes are
       ],
       "example": "Pro"
     },
+    "type": {
+      "description": "`plan` (standard) or `custom_contract` (enterprise via user contract), as in **Get current subscription**.",
+      "type": "string",
+      "enum": [
+        "plan",
+        "custom_contract"
+      ],
+      "example": "plan"
+    },
     "documents_renewal_date": {
       "description": "When the document allowance next renews. On a custom contract, the next boundary of the contract's billing day. `null` while the subscription awaits its first payment, or on a contract with no billing day.",
       "type": [
@@ -19536,6 +21219,138 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       },
       "type": "object"
+    },
+    "features": {
+      "description": "The features the subscription includes, as in **Get current subscription**.",
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/Feature"
+      }
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: AccountIdentityAddress
+
+```json
+{
+  "description": "The address of the person or company behind a workspace.",
+  "properties": {
+    "line1": {
+      "type": "string",
+      "example": "Av. Paulista"
+    },
+    "line2": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "Sala 201"
+    },
+    "house_number": {
+      "type": "string",
+      "example": "150"
+    },
+    "neighborhood": {
+      "type": "string",
+      "example": "Centro"
+    },
+    "city": {
+      "description": "",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "São Paulo"
+    },
+    "state": {
+      "description": "",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "SP"
+    },
+    "postal_code": {
+      "type": "string",
+      "example": "01310000"
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: AccountIdentity
+
+```json
+{
+  "description": "The person or company behind a workspace: CPF or CNPJ, legal name, address and contact.",
+  "properties": {
+    "id": {
+      "description": "Identity ID.",
+      "type": "string",
+      "example": "c1a"
+    },
+    "taxpayer_id": {
+      "description": "CPF (11 digits) or CNPJ (14 chars, may be alphanumeric).",
+      "type": "string",
+      "example": "12345678000195"
+    },
+    "name": {
+      "type": "string",
+      "example": "Clínica Sorriso"
+    },
+    "phone_number": {
+      "type": "string",
+      "example": "48999999999"
+    },
+    "email": {
+      "type": "string",
+      "format": "email",
+      "example": "contato@example.com"
+    },
+    "municipal_inscription": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "123456"
+    },
+    "state_inscription": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "ISENTO"
+    },
+    "company": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": "Clínica Sorriso LTDA"
+    },
+    "address": {
+      "$ref": "#/components/schemas/AccountIdentityAddress"
+    },
+    "created_at": {
+      "description": "Null until a profile exists.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "example": "2026-06-03T03:54:16Z"
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "example": "2026-06-03T03:54:16Z"
     }
   },
   "type": "object"
@@ -19833,7 +21648,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "https://example.com/webhook"
     },
     "payload": {
-      "description": "JSON payload sent to the endpoint.",
+      "description": "JSON payload sent to the endpoint. `null` unless the requester is an owner of the workspace.",
       "type": [
         "object",
         "null"
@@ -19892,7 +21707,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": 200
     },
     "response_body": {
-      "description": "Endpoint response body, truncated to 2000 chars.",
+      "description": "Endpoint response body, truncated to 2000 chars. `null` unless the requester is an owner of the workspace.",
       "type": [
         "string",
         "null"
@@ -19985,7 +21800,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": 1790000000
     },
     "subject": {
-      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired`, `signature_reminder_sent` and an automatic reminder's `signature_requested`), plus a `type` property naming it.",
+      "description": "Who performed the action: a `User`, `Signer` or `Account` (the endpoint itself in a `webhook_test`; the document itself for `document_expiring`, `document_expired`, `signature_reminder_sent` and an automatic reminder's `signature_requested`), plus a `type` property naming it. An `Account` comes without its members.",
       "type": "object",
       "additionalProperties": true
     },
@@ -20240,7 +22055,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "Assignment created by John Smith."
     },
     "payload": {
-      "description": "`[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` event and `signature_requested`); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (`signature_requested`); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies.",
+      "description": "`[]` for the events that record nothing (`document_uploaded`, `document_metadata_ready`, `document_prepared`). Otherwise an event-specific snapshot taken when the event happened, with the same keys as the webhook of that event (see **Webhook Payloads**). The common ones: `user_name` (`assignment_created`, `user_rejected_document`); `signer_full_name` (every `signer_*` and `signature_*` event); `signer_email`, `signer_whatsapp_phone_number` and `notification_method` (the `signature_*` events); `reviewer_name` (identity review decisions); `error_message` (`document_processing_failed`). `message` already carries the actor's name, translated, so clients can show it as is. A `*_at` key inside the payload is returned as an ISO 8601 string here, as in every API response, but as a Unix integer in webhook bodies.",
       "type": [
         "object",
         "array",
@@ -20399,13 +22214,6 @@ All schemas, parameters, examples, security requirements, and response codes are
         "Abandoned"
       ],
       "example": "InReview"
-    },
-    "provider": {
-      "type": "string",
-      "enum": [
-        "AssinafyVerify"
-      ],
-      "example": "AssinafyVerify"
     },
     "verification_method": {
       "type": "string",
@@ -21220,6 +23028,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -21229,6 +23038,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "uploaded",
               "artifacts": {
@@ -21336,6 +23146,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -21345,6 +23156,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "metadata_ready",
               "artifacts": {
@@ -21468,6 +23280,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -21477,6 +23290,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -21684,6 +23498,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -21693,6 +23508,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -21898,6 +23714,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -21907,6 +23724,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -22107,6 +23925,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -22128,6 +23947,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -22259,7 +24079,384 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 {
   "post": {
     "summary": "signature_request_delivery_failed",
-    "description": "WhatsApp reported that an invitation or a reminder to the signer could not be delivered; sent once per message, with the number it went to. For an envelope, it is sent on the document the invitation went from. E-mail bounces, and a send WhatsApp refuses at once (the notification history shows it), are not reported. **Subject:** Signer · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`whatsapp`).",
+    "description": "WhatsApp or the e-mail service reported that an invitation or a reminder to the signer could not be delivered: an e-mail bounced or was rejected, or was marked as spam once delivered (so it can follow the message's `signature_request_delivered`). Sent once per message, with the number or address it went to; the signer's `notification_history` in the object gives the reason as an `error_code`. For an envelope, it is sent on the document the invitation went from. A send refused at once, before it left (the notification history shows it), is not reported. **Subject:** Signer · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`whatsapp` or `email`).",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "examples": {
+            "default": {
+              "summary": "Default",
+              "value": {
+                "id": 184421,
+                "event": "signature_request_delivery_failed",
+                "message": null,
+                "payload": {
+                  "signer_full_name": "João da Silva",
+                  "signer_email": "joao.silva@example.com",
+                  "signer_whatsapp_phone_number": "+5548999990000",
+                  "notification_method": "whatsapp"
+                },
+                "origin": null,
+                "created_at": 1790000362,
+                "subject": {
+                  "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                  "full_name": "João da Silva",
+                  "email": "joao.silva@example.com",
+                  "whatsapp_phone_number": "+5548999990000",
+                  "government_id": null,
+                  "has_accepted_terms": false,
+                  "language": null,
+                  "type": "Signer"
+                },
+                "object": {
+                  "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                  "account_id": "65f1c2a9b3e4d5f6",
+                  "template_id": null,
+                  "team_id": null,
+                  "name": "Contrato de Prestação de Serviços.pdf",
+                  "status": "pending_signature",
+                  "artifacts": {
+                    "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                    "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+                  },
+                  "is_closed": false,
+                  "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+                  "verification_code": null,
+                  "verification_url": null,
+                  "decline_reason": null,
+                  "declined_by": null,
+                  "tags": [],
+                  "created_at": 1790000000,
+                  "updated_at": 1790000300,
+                  "assignment": {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                    "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                    "created_at": 1790000301,
+                    "sender_email": "mariana@example.com",
+                    "method": "virtual",
+                    "expires_at": 1792592000,
+                    "message": "Olá João, segue o contrato para assinatura.",
+                    "signers": [
+                      {
+                        "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                        "full_name": "João da Silva",
+                        "email": "joao.silva@example.com",
+                        "whatsapp_phone_number": "+5548999990000",
+                        "government_id": null,
+                        "has_accepted_terms": false,
+                        "completed": false,
+                        "notification_history": [
+                          {
+                            "event": "signature_request",
+                            "status": "failed",
+                            "error_code": "NotOnWhatsapp",
+                            "error_message": "The phone number is not on WhatsApp or cannot receive messages.",
+                            "sent_at": 1790000301,
+                            "failed_at": 1790000362
+                          }
+                        ],
+                        "verification_method": "Whatsapp",
+                        "notification_methods": [
+                          "Whatsapp"
+                        ],
+                        "step": 1,
+                        "notified": true
+                      }
+                    ],
+                    "copy_receivers": [],
+                    "items": [
+                      {
+                        "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                        "page": null,
+                        "signer": {
+                          "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                          "full_name": "João da Silva",
+                          "email": "joao.silva@example.com",
+                          "whatsapp_phone_number": "+5548999990000",
+                          "government_id": null,
+                          "has_accepted_terms": false
+                        },
+                        "field": {
+                          "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                          "name": "Virtual",
+                          "type": "virtual",
+                          "regex": null,
+                          "is_pre_defined": false,
+                          "is_active": true,
+                          "is_required": false,
+                          "is_standard": false,
+                          "is_read_only": false,
+                          "is_visible": false
+                        },
+                        "display_settings": [],
+                        "value": null,
+                        "completed": false
+                      }
+                    ],
+                    "summary": {
+                      "signer_count": 1,
+                      "completed_count": 0,
+                      "signers": [
+                        {
+                          "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                          "full_name": "João da Silva",
+                          "email": "joao.silva@example.com",
+                          "whatsapp_phone_number": "+5548999990000",
+                          "government_id": null,
+                          "has_accepted_terms": false,
+                          "completed": false
+                        }
+                      ]
+                    },
+                    "signing_urls": [
+                      {
+                        "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                        "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                      }
+                    ]
+                  },
+                  "pages": [
+                    {
+                      "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                      "number": 1,
+                      "height": 2200,
+                      "width": 1700,
+                      "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                    },
+                    {
+                      "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                      "number": 2,
+                      "height": 2200,
+                      "width": 1700,
+                      "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                    }
+                  ],
+                  "type": "Document"
+                },
+                "account_id": "65f1c2a9b3e4d5f6"
+              }
+            },
+            "email": {
+              "summary": "Email",
+              "value": {
+                "id": 184424,
+                "event": "signature_request_delivery_failed",
+                "message": null,
+                "payload": {
+                  "signer_full_name": "João da Silva",
+                  "signer_email": "joao.silva@example.com",
+                  "signer_whatsapp_phone_number": "+5548999990000",
+                  "notification_method": "email"
+                },
+                "origin": null,
+                "created_at": 1790000308,
+                "subject": {
+                  "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                  "full_name": "João da Silva",
+                  "email": "joao.silva@example.com",
+                  "whatsapp_phone_number": "+5548999990000",
+                  "government_id": null,
+                  "has_accepted_terms": false,
+                  "language": null,
+                  "type": "Signer"
+                },
+                "object": {
+                  "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                  "account_id": "65f1c2a9b3e4d5f6",
+                  "template_id": null,
+                  "team_id": null,
+                  "name": "Contrato de Prestação de Serviços.pdf",
+                  "status": "pending_signature",
+                  "artifacts": {
+                    "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                    "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+                  },
+                  "is_closed": false,
+                  "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+                  "verification_code": null,
+                  "verification_url": null,
+                  "decline_reason": null,
+                  "declined_by": null,
+                  "tags": [],
+                  "created_at": 1790000000,
+                  "updated_at": 1790000300,
+                  "assignment": {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                    "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                    "created_at": 1790000301,
+                    "sender_email": "mariana@example.com",
+                    "method": "virtual",
+                    "expires_at": 1792592000,
+                    "message": "Olá João, segue o contrato para assinatura.",
+                    "signers": [
+                      {
+                        "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                        "full_name": "João da Silva",
+                        "email": "joao.silva@example.com",
+                        "whatsapp_phone_number": "+5548999990000",
+                        "government_id": null,
+                        "has_accepted_terms": false,
+                        "completed": false,
+                        "notification_history": [
+                          {
+                            "event": "signature_request",
+                            "status": "failed",
+                            "error_code": "AddressNotFound",
+                            "error_message": "The email address does not exist. Check that it is spelled correctly.",
+                            "sent_at": 1790000301,
+                            "failed_at": 1790000307
+                          }
+                        ],
+                        "verification_method": "Email",
+                        "notification_methods": [
+                          "Email"
+                        ],
+                        "step": 1,
+                        "notified": true
+                      }
+                    ],
+                    "copy_receivers": [],
+                    "items": [
+                      {
+                        "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                        "page": null,
+                        "signer": {
+                          "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                          "full_name": "João da Silva",
+                          "email": "joao.silva@example.com",
+                          "whatsapp_phone_number": "+5548999990000",
+                          "government_id": null,
+                          "has_accepted_terms": false
+                        },
+                        "field": {
+                          "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                          "name": "Virtual",
+                          "type": "virtual",
+                          "regex": null,
+                          "is_pre_defined": false,
+                          "is_active": true,
+                          "is_required": false,
+                          "is_standard": false,
+                          "is_read_only": false,
+                          "is_visible": false
+                        },
+                        "display_settings": [],
+                        "value": null,
+                        "completed": false
+                      }
+                    ],
+                    "summary": {
+                      "signer_count": 1,
+                      "completed_count": 0,
+                      "signers": [
+                        {
+                          "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                          "full_name": "João da Silva",
+                          "email": "joao.silva@example.com",
+                          "whatsapp_phone_number": "+5548999990000",
+                          "government_id": null,
+                          "has_accepted_terms": false,
+                          "completed": false
+                        }
+                      ]
+                    },
+                    "signing_urls": [
+                      {
+                        "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                        "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                      }
+                    ]
+                  },
+                  "pages": [
+                    {
+                      "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                      "number": 1,
+                      "height": 2200,
+                      "width": 1700,
+                      "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                    },
+                    {
+                      "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                      "number": 2,
+                      "height": 2200,
+                      "width": 1700,
+                      "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                    }
+                  ],
+                  "type": "Document"
+                },
+                "account_id": "65f1c2a9b3e4d5f6"
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `signature_request_delivered`
+
+```json
+{
+  "post": {
+    "summary": "signature_request_delivered",
+    "description": "The e-mail service reported an e-mailed invitation or reminder delivered to the signer's mailbox. Sent once per message, with the address it went to; for an envelope, on the document the invitation went from. Not listed in the document's activities. **Subject:** Signer · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`).",
     "tags": [
       "Webhook Payloads"
     ],
@@ -22313,17 +24510,17 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "$ref": "#/components/schemas/WebhookEvent"
           },
           "example": {
-            "id": 184421,
-            "event": "signature_request_delivery_failed",
+            "id": 184422,
+            "event": "signature_request_delivered",
             "message": null,
             "payload": {
               "signer_full_name": "João da Silva",
               "signer_email": "joao.silva@example.com",
               "signer_whatsapp_phone_number": "+5548999990000",
-              "notification_method": "whatsapp"
+              "notification_method": "email"
             },
             "origin": null,
-            "created_at": 1790000362,
+            "created_at": 1790000305,
             "subject": {
               "id": "66b2f0c9a1b2c3d4e5f6a7b8",
               "full_name": "João da Silva",
@@ -22331,12 +24528,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": false,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -22372,16 +24571,236 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                     "notification_history": [
                       {
                         "event": "signature_request",
-                        "status": "failed",
-                        "error_code": "NotOnWhatsapp",
-                        "error_message": "The phone number is not on WhatsApp or cannot receive messages.",
+                        "status": "delivered",
+                        "error_code": null,
+                        "error_message": null,
                         "sent_at": 1790000301,
-                        "failed_at": 1790000362
+                        "failed_at": null
                       }
                     ],
-                    "verification_method": "Whatsapp",
+                    "verification_method": "Email",
                     "notification_methods": [
-                      "Whatsapp"
+                      "Email"
+                    ],
+                    "step": 1,
+                    "notified": true
+                  }
+                ],
+                "copy_receivers": [],
+                "items": [
+                  {
+                    "id": "66b2f2b3c4d5e6f7a8b9c0d2",
+                    "page": null,
+                    "signer": {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false
+                    },
+                    "field": {
+                      "id": "65f1c2aa0b1c2d3e4f5a6b7c",
+                      "name": "Virtual",
+                      "type": "virtual",
+                      "regex": null,
+                      "is_pre_defined": false,
+                      "is_active": true,
+                      "is_required": false,
+                      "is_standard": false,
+                      "is_read_only": false,
+                      "is_visible": false
+                    },
+                    "display_settings": [],
+                    "value": null,
+                    "completed": false
+                  }
+                ],
+                "summary": {
+                  "signer_count": 1,
+                  "completed_count": 0,
+                  "signers": [
+                    {
+                      "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                      "full_name": "João da Silva",
+                      "email": "joao.silva@example.com",
+                      "whatsapp_phone_number": "+5548999990000",
+                      "government_id": null,
+                      "has_accepted_terms": false,
+                      "completed": false
+                    }
+                  ]
+                },
+                "signing_urls": [
+                  {
+                    "signer_id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0?email=joao.silva%40example.com"
+                  }
+                ]
+              },
+              "pages": [
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e1",
+                  "number": 1,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e1/download"
+                },
+                {
+                  "id": "66b2f12ad4e5f6a7b8c9d0e2",
+                  "number": 2,
+                  "height": 2200,
+                  "width": 1700,
+                  "download_url": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/pages/66b2f12ad4e5f6a7b8c9d0e2/download"
+                }
+              ],
+              "type": "Document"
+            },
+            "account_id": "65f1c2a9b3e4d5f6"
+          }
+        }
+      }
+    },
+    "responses": {
+      "2XX": {
+        "description": "Any `2xx` response acknowledges the delivery. Any other status, a connection error or a timeout counts as a failed attempt."
+      }
+    }
+  }
+}
+```
+
+### Event `signature_request_opened`
+
+```json
+{
+  "post": {
+    "summary": "signature_request_opened",
+    "description": "An e-mailed invitation or reminder to the signer was opened, or a link in it clicked when the opening went unseen. Approximate: images loaded ahead of time or a link scanner can count as an opening, and blocked images hide one. Sent once per message, with the address it went to; for an envelope, on the document the invitation went from. Not listed in the document's activities, and never on the certificate. **Subject:** Signer · **Object:** Document · **Payload:** `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email`).",
+    "tags": [
+      "Webhook Payloads"
+    ],
+    "parameters": [
+      {
+        "name": "User-Agent",
+        "in": "header",
+        "required": true,
+        "description": "Always `Assinafy-Webhooks/1.0`.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "Assinafy-Webhooks/1.0"
+      },
+      {
+        "name": "webhook-id",
+        "in": "header",
+        "required": true,
+        "description": "Message ID: the same on every attempt of this event to this endpoint. Use it to deduplicate retries.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "9f86d081884c7d659a2feaa0c55ad015"
+      },
+      {
+        "name": "webhook-timestamp",
+        "in": "header",
+        "required": true,
+        "description": "Unix timestamp (seconds) of this attempt.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "1790000000"
+      },
+      {
+        "name": "webhook-signature",
+        "in": "header",
+        "required": false,
+        "description": "Sent only when signing is enabled on the endpoint: `v1,<base64 HMAC-SHA256>`; for 24 hours after a rotation with `keep_previous`, one such entry per secret, space-separated. See **Verifying signatures**.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="
+      }
+    ],
+    "requestBody": {
+      "required": true,
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/WebhookEvent"
+          },
+          "example": {
+            "id": 184423,
+            "event": "signature_request_opened",
+            "message": null,
+            "payload": {
+              "signer_full_name": "João da Silva",
+              "signer_email": "joao.silva@example.com",
+              "signer_whatsapp_phone_number": "+5548999990000",
+              "notification_method": "email"
+            },
+            "origin": null,
+            "created_at": 1790003600,
+            "subject": {
+              "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+              "full_name": "João da Silva",
+              "email": "joao.silva@example.com",
+              "whatsapp_phone_number": "+5548999990000",
+              "government_id": null,
+              "has_accepted_terms": false,
+              "language": null,
+              "type": "Signer"
+            },
+            "object": {
+              "id": "66b2f0e1c3a4d5e6f7a8b9c0",
+              "account_id": "65f1c2a9b3e4d5f6",
+              "template_id": null,
+              "team_id": null,
+              "name": "Contrato de Prestação de Serviços.pdf",
+              "status": "pending_signature",
+              "artifacts": {
+                "original": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/download/original",
+                "thumbnail": "https://api.assinafy.com.br/v1/documents/66b2f0e1c3a4d5e6f7a8b9c0/thumbnail"
+              },
+              "is_closed": false,
+              "signing_url": "https://app.assinafy.com.br/sign/66b2f0e1c3a4d5e6f7a8b9c0",
+              "verification_code": null,
+              "verification_url": null,
+              "decline_reason": null,
+              "declined_by": null,
+              "tags": [],
+              "created_at": 1790000000,
+              "updated_at": 1790000300,
+              "assignment": {
+                "id": "66b2f2b3c4d5e6f7a8b9c0d1",
+                "document_id": "66b2f0e1c3a4d5e6f7a8b9c0",
+                "created_at": 1790000301,
+                "sender_email": "mariana@example.com",
+                "method": "virtual",
+                "expires_at": 1792592000,
+                "message": "Olá João, segue o contrato para assinatura.",
+                "signers": [
+                  {
+                    "id": "66b2f0c9a1b2c3d4e5f6a7b8",
+                    "full_name": "João da Silva",
+                    "email": "joao.silva@example.com",
+                    "whatsapp_phone_number": "+5548999990000",
+                    "government_id": null,
+                    "has_accepted_terms": false,
+                    "completed": false,
+                    "notification_history": [
+                      {
+                        "event": "signature_request",
+                        "status": "opened",
+                        "error_code": null,
+                        "error_message": null,
+                        "sent_at": 1790000301,
+                        "failed_at": null
+                      }
+                    ],
+                    "verification_method": "Email",
+                    "notification_methods": [
+                      "Email"
                     ],
                     "step": 1,
                     "notified": true
@@ -22551,6 +24970,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -22563,6 +24983,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": false,
+              "language": null,
               "has_signature": false,
               "has_initial": false,
               "is_signature_reusable": false,
@@ -22661,12 +25082,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -22871,12 +25294,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -23083,12 +25508,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -23292,12 +25719,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -23522,12 +25951,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -23729,12 +26160,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -23939,12 +26372,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -24151,12 +26586,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -24360,12 +26797,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "rejected_by_user",
               "artifacts": {
@@ -24569,12 +27008,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificating",
               "artifacts": {
@@ -24778,12 +27219,14 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "whatsapp_phone_number": "+5548999990000",
               "government_id": null,
               "has_accepted_terms": true,
+              "language": null,
               "type": "Signer"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "rejected_by_signer",
               "artifacts": {
@@ -24989,6 +27432,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -24998,6 +27442,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "rejected_by_user",
               "artifacts": {
@@ -25193,6 +27638,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -25214,6 +27660,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "pending_signature",
               "artifacts": {
@@ -25409,6 +27856,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "expired",
               "artifacts": {
@@ -25430,6 +27878,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "expired",
               "artifacts": {
@@ -25628,26 +28077,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificated",
               "artifacts": {
@@ -25840,7 +28276,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "event": "document_processing_failed",
             "message": null,
             "payload": {
-              "error_message": "The file could not be converted to PDF."
+              "error_message": "The file could not be processed."
             },
             "origin": null,
             "created_at": 1790000015,
@@ -25851,26 +28287,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "failed",
               "artifacts": {
@@ -25981,6 +28404,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -26089,6 +28513,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -26203,7 +28628,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "event": "template_processing_failed",
             "message": null,
             "payload": {
-              "error_message": "The file could not be converted to PDF."
+              "error_message": "The file could not be processed."
             },
             "origin": null,
             "created_at": 1790000060,
@@ -26214,20 +28639,6 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
@@ -26347,6 +28758,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "is_email_verified": true,
                   "is_mfa_enabled": false,
                   "has_accepted_terms": true,
+                  "language": null,
                   "is_password_set": true,
                   "created_at": 1772720000,
                   "to_be_deleted_at": null,
@@ -26356,6 +28768,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -26492,27 +28905,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "secondary_color": null,
                   "notification_sender_type": "User",
                   "created_at": 1772720000,
-                  "users": [
-                    {
-                      "id": "d6zqpbyog2v3xvxerwn8la94",
-                      "name": "Mariana Costa",
-                      "email": "mariana@example.com",
-                      "telephone": "+5511987654321",
-                      "government_id": "12345678909",
-                      "is_email_verified": true,
-                      "is_mfa_enabled": false,
-                      "has_accepted_terms": true,
-                      "is_password_set": true,
-                      "created_at": 1772720000,
-                      "to_be_deleted_at": null
-                    }
-                  ],
                   "type": "Account"
                 },
                 "object": {
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -26715,27 +29114,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "is_mfa_enabled": false,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificated",
               "artifacts": {
@@ -26940,27 +29325,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "is_mfa_enabled": false,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificated",
               "artifacts": {
@@ -27167,27 +29538,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "secondary_color": null,
               "notification_sender_type": "User",
               "created_at": 1772720000,
-              "users": [
-                {
-                  "id": "d6zqpbyog2v3xvxerwn8la94",
-                  "name": "Mariana Costa",
-                  "email": "mariana@example.com",
-                  "telephone": "+5511987654321",
-                  "government_id": "12345678909",
-                  "is_email_verified": true,
-                  "is_mfa_enabled": false,
-                  "has_accepted_terms": true,
-                  "is_password_set": true,
-                  "created_at": 1772720000,
-                  "to_be_deleted_at": null
-                }
-              ],
               "type": "Account"
             },
             "object": {
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificated",
               "artifacts": {
@@ -27404,6 +29761,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "is_email_verified": true,
                   "is_mfa_enabled": false,
                   "has_accepted_terms": true,
+                  "language": null,
                   "is_password_set": true,
                   "created_at": 1772720000,
                   "to_be_deleted_at": null,
@@ -27413,6 +29771,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -27549,27 +29908,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "secondary_color": null,
                   "notification_sender_type": "User",
                   "created_at": 1772720000,
-                  "users": [
-                    {
-                      "id": "d6zqpbyog2v3xvxerwn8la94",
-                      "name": "Mariana Costa",
-                      "email": "mariana@example.com",
-                      "telephone": "+5511987654321",
-                      "government_id": "12345678909",
-                      "is_email_verified": true,
-                      "is_mfa_enabled": false,
-                      "has_accepted_terms": true,
-                      "is_password_set": true,
-                      "created_at": 1772720000,
-                      "to_be_deleted_at": null
-                    }
-                  ],
                   "type": "Account"
                 },
                 "object": {
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -27782,6 +30127,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "is_email_verified": true,
               "is_mfa_enabled": false,
               "has_accepted_terms": true,
+              "language": null,
               "is_password_set": true,
               "created_at": 1772720000,
               "to_be_deleted_at": null,
@@ -27791,6 +30137,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "id": "66b2f0e1c3a4d5e6f7a8b9c0",
               "account_id": "65f1c2a9b3e4d5f6",
               "template_id": null,
+              "team_id": null,
               "name": "Contrato de Prestação de Serviços.pdf",
               "status": "certificated",
               "artifacts": {
@@ -28016,27 +30363,13 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "secondary_color": null,
                   "notification_sender_type": "User",
                   "created_at": 1772720000,
-                  "users": [
-                    {
-                      "id": "d6zqpbyog2v3xvxerwn8la94",
-                      "name": "Mariana Costa",
-                      "email": "mariana@example.com",
-                      "telephone": "+5511987654321",
-                      "government_id": "12345678909",
-                      "is_email_verified": true,
-                      "is_mfa_enabled": false,
-                      "has_accepted_terms": true,
-                      "is_password_set": true,
-                      "created_at": 1772720000,
-                      "to_be_deleted_at": null
-                    }
-                  ],
                   "type": "Account"
                 },
                 "object": {
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -28200,6 +30533,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "is_email_verified": true,
                   "is_mfa_enabled": false,
                   "has_accepted_terms": true,
+                  "language": null,
                   "is_password_set": true,
                   "created_at": 1772720000,
                   "to_be_deleted_at": null,
@@ -28209,6 +30543,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "id": "66b2f0e1c3a4d5e6f7a8b9c0",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Contrato de Prestação de Serviços.pdf",
                   "status": "certificated",
                   "artifacts": {
@@ -28433,6 +30768,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "is_email_verified": true,
                   "is_mfa_enabled": false,
                   "has_accepted_terms": true,
+                  "language": null,
                   "is_password_set": true,
                   "created_at": 1772720000,
                   "to_be_deleted_at": null,
@@ -28442,6 +30778,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "id": "7c3d1e2f4a5b6c7d8e9f0a1b",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Aditivo ao Contrato de Prestação de Serviços.pdf",
                   "status": "pending_signature",
                   "artifacts": {
@@ -28587,6 +30924,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "is_email_verified": true,
                   "is_mfa_enabled": false,
                   "has_accepted_terms": true,
+                  "language": null,
                   "is_password_set": true,
                   "created_at": 1772720000,
                   "to_be_deleted_at": null,
@@ -28596,6 +30934,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                   "id": "7c3d1e2f4a5b6c7d8e9f0a1b",
                   "account_id": "65f1c2a9b3e4d5f6",
                   "template_id": null,
+                  "team_id": null,
                   "name": "Aditivo ao Contrato de Prestação de Serviços.pdf",
                   "status": "pending_signature",
                   "artifacts": {
@@ -29596,8 +31935,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
         ],
         "step": 2
       }
-    ],
-    "expires_at": "2021-09-30T21:00:00Z"
+    ]
   }
 }
 ```
@@ -29659,8 +31997,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           }
         ]
       }
-    ],
-    "expires_at": "2021-09-30T21:00:00Z"
+    ]
   }
 }
 ```
@@ -29681,8 +32018,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
         "id": "615605f50e968054a5b7c9b9",
         "step": 2
       }
-    ],
-    "expires_at": "2021-09-30T21:00:00Z"
+    ]
   }
 }
 ```
@@ -29736,8 +32072,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           }
         ]
       }
-    ],
-    "expires_at": "2021-09-30T21:00:00Z"
+    ]
   }
 }
 ```
@@ -29753,34 +32088,55 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
     "data": {
       "resource": "assignment",
       "id": "615605f8f0cc742d680c62c5",
+      "document_id": "615213edf8a58f132e1b2384",
+      "created_at": "2021-09-30T18:46:16Z",
       "sender_email": "sender@example.com",
       "method": "virtual",
-      "expires_at": "2021-09-30T21:00:00Z",
+      "expires_at": null,
       "message": null,
       "signers": [
         {
           "id": "615605f50e968054a5b7c9b8",
           "full_name": "John Dove",
           "email": "joe@example.com",
+          "whatsapp_phone_number": null,
+          "government_id": null,
+          "has_accepted_terms": false,
+          "completed": false,
+          "notification_history": [
+            {
+              "event": "signature_request",
+              "status": "sent",
+              "error_code": null,
+              "error_message": null,
+              "sent_at": "2021-09-30T18:46:16Z",
+              "failed_at": null
+            }
+          ],
           "verification_method": "Email",
           "notification_methods": [
             "Email"
           ],
           "step": 1,
           "notified": true,
-          "completed": false
+          "identity_verification_status": null
         },
         {
           "id": "615605f50e968054a5b7c9b9",
           "full_name": "Jane Doe",
           "email": "jane@example.com",
+          "whatsapp_phone_number": "+5548999990000",
+          "government_id": null,
+          "has_accepted_terms": false,
+          "completed": false,
+          "notification_history": [],
           "verification_method": "Whatsapp",
           "notification_methods": [
             "Whatsapp"
           ],
           "step": 2,
           "notified": false,
-          "completed": false
+          "identity_verification_status": null
         }
       ],
       "copy_receivers": [],
@@ -29791,12 +32147,49 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           "signer": {
             "id": "615605f50e968054a5b7c9b8",
             "full_name": "John Dove",
-            "email": "joe@example.com"
+            "email": "joe@example.com",
+            "whatsapp_phone_number": null,
+            "government_id": null,
+            "has_accepted_terms": false
           },
           "field": {
             "id": "61521202f2f86152752c6a1b",
             "name": "Virtual",
-            "type": "virtual"
+            "type": "virtual",
+            "regex": null,
+            "is_pre_defined": true,
+            "is_active": true,
+            "is_required": false,
+            "is_standard": false,
+            "is_read_only": false,
+            "is_visible": true
+          },
+          "display_settings": [],
+          "value": null,
+          "completed": false
+        },
+        {
+          "id": "615605f8e4a097c44247bd8f",
+          "page": null,
+          "signer": {
+            "id": "615605f50e968054a5b7c9b9",
+            "full_name": "Jane Doe",
+            "email": "jane@example.com",
+            "whatsapp_phone_number": "+5548999990000",
+            "government_id": null,
+            "has_accepted_terms": false
+          },
+          "field": {
+            "id": "61521202f2f86152752c6a1b",
+            "name": "Virtual",
+            "type": "virtual",
+            "regex": null,
+            "is_pre_defined": true,
+            "is_active": true,
+            "is_required": false,
+            "is_standard": false,
+            "is_read_only": false,
+            "is_visible": true
           },
           "display_settings": [],
           "value": null,
@@ -29811,12 +32204,18 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "id": "615605f50e968054a5b7c9b8",
             "full_name": "John Dove",
             "email": "joe@example.com",
+            "whatsapp_phone_number": null,
+            "government_id": null,
+            "has_accepted_terms": false,
             "completed": false
           },
           {
             "id": "615605f50e968054a5b7c9b9",
             "full_name": "Jane Doe",
             "email": "jane@example.com",
+            "whatsapp_phone_number": "+5548999990000",
+            "government_id": null,
+            "has_accepted_terms": false,
             "completed": false
           }
         ]
@@ -29824,11 +32223,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
       "signing_urls": [
         {
           "signer_id": "615605f50e968054a5b7c9b8",
-          "url": "https://api.assinafy.com.br/v1/sign/615213edf8a58f132e1b2384?email=joe@example.com"
-        },
-        {
-          "signer_id": "615605f50e968054a5b7c9b9",
-          "url": "https://api.assinafy.com.br/v1/sign/615213edf8a58f132e1b2384?email=jane@example.com"
+          "url": "https://app.assinafy.com.br/sign/615213edf8a58f132e1b2384?email=joe%40example.com",
+          "embedded": false
         }
       ]
     }
@@ -29847,34 +32243,55 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
     "data": {
       "resource": "assignment",
       "id": "615606ef81d199996981dbce",
+      "document_id": "615213edf8a58f132e1b2384",
+      "created_at": "2021-09-30T18:50:23Z",
       "sender_email": "sender@example.com",
       "method": "collect",
-      "expires_at": "2021-09-30T21:00:00Z",
+      "expires_at": null,
       "message": null,
       "signers": [
         {
           "id": "61521202f665dffcef5f6b24",
           "full_name": "Kennith Kuphal",
           "email": "tromp.deon@example.com",
+          "whatsapp_phone_number": null,
+          "government_id": null,
+          "has_accepted_terms": false,
+          "completed": false,
+          "notification_history": [
+            {
+              "event": "signature_request",
+              "status": "sent",
+              "error_code": null,
+              "error_message": null,
+              "sent_at": "2021-09-30T18:50:23Z",
+              "failed_at": null
+            }
+          ],
           "verification_method": "Email",
           "notification_methods": [
             "Email"
           ],
           "step": 1,
           "notified": true,
-          "completed": false
+          "identity_verification_status": null
         },
         {
           "id": "615212039529a822e24b6913",
           "full_name": "Sonny Bayer",
           "email": "tillman31@example.com",
+          "whatsapp_phone_number": "+5548999990001",
+          "government_id": null,
+          "has_accepted_terms": false,
+          "completed": false,
+          "notification_history": [],
           "verification_method": "Whatsapp",
           "notification_methods": [
             "Whatsapp"
           ],
           "step": 2,
           "notified": false,
-          "completed": false
+          "identity_verification_status": null
         }
       ],
       "copy_receivers": [],
@@ -29891,12 +32308,22 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           "signer": {
             "id": "61521202f665dffcef5f6b24",
             "full_name": "Kennith Kuphal",
-            "email": "tromp.deon@example.com"
+            "email": "tromp.deon@example.com",
+            "whatsapp_phone_number": null,
+            "government_id": null,
+            "has_accepted_terms": false
           },
           "field": {
             "id": "6152120297080d55bdd13197",
             "name": "Signature",
-            "type": "signature"
+            "type": "signature",
+            "regex": null,
+            "is_pre_defined": true,
+            "is_active": true,
+            "is_required": true,
+            "is_standard": true,
+            "is_read_only": false,
+            "is_visible": true
           },
           "display_settings": {
             "top": 282,
@@ -29922,12 +32349,22 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           "signer": {
             "id": "615212039529a822e24b6913",
             "full_name": "Sonny Bayer",
-            "email": "tillman31@example.com"
+            "email": "tillman31@example.com",
+            "whatsapp_phone_number": "+5548999990001",
+            "government_id": null,
+            "has_accepted_terms": false
           },
           "field": {
             "id": "6152120297080d55bdd13197",
             "name": "Signature",
-            "type": "signature"
+            "type": "signature",
+            "regex": null,
+            "is_pre_defined": true,
+            "is_active": true,
+            "is_required": true,
+            "is_standard": true,
+            "is_read_only": false,
+            "is_visible": true
           },
           "display_settings": {
             "top": 285,
@@ -29950,12 +32387,18 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "id": "61521202f665dffcef5f6b24",
             "full_name": "Kennith Kuphal",
             "email": "tromp.deon@example.com",
+            "whatsapp_phone_number": null,
+            "government_id": null,
+            "has_accepted_terms": false,
             "completed": false
           },
           {
             "id": "615212039529a822e24b6913",
             "full_name": "Sonny Bayer",
             "email": "tillman31@example.com",
+            "whatsapp_phone_number": "+5548999990001",
+            "government_id": null,
+            "has_accepted_terms": false,
             "completed": false
           }
         ]
@@ -29963,7 +32406,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
       "signing_urls": [
         {
           "signer_id": "61521202f665dffcef5f6b24",
-          "url": "https://api.assinafy.com.br/v1/sign/615213edf8a58f132e1b2384?email=tromp.deon@example.com"
+          "url": "https://app.assinafy.com.br/sign/615213edf8a58f132e1b2384?email=tromp.deon%40kemmer.com",
+          "embedded": false
         }
       ]
     }
@@ -30514,6 +32958,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
         "templates:write": "Create, update and delete templates, their pages, roles, fields and tags.",
         "account:read": "Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use.",
         "webhooks:write": "Change the workspace's webhook subscription (delivery URL, events, contact email), deactivate it, manage webhook endpoints and re-send a delivery.",
+        "teams:read": "List the workspace's teams.",
+        "teams:write": "Create, change (name and visibility) and delete the workspace's teams, add or remove their members, and move everything a team holds to another team or to none (where the whole workspace sees it), for an owner who authorized the app. Never a member's credentials.",
         "openid": "Identify the authenticated user (OpenID Connect `sub` claim) and enable the `/v1/oauth/userinfo` endpoint.",
         "profile": "Include the user's name in the `id_token`/userinfo claims.",
         "email": "Include the user's email and its verification status in the `id_token`/userinfo claims.",

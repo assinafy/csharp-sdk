@@ -5,6 +5,10 @@ namespace Assinafy.Sdk.Models;
 /// <summary>A signing party belonging to a workspace account.</summary>
 public record Signer
 {
+    /// <summary>Preferred message language, or null until chosen.</summary>
+    [JsonPropertyName("language")]
+    public string? Language { get; init; }
+
     /// <summary>Resource type marker; present in single-resource responses.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
@@ -124,4 +128,12 @@ public sealed record VerifyEmailResult
     /// <summary>The signer's email address, or <see langword="null"/> when not present.</summary>
     [JsonPropertyName("email")]
     public string? Email { get; init; }
+}
+
+/// <summary>Saved language for signing pages and messages in this workspace.</summary>
+public sealed record SignerLanguage
+{
+    /// <summary>Normalized language, pt-BR or en.</summary>
+    [JsonPropertyName("language")]
+    public required string Language { get; init; }
 }

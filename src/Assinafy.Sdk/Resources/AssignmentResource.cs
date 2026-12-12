@@ -59,9 +59,9 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>POST /documents/{documentId}/assignments/estimate-cost</c> — preview the credit cost of <see cref="CreateAsync"/> before committing.</summary>
-    /// <remarks>Checks signers, methods and steps as creation does: exceeding a free workspace's signer limit answers 403 <c>FreePlanSignerLimit</c>, and a method outside the plan answers 403 <c>PlanRestricted</c>.</remarks>
+    /// <remarks>Checks methods and plan limits for the supplied signers: exceeding a free workspace's signer limit answers 403 <c>FreePlanSignerLimit</c>, and a method outside the plan answers 403 <c>PlanRestricted</c>.</remarks>
     /// <param name="documentId">Document the assignment would target.</param>
-    /// <param name="request">Same shape as <see cref="CreateAsync"/>; for estimation, signers may be specified without an <c>id</c>.</param>
+    /// <param name="request">Same shape as <see cref="CreateAsync"/>; for estimation, explicit signers are required but their <c>id</c> may be omitted.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The estimated document and credit cost, balance information, and any blocking reason.</returns>
     /// <exception cref="ValidationException">A <c>DigitalCertificate</c> signer is combined with a method other than <c>virtual</c>; <see cref="ValidationException.Code"/> is <c>digital_certificate_requires_virtual</c>.</exception>
@@ -258,26 +258,35 @@ public sealed class AssignmentResource : BaseResource
 
     internal static Dictionary<string, object?> BuildPayload(CreateAssignmentRequest request)
     {
-        ValidateEntries(request.Entries);
         var signerRefs = ExtractSignerRefs(request);
-        if (signerRefs.Count == 0)
-            throw new ValidationException("At least one signer is required.");
         ValidateDigitalCertificateMethod(request.Method, signerRefs.Select(signer => signer.VerificationMethod));
+        var collect = request.Method == AssignmentMethods.Collect;
+        ValidateEntries(request.Entries, requireDisplaySettings: collect);
+        if (collect && request.Entries?.Any(entry => entry.Fields.Count > 0) != true)
+            throw new ValidationException("Collect assignments require at least one field.");
+        if (!collect && signerRefs.Count == 0)
+            throw new ValidationException("At least one signer is required.");
 
-        var signers = signerRefs
-            .Select(NormaliseSignerRef)
-            .ToList();
+        var ids = UniqueSignerIds(signerRefs.Select(s => s.Id));
+        ValidateSteps(signerRefs.Select(s => (s.Step, s.VerificationMethod)));
 
-        var body = new Dictionary<string, object?>
+        if (collect)
         {
-            ["method"] = request.Method ?? "virtual",
-            ["signers"] = signers,
-        };
+            ids.ExceptWith(request.Entries!.SelectMany(entry => entry.Fields).Select(field => field.SignerId.TrimEnd()));
+            if (ids.Count != 0)
+                throw new ValidationException("Each listed signer must own a field.");
+        }
+
+        var body = new Dictionary<string, object?> { ["method"] = request.Method ?? AssignmentMethods.Virtual };
+        if (signerRefs.Count > 0) body["signers"] = signerRefs.Select(signer => SignerPayload(signer, estimate: false)).ToList();
 
         RequireCeiling(request.MaxTotalCredits);
         if (request.MaxTotalCredits is not null) body["max_total_credits"] = request.MaxTotalCredits;
         if (request.Message is not null) body["message"] = request.Message;
+        if (request.ExpiresAt is not null && request.ExpiresAtUnixSeconds is not null)
+            throw new ValidationException("Specify only one assignment expiration.");
         if (request.ExpiresAt is not null) body["expires_at"] = request.ExpiresAt;
+        if (request.ExpiresAtUnixSeconds is long seconds) body["expires_at"] = seconds;
         if (request.Reminder is not null) body["reminder"] = request.Reminder;
         if (request.CopyReceivers?.Length > 0) body["copy_receiver_ids"] = request.CopyReceivers;
         if (request.Entries?.Count > 0) body["entries"] = request.Entries;
@@ -291,27 +300,34 @@ public sealed class AssignmentResource : BaseResource
         var body = new Dictionary<string, object?>();
         if (!string.IsNullOrWhiteSpace(request.Method)) body["method"] = request.Method;
 
-        // The published contract marks `signers` required only for `virtual`, but the API prices
-        // per signer in both methods and answers a signer-less estimate with
-        // 400 "Pelo menos um signatários precisa ser informado."
+        // Estimates price each signer explicitly, even when collect creation infers field owners.
         var signerRefs = ExtractSignerRefs(request);
         if (signerRefs.Count == 0)
             throw new ValidationException("At least one signer is required for a cost estimate.");
         ValidateDigitalCertificateMethod(request.Method, signerRefs.Select(signer => signer.VerificationMethod));
 
-        body["signers"] = signerRefs.Select(reference =>
-        {
-            var signer = new Dictionary<string, object?>();
-            if (!string.IsNullOrWhiteSpace(reference.VerificationMethod))
-                signer["verification_method"] = reference.VerificationMethod;
-            if (reference.NotificationMethods is not null)
-                signer["notification_methods"] = reference.NotificationMethods;
-            if (reference.SignAs is not null) signer["sign_as"] = reference.SignAs;
-            return signer;
-        }).ToList();
+        body["signers"] = signerRefs.Select(signer => SignerPayload(signer, estimate: true)).ToList();
 
         if (request.Entries?.Count > 0) body["entries"] = request.Entries;
         return body;
+    }
+
+    internal static HashSet<string> UniqueSignerIds(IEnumerable<string?> signerIds)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in signerIds)
+            if (!ids.Add(RequireId(id, "Signer ID").TrimEnd()))
+                throw new ValidationException("A signer can appear only once.");
+        return ids;
+    }
+
+    internal static void ValidateSteps(IEnumerable<(int? Step, string? VerificationMethod)> signers)
+    {
+        var steps = signers.GroupBy(signer => signer.Step).ToList();
+        if (steps.Any(step => step.Key.HasValue) && steps.Any(step => step.Key is null or < 1 || step.Key > steps.Count))
+            throw new ValidationException("Specify every signing step, starting at one without gaps.");
+        if (steps.Any(step => step.Count() > 1 && step.Any(s => s.VerificationMethod == SignerChannels.DigitalCertificate)))
+            throw new ValidationException("A certificate signer must be alone in its signing step.");
     }
 
     internal static void ValidateDigitalCertificateMethod(
@@ -344,7 +360,7 @@ public sealed class AssignmentResource : BaseResource
 
                 var settings = field.DisplaySettings;
                 if (settings is null && requireDisplaySettings)
-                    throw new ValidationException("Envelope entry fields require display settings.");
+                    throw new ValidationException("Entry fields require display settings.");
                 if (settings is not null &&
                     (!double.IsFinite(settings.Left) || settings.Left < 0 ||
                      !double.IsFinite(settings.Top) || settings.Top < 0 ||
@@ -371,12 +387,26 @@ public sealed class AssignmentResource : BaseResource
         return [];
     }
 
-    private static Dictionary<string, object?> NormaliseSignerRef(SignerRef reference)
+    internal static void ValidateChannels(string? verification, IReadOnlyList<string>? notifications, bool? embedded)
     {
-        if (string.IsNullOrWhiteSpace(reference.Id))
-            throw new ValidationException("Invalid signer reference: ID is required for this operation.");
+        if (notifications is { Count: > 1 } or [not (SignerChannels.Email or SignerChannels.Whatsapp)])
+            throw new ValidationException("Use at most one Email or Whatsapp notification.");
+        if (notifications is [var channel] && verification is (SignerChannels.Email or SignerChannels.Whatsapp) && verification != channel)
+            throw new ValidationException("The notification must match the verification method.");
+        if (embedded == true && verification is SignerChannels.DigitalCertificate or SignerChannels.IdDocumentFaceMatchBasic)
+            throw new ValidationException("Embedded signing requires Email or Whatsapp verification.");
+    }
 
-        var result = new Dictionary<string, object?> { ["id"] = reference.Id };
+    private static Dictionary<string, object?> SignerPayload(SignerRef reference, bool estimate)
+    {
+        ValidateChannels(reference.VerificationMethod, reference.NotificationMethods, reference.Embedded);
+        var result = new Dictionary<string, object?>();
+        if (!estimate)
+        {
+            result["id"] = reference.Id;
+            if (reference.Embedded.HasValue) result["embedded"] = reference.Embedded.Value;
+            if (reference.Step.HasValue) result["step"] = reference.Step.Value;
+        }
 
         if (!string.IsNullOrWhiteSpace(reference.VerificationMethod))
             result["verification_method"] = reference.VerificationMethod;
@@ -384,12 +414,7 @@ public sealed class AssignmentResource : BaseResource
         if (reference.NotificationMethods is not null)
             result["notification_methods"] = reference.NotificationMethods;
 
-        if (reference.Embedded.HasValue) result["embedded"] = reference.Embedded.Value;
         if (reference.SignAs is not null) result["sign_as"] = reference.SignAs;
-
-        if (reference.Step.HasValue)
-            result["step"] = reference.Step.Value;
-
         return result;
     }
 }

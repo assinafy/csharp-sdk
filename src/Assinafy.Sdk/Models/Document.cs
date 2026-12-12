@@ -84,6 +84,10 @@ public sealed record DocumentPage : PageBase;
 /// <summary>A document and its current lifecycle state, as returned in list responses.</summary>
 public record DocumentListItem
 {
+    /// <summary>Filing team, or null when unfiled or omitted by the endpoint.</summary>
+    [JsonPropertyName("team_id")]
+    public string? TeamId { get; init; }
+
     /// <summary>Resource type name; present in single-resource responses.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
@@ -348,6 +352,9 @@ public sealed record SigningProgress
 /// </summary>
 public sealed class CreateDocumentFromTemplateOptions
 {
+    /// <summary>File under this team at creation. Omit for workspace-wide visibility.</summary>
+    public string? TeamId { get; set; }
+
     /// <summary>Optional nonnegative credit ceiling. Creation above it returns 409 CreditCeilingExceeded without charging.</summary>
     public decimal? MaxTotalCredits { get; set; }
 
@@ -399,7 +406,7 @@ public sealed class SendDocumentTokenRequest
 /// <summary>Sort order and pagination for <c>GET /v1/documents/{documentId}/activities</c>.</summary>
 public sealed class DocumentActivityListParams
 {
-    /// <summary>Sort by <c>-id</c> (default, newest first) or <c>id</c> (oldest first).</summary>
+    /// <summary>Sort by <c>-id</c> (default, newest first) or <c>id</c> (oldest first), or by event name with <c>event</c> or <c>-event</c>.</summary>
     public string? Sort { get; set; }
 
     /// <summary>1-based page number.</summary>

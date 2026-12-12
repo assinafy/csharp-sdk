@@ -83,7 +83,7 @@ public sealed class EnvelopeResource : BaseResource
 
     /// <summary><c>GET /accounts/{accountId}/envelopes/{envelopeId}/activities</c> — get the trail of current and removed documents, excluding deleted documents.</summary>
     /// <param name="envelopeId">Envelope identifier.</param>
-    /// <param name="queryParams">Optional sort (-id newest first, or id), page and per-page.</param>
+    /// <param name="queryParams">Optional sort (-id, id, event or -event), page and per-page.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A page of activities, each naming its document.</returns>
@@ -153,6 +153,12 @@ public sealed class EnvelopeResource : BaseResource
         CallAsync<DocumentEnvelope>($"{EnvelopePath(envelopeId, accountId)}/documents/{PathSegment(documentId, "Document ID")}",
             HttpMethod.Delete, cancellationToken: cancellationToken);
 
+    /// <summary><c>PUT /accounts/{accountId}/envelopes/{envelopeId}/team</c> — file the envelope and its documents together. Only owners may pass null to make them visible workspace-wide.</summary>
+    public Task<DocumentEnvelope> SetTeamAsync(string envelopeId, string? teamId, string? accountId = null,
+        CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentEnvelope>($"{EnvelopePath(envelopeId, accountId)}/team", HttpMethod.Put,
+            TeamResource.TeamBody(teamId), cancellationToken);
+
     private string EnvelopePath(string envelopeId, string? accountId) =>
         $"accounts/{AccountId(accountId)}/envelopes/{PathSegment(envelopeId, "Envelope ID")}";
 
@@ -162,10 +168,32 @@ public sealed class EnvelopeResource : BaseResource
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Name);
         if (request.Signers is not { Count: >= 1 and <= 20 } || request.Documents is not { Count: >= 1 and <= 20 })
             throw new ValidationException("An envelope requires one to twenty signers and documents.");
+        var signers = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var signer in request.Signers)
+        {
             if (signer is null || string.IsNullOrWhiteSpace(signer.Id))
                 throw new ValidationException("An envelope signer ID is required.");
-        foreach (var document in request.Documents) ValidateDocument(document);
+            AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
+            if (!signers.TryAdd(signer.Id, signer.VerificationMethod))
+                throw new ValidationException("An envelope signer can appear only once.");
+        }
+
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var document in request.Documents)
+        {
+            ValidateDocument(document);
+            foreach (var id in document.SignerIds)
+            {
+                if (!signers.TryGetValue(id, out var verification))
+                    throw new ValidationException("Each document signer must belong to the envelope.");
+                if (verification == SignerChannels.DigitalCertificate &&
+                    (document.SignerIds.Count != 1 || (document.Method ?? AssignmentMethods.Virtual) != AssignmentMethods.Virtual))
+                    throw new ValidationException("A certificate signer must sign a virtual envelope document alone.");
+                assigned.Add(id);
+            }
+        }
+        if (assigned.Count != signers.Count)
+            throw new ValidationException("Every envelope signer must sign at least one document.");
     }
 
     private static void ValidateDocument(EnvelopeDocumentRequest request)
@@ -174,6 +202,12 @@ public sealed class EnvelopeResource : BaseResource
         if (string.IsNullOrWhiteSpace(request.Id) || request.SignerIds is not { Count: > 0 } || request.SignerIds.Any(string.IsNullOrWhiteSpace))
             throw new ValidationException("An envelope document ID and signer IDs are required.");
         AssignmentResource.ValidateEntries(request.Entries, requireDisplaySettings: true);
+        var ids = request.SignerIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (ids.Count != request.SignerIds.Count)
+            throw new ValidationException("Each document signer must be listed only once.");
+        if (request.Method == AssignmentMethods.Collect &&
+            !ids.SetEquals((request.Entries ?? []).SelectMany(entry => entry.Fields).Select(field => field.SignerId)))
+            throw new ValidationException("Collect field owners must match the document signer IDs.");
     }
 
     /// <summary><c>POST /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost</c> — estimate one reminder covering the whole envelope without sending or charging. It does not check whether the reminder would be accepted now.</summary>

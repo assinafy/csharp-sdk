@@ -52,6 +52,8 @@ public sealed class CurrentResourceContractTests
     [InlineData(SignerChannels.Email, SignerChannels.Email)]
     [InlineData(SignerChannels.Whatsapp, SignerChannels.Whatsapp)]
     [InlineData(SignerChannels.DigitalCertificate, SignerChannels.Email)]
+    [InlineData(SignerChannels.DigitalCertificate, SignerChannels.Whatsapp)]
+    [InlineData(SignerChannels.IdDocumentFaceMatchBasic, SignerChannels.Email)]
     [InlineData(SignerChannels.IdDocumentFaceMatchBasic, SignerChannels.Whatsapp)]
     public async Task AssignmentAndTemplateRequests_PreserveVerificationAndNotificationMethods(
         string verification, string notification)

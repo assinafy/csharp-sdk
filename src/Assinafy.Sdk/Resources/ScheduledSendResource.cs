@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 
 namespace Assinafy.Sdk.Resources;
@@ -9,7 +10,7 @@ public sealed class ScheduledSendResource : BaseResource
     internal ScheduledSendResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
 
-    /// <summary><c>POST /documents/{documentId}/scheduled-sends</c> — retain an assignment request for later. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries.</summary>
+    /// <summary><c>POST /documents/{documentId}/scheduled-sends</c> — retain an assignment request for later. Requires an active paid plan or contract. Nothing is sent or charged now; checks and charges run as the scheduling member when due. No retries.</summary>
     /// <remarks>On a free plan whose daily signer e-mail limit has no room when due, the send stays pending with <see cref="ScheduledSend.NextAttemptAt"/> set, for up to 7 days after <c>send_at</c>, and then fails. Free workspaces allow three signers by default and answer 403 <c>FreePlanSignerLimit</c> when their configured limit is exceeded.</remarks>
     /// <param name="documentId">Unassigned document without another pending/processing scheduled send.</param>
     /// <param name="request">The normal assignment request, including any credit ceiling.</param>
@@ -21,12 +22,14 @@ public sealed class ScheduledSendResource : BaseResource
     {
         ArgumentNullException.ThrowIfNull(request);
         var body = AssignmentResource.BuildPayload(request);
+        if (!body.ContainsKey("signers"))
+            throw new ValidationException("Scheduled assignments require explicit signers.");
         body["send_at"] = sendAt.ToUnixTimeSeconds();
         return CallAsync<ScheduledSend>($"documents/{PathSegment(documentId, "Document ID")}/scheduled-sends",
             HttpMethod.Post, body, cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>POST /accounts/{accountId}/scheduled-sends</c> — retain an envelope request for later. Requires Envelopes; nothing is created or charged now. Each call creates a send; idempotency keys are not supported.</summary>
+    /// <summary><c>POST /accounts/{accountId}/scheduled-sends</c> — retain an envelope request for later. Requires Envelopes and an active paid plan or contract. Nothing is created or charged now. Each call creates a send; idempotency keys are not supported.</summary>
     /// <param name="request">The normal envelope request, including any credit ceiling. Documents must have no pending/processing scheduled send.</param>
     /// <param name="sendAt">One hour to ninety days ahead; each expiration must be at least two hours later. Checked by the API.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>

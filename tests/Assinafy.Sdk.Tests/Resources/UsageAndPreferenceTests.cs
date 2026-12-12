@@ -12,11 +12,27 @@ public sealed class UsageAndPreferenceTests
         new(new AssinafyClientOptions { ApiKey = "example-key", AccountId = "acc" }, FakeHttpMessageHandler.CreateClient(handler));
 
     [Fact]
+    public async Task Identity_HandlesUnsavedFieldsAndPartialAddressChanges()
+    {
+        const string path = "/v1/accounts/acc/customer";
+        var handler = new FakeHttpMessageHandler();
+        handler.AddRawResponse(HttpMethod.Get, path, """{"status":200,"data":{"name":null,"address":{"line1":null}}}""");
+        handler.AddRawResponse(HttpMethod.Put, path, """{"status":200,"data":{"taxpayer_id":"ABC12345678901","address":{"postal_code":"01310000"}}}""");
+        using var client = Client(handler);
+        (await client.Accounts.GetIdentityAsync()).Address!.Line1.Should().BeNull();
+        var identity = await client.Accounts.UpdateIdentityAsync(new() { Address = new() { PostalCode = "01310000" } });
+        identity.TaxpayerId.Should().Be("ABC12345678901");
+        identity.Address!.PostalCode.Should().Be("01310000");
+        handler.Requests.Should().OnlyContain(r => r.RequestUri!.PathAndQuery == path && r.Headers.Contains("X-Api-Key"));
+        handler.RequestBodies.Should().Equal("", """{"address":{"postal_code":"01310000"}}""");
+    }
+
+    [Fact]
     public async Task UsageAndSigningFeatures_PreserveUnlimitedValuesAndExactFeatureKeys()
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddRawResponse(HttpMethod.Get, "/usage", """
-            {"status":200,"data":{"plan":null,"documents_renewal_date":null,"balances":{
+            {"status":200,"data":{"type":"plan","features":[{"id":"f","code":"Teams","name":"Teams"}],"plan":null,"documents_renewal_date":null,"balances":{
               "documents":{"balance":null,"limit":null,"spent":3},
               "credits":{"balance":12.75,"limit":100,"spent":87.25}}}}
             """);
@@ -26,6 +42,8 @@ public sealed class UsageAndPreferenceTests
             """);
         using var client = Client(handler);
         var usage = await client.Accounts.GetUsageAsync("override");
+        usage.Type.Should().Be("plan");
+        usage.Features.Single().Code.Should().Be("Teams");
         usage.Plan.Should().BeNull();
         usage.DocumentsRenewalDate.Should().BeNull();
         usage.Balances.Documents.Balance.Should().BeNull();

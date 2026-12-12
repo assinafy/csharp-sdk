@@ -32,6 +32,9 @@ public sealed class AssinafyClient : IDisposable
     /// <summary>Workspace account management: account CRUD, theme, logo, and document KPIs.</summary>
     public AccountResource Accounts { get; }
 
+    /// <summary>Workspace teams, membership and credential visibility.</summary>
+    public TeamResource Teams { get; }
+
     /// <summary>Authenticated-user profile, notification preferences, and cross-account document KPIs.</summary>
     public UserResource Users { get; }
 
@@ -120,6 +123,7 @@ public sealed class AssinafyClient : IDisposable
             ConfigureHttpClient(_http, options, applyTimeout: ownsHttpClient);
             OAuth = new OAuthResource(_http, authenticate);
             Accounts = new AccountResource(_http, options.AccountId, authenticate);
+            Teams = new TeamResource(_http, options.AccountId, authenticate);
             Users = new UserResource(_http, authenticate);
             Documents = new DocumentResource(_http, options.AccountId, authenticate);
             Envelopes = new EnvelopeResource(_http, options.AccountId, authenticate);
@@ -353,6 +357,7 @@ public sealed class AssinafyClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         BaseResource.RequireCeiling(options.MaxTotalCredits);
+        if (options.TeamId is not null) ArgumentException.ThrowIfNullOrWhiteSpace(options.TeamId);
         ArgumentNullException.ThrowIfNull(options.FileStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.FileName);
         if (options.Signers is null || options.Signers.Count == 0)
@@ -362,12 +367,16 @@ public sealed class AssinafyClient : IDisposable
         AssignmentResource.ValidateDigitalCertificateMethod(
             options.Method,
             options.Signers.Select(signer => signer.VerificationMethod));
+        AssignmentResource.ValidateSteps(options.Signers.Select(s => (s.Step, s.VerificationMethod)));
+        foreach (var signer in options.Signers)
+            AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
         if (options.Entries is not null && options.EntriesFactory is not null)
             throw new ValidationException("Specify either Entries or EntriesFactory, not both.");
         if (string.Equals(options.Method, AssignmentMethods.Collect, StringComparison.OrdinalIgnoreCase) &&
             options.Entries is not { Count: > 0 } && options.EntriesFactory is null)
             throw new ValidationException("Collect assignments require field entries.");
 
+        AssignmentResource.ValidateEntries(options.Entries, requireDisplaySettings: options.Method == AssignmentMethods.Collect);
         // File checks are local; run them before any signer is looked up or created.
         BaseResource.ValidateUpload(options.FileStream, options.FileName, "Document", allowOffice: true);
 
@@ -409,9 +418,12 @@ public sealed class AssinafyClient : IDisposable
             });
         }
 
-        var document = await Documents.UploadAsync(
+        AssignmentResource.UniqueSignerIds(signerIds);
+
+        var document = await Documents.UploadCoreAsync(
             options.FileStream,
             options.FileName,
+            options.TeamId,
             options.AccountId,
             cancellationToken).ConfigureAwait(false);
 

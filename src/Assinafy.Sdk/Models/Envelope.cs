@@ -6,6 +6,10 @@ namespace Assinafy.Sdk.Models;
 /// <summary>Documents sent together, each keeping its own assignment, status and certificate.</summary>
 public sealed record DocumentEnvelope
 {
+    /// <summary>Filing team, or null when unfiled or omitted by the endpoint.</summary>
+    [JsonPropertyName("team_id")]
+    public string? TeamId { get; init; }
+
     /// <summary>Resource discriminator, present on single-envelope responses.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
@@ -30,7 +34,7 @@ public sealed record DocumentEnvelope
     [JsonPropertyName("counts")]
     public IReadOnlyDictionary<string, int>? Counts { get; init; }
 
-    /// <summary>One signing link per signer. Embedded signers have no URL.</summary>
+    /// <summary>Invitation recovery records. Embedded and WhatsApp-only signers have no URL.</summary>
     [JsonPropertyName("signing_urls")]
     public IReadOnlyList<SigningUrl> SigningUrls { get; init; } = [];
 

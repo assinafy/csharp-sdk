@@ -85,7 +85,7 @@ public sealed class OAuthResource : BaseResource
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ClientId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.RedirectUri);
+        ValidateRedirectUri(request.RedirectUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.State);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.CodeChallenge);
         if (request.Scopes is not { Count: > 0 })
@@ -137,7 +137,7 @@ public sealed class OAuthResource : BaseResource
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(request.RedirectUri);
+        ValidateRedirectUri(request.RedirectUri);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ClientId);
         ValidateCodeVerifier(request.CodeVerifier);
 
@@ -358,6 +358,14 @@ public sealed class OAuthResource : BaseResource
     /// </summary>
     private static HttpRequestMessage FormRequest(string path, Dictionary<string, string> form) =>
         new(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(form) };
+
+    private static void ValidateRedirectUri(string redirectUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(redirectUri);
+        if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            redirectUri.Contains('#') || !uri.IsWellFormedOriginalString())
+            throw new ValidationException("RedirectUri must be an absolute HTTPS URL without a fragment.");
+    }
 
     /// <summary>
     /// Reject a <c>code_verifier</c> outside the RFC 7636 grammar before spending the one-time

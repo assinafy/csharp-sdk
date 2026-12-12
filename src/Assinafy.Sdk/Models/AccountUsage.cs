@@ -5,6 +5,14 @@ namespace Assinafy.Sdk.Models;
 /// <summary>Workspace plan and usage, without billing prices or payment details.</summary>
 public sealed record AccountUsage
 {
+    /// <summary>Subscription type: plan or custom_contract.</summary>
+    [JsonPropertyName("type")]
+    public string? Type { get; init; }
+
+    /// <summary>Features included in the subscription.</summary>
+    [JsonPropertyName("features")]
+    public IReadOnlyList<AccountFeature> Features { get; init; } = [];
+
     /// <summary>Plan name; null when the plan is absent or retired.</summary>
     [JsonPropertyName("plan")]
     public string? Plan { get; init; }
@@ -70,4 +78,20 @@ public sealed class UpdateNotificationPolicyRequest
 
     /// <summary>Whether owners receive all members' document push alerts; null leaves this unchanged.</summary>
     public bool? OwnersReceiveAll { get; set; }
+}
+
+/// <summary>Feature included in a workspace subscription.</summary>
+public sealed record AccountFeature
+{
+    /// <summary>Feature identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>Internal feature code.</summary>
+    [JsonPropertyName("code")]
+    public string Code { get; init; } = string.Empty;
+
+    /// <summary>Display name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
 }

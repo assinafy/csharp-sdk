@@ -202,6 +202,34 @@ public sealed class EnvelopeResourceTests
     }
 
     [Fact]
+    public async Task EnvelopeCreation_RequiresConsistentDocumentSigners()
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var client = Client(handler);
+        var request = Request();
+        var document = request.Documents[0];
+        document.SignerIds = ["signer", "signer"];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.AddDocumentAsync("env", document));
+        document.SignerIds = ["unknown"];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.EstimateCostAsync(request));
+        document.SignerIds = ["signer"];
+        request.Signers = [new() { Id = "signer" }, new() { Id = "other", VerificationMethod = SignerChannels.DigitalCertificate }];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
+        document.SignerIds = ["signer", "other"];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
+        document.Method = AssignmentMethods.Collect;
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.AddDocumentAsync("env", document));
+        handler.Requests.Should().BeEmpty();
+
+        document.Method = AssignmentMethods.Virtual;
+        document.SignerIds = ["signer"];
+        request.Documents = [document, new() { Id = "second", SignerIds = ["other"] }];
+        Respond(handler, HttpMethod.Post, "/envelopes");
+        await client.Envelopes.CreateAsync(request);
+        handler.Requests.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task InvalidInput_StopsBeforeHttp()
     {
         var handler = new FakeHttpMessageHandler();

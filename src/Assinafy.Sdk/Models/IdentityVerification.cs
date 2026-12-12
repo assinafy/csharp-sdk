@@ -59,7 +59,7 @@ public sealed record SignerIdentityReview
     [JsonPropertyName("status")]
     public string Status { get; init; } = string.Empty;
 
-    /// <summary>Verification provider, currently AssinafyVerify.</summary>
+    /// <summary>Legacy verification provider, empty when omitted.</summary>
     [JsonPropertyName("provider")]
     public string Provider { get; init; } = string.Empty;
 

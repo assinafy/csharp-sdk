@@ -14,6 +14,23 @@ public sealed class SignerResourceTests
         => new(FakeHttpMessageHandler.CreateClient(handler), accountId);
 
     [Fact]
+    public async Task Language_UsesOnlySignerCodeAndReturnsNormalizedValue()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/signers/language?signer-access-code=a%2Bb%26c";
+        handler.AddJsonResponse(HttpMethod.Put, path, FakeHttpMessageHandler.ApiOk(new { language = "en" }));
+        handler.AddJsonResponse(HttpMethod.Get, "/signers/self", FakeHttpMessageHandler.ApiOk(new { language = "en" }));
+        using var client = new AssinafyClient(new AssinafyClientOptions { Token = "example" }, FakeHttpMessageHandler.CreateClient(handler));
+        await Assert.ThrowsAsync<ValidationException>(() => client.Signers.SetLanguageAsync(" ", "en"));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.Signers.SetLanguageAsync("code", " "));
+        (await client.Signers.SetLanguageAsync("a+b&c", "en-US")).Language.Should().Be("en");
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        handler.RequestBodies.Single().Should().Be("""{"language":"en-US"}""");
+        (await client.Signers.GetSelfAsync("a+b&c")).Language.Should().Be("en");
+        handler.Requests.Should().OnlyContain(r => r.Headers.Authorization == null && !r.Headers.Contains("X-Api-Key"));
+    }
+
+    [Fact]
     public async Task Create_ThrowsWhenNoAccountId()
     {
         var handler = new FakeHttpMessageHandler();

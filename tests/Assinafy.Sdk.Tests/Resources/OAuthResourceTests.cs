@@ -219,6 +219,47 @@ public sealed class OAuthResourceTests
             .Should().Throw<ValidationException>();
     }
 
+    [Theory]
+    [InlineData("http://localhost/callback")]
+    [InlineData("/callback")]
+    [InlineData("https://example.com/callback#")]
+    [InlineData("https://example.com/callback#fragment")]
+    public async Task RedirectUri_IsCheckedBeforeAuthorizationAndExchange(string redirect)
+    {
+        var request = new OAuthAuthorizationRequest
+        {
+            ClientId = "client",
+            RedirectUri = redirect,
+            Scopes = [OAuthScopes.TeamsRead],
+            State = "state",
+            CodeChallenge = OAuthResource.CreatePkcePair().CodeChallenge,
+        };
+        Assert.Throws<ValidationException>(() => OAuthResource.BuildAuthorizationUrl(request));
+        var handler = new FakeHttpMessageHandler();
+        var resource = new OAuthResource(Client(handler));
+        var exchange = ValidExchange();
+        exchange.RedirectUri = redirect;
+        await Assert.ThrowsAsync<ValidationException>(() => resource.ExchangeCodeAsync(exchange));
+        handler.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TeamAuthorization_PreservesTheExactCallbackAndScopes()
+    {
+        const string callback = "https://example.com/return/?section=a%23b";
+        var url = OAuthResource.BuildAuthorizationUrl(new()
+        {
+            ClientId = "client",
+            RedirectUri = callback,
+            Scopes = [OAuthScopes.TeamsRead, OAuthScopes.TeamsWrite],
+            State = "state",
+            CodeChallenge = OAuthResource.CreatePkcePair().CodeChallenge,
+        });
+        var query = HttpUtility.ParseQueryString(url.Query);
+        query["redirect_uri"].Should().Be(callback);
+        query["scope"].Should().Be("teams:read teams:write");
+    }
+
     // ---- Token exchange --------------------------------------------------------------
 
     [Fact]

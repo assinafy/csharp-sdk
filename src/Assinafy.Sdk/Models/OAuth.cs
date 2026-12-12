@@ -7,11 +7,17 @@ namespace Assinafy.Sdk.Models;
 /// whole set or none of it, and every extra entry is another line they read before deciding.
 /// </summary>
 /// <remarks>
-/// Billing and subscriptions, workspace membership, credential management, and administration are
-/// never reachable with an OAuth token, whatever scopes it carries.
+/// Owners can authorize team administration. Billing, workspace membership and credential
+/// visibility settings remain outside OAuth scopes.
 /// </remarks>
 public static class OAuthScopes
 {
+    /// <summary>List workspace teams.</summary>
+    public const string TeamsRead = "teams:read";
+
+    /// <summary>Manage teams, members and team contents as an owner.</summary>
+    public const string TeamsWrite = "teams:write";
+
     /// <summary>Read documents, their pages, tags, signers, assignments, activity, WhatsApp histories, and webhook types/history.</summary>
     public const string DocumentsRead = "documents:read";
 
@@ -78,7 +84,7 @@ public sealed class OAuthAuthorizationRequest
     public required string ClientId { get; set; }
 
     /// <summary>
-    /// Where the user returns after approving. Must be one of the application's registered
+    /// Use HTTPS without a fragment. Must be one of the application's registered
     /// redirect URIs, matched character for character — <c>…/callback</c> and <c>…/callback/</c>
     /// are different URIs.
     /// </summary>

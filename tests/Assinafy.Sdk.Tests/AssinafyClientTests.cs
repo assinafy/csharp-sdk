@@ -222,6 +222,7 @@ public sealed class AssinafyClientTests
         var result = await client.UploadAndRequestSignaturesAsync(new UploadAndRequestSignaturesOptions
         {
             FileStream = stream,
+            TeamId = "legal",
             FileName = "contract.pdf",
             WaitForReady = false,
             Reminder = ReminderCadences.Weekly,
@@ -239,6 +240,7 @@ public sealed class AssinafyClientTests
         result.Assignment.Id.Should().Be("assignment-1");
         handler.Requests.Select(request => request.Method)
             .Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Post);
+        handler.RequestBodies[1].Should().Contain("team_id").And.Contain("legal");
         using var signerBody = JsonDocument.Parse(handler.RequestBodies[0]);
         signerBody.RootElement.GetProperty("government_id").GetString().Should().Be("52998224725");
         using var assignmentBody = JsonDocument.Parse(handler.RequestBodies[2]);
@@ -319,6 +321,7 @@ public sealed class AssinafyClientTests
                             {
                                 SignerId = signerIds[0],
                                 FieldId = "field-1",
+                                DisplaySettings = new() { Left = 1, Top = 1, Width = 60, Height = 20, FontSize = 12 },
                             },
                         ],
                     },
@@ -419,6 +422,28 @@ public sealed class AssinafyClientTests
         await act.Should().ThrowAsync<ValidationException>()
             .WithMessage("*EntriesFactory*");
         handler.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task UploadAndRequestSignatures_RejectsInvalidStepsAndRepeatedContactsBeforeUpload()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers",
+            FakeHttpMessageHandler.ApiOk(new[] { new { id = "s", email = "owner@example.com", full_name = "Owner" } }));
+        using var http = FakeHttpMessageHandler.CreateClient(handler);
+        using var client = new AssinafyClient(new AssinafyClientOptions { ApiKey = "key", AccountId = "acc" }, http);
+        var signer = new UploadAndRequestSignaturesSigner { FullName = "Owner", Email = "owner@example.com", Step = 2 };
+        var options = new UploadAndRequestSignaturesOptions
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "document.pdf",
+            Signers = [signer, signer],
+        };
+        await Assert.ThrowsAsync<ValidationException>(() => client.UploadAndRequestSignaturesAsync(options));
+        handler.Requests.Should().BeEmpty();
+        signer.Step = 1;
+        await Assert.ThrowsAsync<ValidationException>(() => client.UploadAndRequestSignaturesAsync(options));
+        handler.Requests.Should().HaveCount(2).And.OnlyContain(r => r.Method == HttpMethod.Get);
     }
 
     [Fact]

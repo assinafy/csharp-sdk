@@ -194,6 +194,15 @@ public sealed partial class SignerResource : BaseResource
             authenticate: false);
     }
 
+    /// <summary><c>PUT /signers/language?signer-access-code={code}</c> — save the signing page and message language before or after verification. Regional variants such as en-US normalize to en.</summary>
+    public Task<SignerLanguage> SetLanguageAsync(string signerAccessCode, string language, CancellationToken cancellationToken = default)
+    {
+        var code = RequireId(signerAccessCode, "Signer access code");
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        return CallAsync<SignerLanguage>(AppendQueryString("signers/language", AccessCodeQuery(code)), HttpMethod.Put,
+            new { language }, cancellationToken, authenticate: false);
+    }
+
     /// <summary><c>PUT /signers/stop-reminders?signer-access-code={code}</c> — stop automatic reminders for this signature request or its whole envelope. Manual reminders and deadline notices continue.</summary>
     /// <param name="signerAccessCode">The signer access code carried by an automatic reminder link.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

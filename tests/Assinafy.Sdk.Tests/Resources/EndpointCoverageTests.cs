@@ -148,6 +148,22 @@ public sealed class EndpointCoverageTests
         handler.Requests.Should().Contain(r => r.RequestUri!.AbsolutePath.EndsWith("/documents/doc-1/pages/p1/download"));
     }
 
+    [Theory]
+    [InlineData("""{"summary":{"signer_count":2,"completed_count":2}}""", true)]
+    [InlineData("""{"summary":{"signer_count":2,"completed_count":1}}""", false)]
+    [InlineData("""{"signers":[{"completed":true},{"completed":true}]}""", true)]
+    [InlineData("""{"signers":[{"completed":true},{}]}""", false)]
+    [InlineData("""{"signers":[]}""", false)]
+    public async Task Documents_IsFullySigned_RequiresEverySignerWhileCertificationIsPending(string assignment, bool signed)
+    {
+        var handler = new FakeHttpMessageHandler();
+        using var data = JsonDocument.Parse(assignment);
+        handler.AddJsonResponse(HttpMethod.Get, "/documents/doc",
+            FakeHttpMessageHandler.ApiOk(new { status = "pending_identity_review", assignment = data.RootElement }));
+        var resource = new DocumentResource(Client(handler), "acc");
+        (await resource.IsFullySignedAsync("doc")).Should().Be(signed);
+    }
+
     [Fact]
     public async Task Documents_IsFullySigned_TrueWhenCertificated()
     {
