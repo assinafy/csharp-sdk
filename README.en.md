@@ -44,7 +44,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.2.0
+dotnet add package Assinafy.Sdk --version 3.3.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -294,15 +294,19 @@ happened before the request was sent are safe to retry — DNS resolution, a ref
 the TLS handshake, which surface as a `NetworkException` whose inner `HttpRequestException` has an
 `HttpRequestError` of `NameResolutionError`, `ConnectionError`, or `SecureConnectionError`.
 
-Calling an endpoint the token was never granted returns `403` with a challenge naming the scope.
-The SDK surfaces it on every endpoint, not only the OAuth ones:
+A missing scope normally returns `403` with a Bearer challenge. For checks without a challenge,
+inspect `ApiException.Code == "InsufficientScope"` and `ApiMessage`. Listing scheduled sends needs
+both `documents:read` and `documents:write`. Userinfo needs `openid`. Estimating and creating documents
+from templates require `templates:write`. Reconnect only for grantable scopes enabled for the app.
+The server never grants `account:write`. An inactive membership (`InactiveWorkspaceMember`) requires
+workspace action.
 
 ```csharp
 try
 {
     await client.Documents.UploadAsync(pdf, "contract.pdf", accountId);
 }
-catch (OAuthException ex) when (ex.Error == "insufficient_scope")
+catch (OAuthException ex) when (ex.Error == "insufficient_scope" && ex.Scope is not (null or "account:write"))
 {
     // Reconnect requesting ex.Scope — do not retry, the answer will not change.
     return Redirect(BuildReconnectUrl(ex.Scope));
@@ -522,9 +526,9 @@ while (page.Meta is { CurrentPage: int current, LastPage: int last } && current 
 timeout surfaces as `NetworkException`; a token you cancelled yourself propagates as
 `OperationCanceledException`, unchanged.
 
-**Rate limiting.** The API returns `429` when a caller exceeds its quota. The SDK does not retry
-automatically — surface it, back off, and retry, or chain a resilience handler onto the
-`IHttpClientBuilder` shown in [Dependency injection](#dependency-injection). `ApiException` carries
+**Rate limiting.** Check `ApiException.Code` on a 429. `FreePlanEmailLimit` means the daily signer
+email allowance is exhausted. An invitation batch larger than the daily limit may return 429 without
+a code. Reduce that batch. Honor `RetryAfter` on rate limits and avoid automatic retries of writes. `ApiException` carries
 `RetryAfter` (the `429` `Retry-After` header) and `RateLimitLimit`, `RateLimitRemaining`, and
 `RateLimitReset` (the `X-Rate-Limit-*` headers).
 `Documents.WaitUntilReadyAsync` is the one exception: it treats `404`, `429`, and `5xx` as transient
@@ -936,7 +940,8 @@ while the signer has a verified channel on a document that is still in flight.
 var assignments = await client.Assignments.ListAsync(new AssignmentListParams { PerPage = 50 });
 
 // Set or clear the expiration.
-await client.Assignments.ResetExpirationAsync(documentId, assignmentId, "2026-12-31T23:59:59Z");
+await client.Assignments.ResetExpirationUnixSecondsAsync(
+    documentId, assignmentId, DateTimeOffset.UtcNow.AddDays(7).ToUnixTimeSeconds());
 await client.Assignments.ResetExpirationAsync(documentId, assignmentId, null);
 
 // Re-notify a single signer (estimate first — this can cost credits).
@@ -946,6 +951,13 @@ var resend = await client.Assignments.ResendNotificationAsync(documentId, assign
 // WhatsApp messages rendered for this assignment.
 var messages = await client.Assignments.ListWhatsAppNotificationsAsync(documentId, assignmentId);
 ```
+
+Assignments and `CreateDocumentFromTemplateOptions` accept either `ExpiresAt` (ISO 8601 date or
+date-time) or `ExpiresAtUnixSeconds`. A date alone means 23:59 UTC. Choose a deadline at least one
+hour ahead and no later than 2106-02-07T06:28:15Z. Reset with `ResetExpirationAsync` for text or
+`ResetExpirationUnixSecondsAsync` for numbers. Null, empty text or zero clears the deadline.
+After a 503 during reset, read the assignment. The new deadline may already be saved even if the
+notification failed.
 
 Per-signer options on `SignerRef` control how each person is verified and notified:
 
@@ -1057,7 +1069,8 @@ var artifact = await client.Signing.DownloadOriginalAsync(
 
 ### Closed access and certified copies
 
-After a signer's access closes, `Signing.GetAsync` returns a minimal document with
+Normal access ends thirty minutes after the signer finishes or the document closes. For an envelope,
+this applies once every document assigned to that signer is done. After access closes, `Signing.GetAsync` returns a minimal document with
 `IsSignerAccessClosed`, `CurrentSigner`, and `CertifiedCopy`. Ordinary signer actions return 410.
 Use `Signing.GetWithOptionsAsync(code, new SigningDocumentParams { ExpandEnvelope = true, DocumentId = id })`
 to select another envelope document; only documents assigned to that signer are visible.
@@ -1083,7 +1096,8 @@ static Task<byte[]> DownloadCopyAsync(AssinafyClient client, string receivedLink
 `SendCertifiedCopyAsync` also works after signer access closes and sends to the original signing
 contact, even if the signer's profile has changed. Inspect `NotificationMethod`, `ResendsLeft`,
 and the masked `SentTo` returned after delivery. Certified-copy tokens are bearer credentials:
-never log them. `DownloadCertifiedCopyAsync(token, pades: true)` requests PAdES when present.
+never log them. Pass the 64 lowercase hexadecimal characters from the link to
+`DownloadCertifiedCopyAsync(token, pades: true)` for the PAdES PDF. A missing artifact returns 404.
 Completion-message links last seven days; links from send/resend requests last thirty minutes.
 `ResendCertifiedCopyAsync(token)` can resend an expired signer's link. Email resends allow one
 per two minutes and ten per 24 hours; WhatsApp allows one per signature request. Copy receivers
@@ -1221,6 +1235,8 @@ Tags are unique per workspace, case-insensitively, and attach to documents.
 ```csharp
 var tag = await client.Tags.CreateAsync(new CreateTagRequest { Name = "Contracts", Color = "3366FF" });
 var tags = await client.Tags.ListAsync(search: "con");
+var usage = await client.Tags.ListExpandedAsync(
+    "in_use,documents_count,templates_count,default_for_templates_count", search: "con");
 
 await client.Tags.UpdateAsync(tag.Id, new UpdateTagRequest { Color = "FF6600" });
 await client.Tags.UpdateAsync(tag.Id, new UpdateTagRequest { ClearColor = true });
@@ -1233,6 +1249,9 @@ var onDoc    = await client.Tags.ListForDocumentAsync(documentId);
 await client.Tags.RemoveFromDocumentAsync(documentId, tag.Id);
 await client.Tags.DeleteAsync(tag.Id, force: true);   // force detaches everywhere first
 ```
+
+Expanded tags expose `InUse`, `DocumentsCount`, `TemplatesCount` and `DefaultForTemplatesCount`.
+Omitted fields remain null. Asking for either of the first two requires visibility across all teams.
 
 Creating a duplicate name returns `409`. Deleting a tag that is still attached returns `409` unless
 `force` is `true`. `DeleteWithResultAsync` and `RemoveFromDocumentWithResultAsync` are variants that
@@ -1273,7 +1292,26 @@ var checks = await client.Fields.ValidateMultipleAsWorkspaceAsync(
 await client.Fields.DeleteAsync(field.Id);
 ```
 
-Deleting a field already used on a document fails.
+Create a single-selection field with `Type = "choice"`, `Choices = ["Monthly", "Annual"]` and
+`Display = "radio"` or `"menu"` (default). Supply 2–20 distinct Windows-1252 labels of up to
+100 characters without surrounding spaces, control characters, angle brackets or HTML entities.
+`IsRequired` and `IsActive` default to true. Inactive fields remain valid on existing documents.
+
+`UpdateAsync` sends only supplied settings. Set `Display = "menu"` to restore the default.
+Standard fields are fixed. Other predefined fields accept only `IsActive`. A placed field cannot
+switch into or out of `choice` or `checkbox`. Deleting a field already used on a document fails.
+
+Read choices from `AssignmentItem.Field.Choices`. Each item keeps its original options, even if the
+definition changes. Submit exactly one property on `SignAssignmentValue` for each filled item.
+
+| Field type | Property | JSON value |
+|---|---|---|
+| Text or choice | `Value` | String, matching the offered choice exactly |
+| Checkbox | `CheckboxValue` | Boolean, always true when required |
+| Number | `NumberValue` | JSON number |
+
+For an empty optional item, supply only its item, page and field IDs. For validation, set
+`Value = null` explicitly. Single and batch validation keep this required key.
 
 ## Contract lifecycle management
 
@@ -1538,8 +1576,7 @@ await client.ScheduledSends.CancelAsync(scheduled.Id);
 `DateTimeOffset`. Send times must be one hour to ninety days ahead; any expiration must be at
 least two hours after the scheduled time. A document can have only one pending/processing send.
 Assignment and envelope reminder cadence is retained and starts when the scheduled send runs.
-Schedule creation has no idempotency key. All scheduling routes, including listing, require
-`documents:write` for OAuth. `SendNowAsync` creates immediately with the normal costs and credit
+Schedule creation has no idempotency key. All scheduling routes require `documents:write` for OAuth. Listing also needs `documents:read`. `SendNowAsync` creates immediately with the normal costs and credit
 ceiling; a refusal leaves the send pending. `CancelAsync` accepts only pending sends. Neither
 operation is retried. `ScheduledSend.Status` is pending, processing, sent, cancelled or failed;
 sent means assignment/envelope creation succeeded and invitations were queued.
@@ -1750,6 +1787,8 @@ await client.Users.UpdateNotificationPreferencesAsync(new UpdateNotificationPref
 });
 ```
 
+`Users.GetSelfAsync` returns `IsMfaEnabled` when reported. Use `OAuth.GetUserInfoAsync` for OAuth.
+
 `NotificationSenderType` decides whether signers see the individual user or the workspace as the
 sender. Statistics are available per account and summed across every account the user belongs to:
 
@@ -1905,7 +1944,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 162 production operations with request and response payloads, error bodies,
+  signature, and all 163 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

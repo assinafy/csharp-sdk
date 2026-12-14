@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 using Assinafy.Sdk.Resources;
 using Assinafy.Sdk.Tests.Helpers;
@@ -57,6 +58,39 @@ public sealed class SigningResourceTests
         body.RootElement[0].GetProperty("fieldId").GetString().Should().Be("field");
         body.RootElement[0].GetProperty("pageId").GetString().Should().Be("page");
         body.RootElement[0].GetProperty("value").GetString().Should().Be("value");
+        body.RootElement[0].Deserialize<SignAssignmentValue>()!.Value.Should().Be("value");
+    }
+
+    [Fact]
+    public async Task Sign_PreservesCheckboxNumberAndEmptyOptionalItems()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/documents/d/assignments/a?signer-access-code=code";
+        handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+        var resource = CreateResourceWithWorkspaceKey(handler);
+        SignAssignmentValue[] items =
+        [
+            new() { ItemId = "1", FieldId = "f", PageId = "p", CheckboxValue = false },
+            new() { ItemId = "2", FieldId = "g", PageId = "p", NumberValue = 12.75m },
+            new() { ItemId = "3", FieldId = "h", PageId = "p" },
+        ];
+        await resource.SignAsync("d", "a", "code", items);
+        var sent = handler.Requests.Single();
+        sent.RequestUri!.PathAndQuery.Should().Be(path);
+        sent.Headers.Contains("X-Api-Key").Should().BeFalse();
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement[0].GetProperty("value").GetBoolean().Should().BeFalse();
+        body.RootElement[1].GetProperty("value").GetDecimal().Should().Be(12.75m);
+        body.RootElement[2].TryGetProperty("value", out _).Should().BeFalse();
+
+        var parsed = body.RootElement.Deserialize<SignAssignmentValue[]>()!;
+        parsed[0].CheckboxValue.Should().BeFalse();
+        parsed[1].NumberValue.Should().Be(12.75m);
+        parsed[2].Value.Should().BeNull();
+
+        items[0].Value = "false";
+        await Assert.ThrowsAsync<ValidationException>(() => resource.SignAsync("d", "a", "code", items));
+        handler.Requests.Should().ContainSingle();
     }
 
     [Fact]

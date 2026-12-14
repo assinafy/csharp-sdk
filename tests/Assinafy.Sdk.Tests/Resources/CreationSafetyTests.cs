@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
@@ -24,6 +25,34 @@ public sealed class CreationSafetyTests
         using var body = JsonDocument.Parse(handler.RequestBodies.Single());
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
         body.RootElement.GetProperty("signers")[0].GetProperty("embedded").GetBoolean().Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, "/v1/documents/doc/assignments")]
+    [InlineData(true, "/v1/accounts/acc/envelopes")]
+    public async Task DailyEmailLimit_PreservesCodeAndDelayWithoutResending(bool envelope, string path)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Post, path,
+            new { status = 429, message = "Daily limit reached", code = "FreePlanEmailLimit" },
+            HttpStatusCode.TooManyRequests, new Dictionary<string, string> { ["Retry-After"] = "3600" });
+        using var http = FakeHttpMessageHandler.CreateClient(handler);
+        using var client = new AssinafyClient(new AssinafyClientOptions { AccountId = "acc", ApiKey = "example" }, http);
+
+        Func<Task> send = envelope
+            ? () => client.Envelopes.CreateAsync(new()
+            {
+                Name = "Example",
+                Signers = [new() { Id = "s" }],
+                Documents = [new() { Id = "doc", SignerIds = ["s"] }],
+                MaxTotalCredits = 0,
+            })
+            : () => client.Assignments.CreateAsync("doc", new() { SignerIds = ["s"], MaxTotalCredits = 0 });
+        var error = await Assert.ThrowsAsync<ApiException>(send);
+        error.Code.Should().Be("FreePlanEmailLimit");
+        error.StatusCode.Should().Be(429);
+        error.RetryAfter.Should().Be(TimeSpan.FromHours(1));
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
     }
 
     [Fact]

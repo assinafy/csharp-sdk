@@ -368,8 +368,11 @@ public sealed class CreateDocumentFromTemplateOptions
     /// <summary>Optional message sent to signers.</summary>
     public string? Message { get; set; }
 
-    /// <summary>Assignment expiration as an ISO-8601 date-time; no expiration by default.</summary>
+    /// <summary>Assignment expiration as an ISO 8601 date or date-time. Omit for no expiration.</summary>
     public string? ExpiresAt { get; set; }
+
+    /// <summary>Unix seconds instead of ExpiresAt. Zero means no expiration.</summary>
+    public long? ExpiresAtUnixSeconds { get; set; }
 
     /// <summary>Editor field values to bake into the generated document.</summary>
     public IReadOnlyList<TemplateEditorField>? EditorFields { get; set; }

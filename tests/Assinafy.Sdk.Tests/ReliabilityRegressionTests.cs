@@ -145,8 +145,10 @@ public sealed class ReliabilityRegressionTests
         handler.Requests.Count.Should().BeGreaterThan(3);
     }
 
-    [Fact]
-    public async Task FindByEmail_PagesWithoutPaginationMetadata()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2147483647")]
+    public async Task FindByEmail_PagesWithoutLastPageHeader(string? total)
     {
         var handler = new FakeHttpMessageHandler();
         var firstPage = new[]
@@ -156,7 +158,12 @@ public sealed class ReliabilityRegressionTests
         handler.AddJsonResponse(
             HttpMethod.Get,
             "&page=1",
-            FakeHttpMessageHandler.ApiOk(firstPage));
+            FakeHttpMessageHandler.ApiOk(firstPage),
+            headers: total is null ? null : new Dictionary<string, string>
+            {
+                ["X-Pagination-Total-Count"] = total,
+                ["X-Pagination-Per-Page"] = "50",
+            });
         handler.AddJsonResponse(
             HttpMethod.Get,
             "&page=2",

@@ -37,6 +37,10 @@ public sealed record AccountIdentityAddress
 /// <summary>Workspace identity. All fields may be null before the first save.</summary>
 public sealed record AccountIdentity
 {
+    /// <summary>Resource discriminator when returned by the API.</summary>
+    [JsonPropertyName("resource")]
+    public string? Resource { get; init; }
+
     /// <summary>Identity identifier.</summary>
     [JsonPropertyName("id")]
     public string? Id { get; init; }

@@ -17,23 +17,26 @@ public sealed class TagResource : BaseResource
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The workspace tags matching the optional search.</returns>
-    public async Task<IReadOnlyList<Tag>> ListAsync(
+    public Task<IReadOnlyList<Tag>> ListAsync(
         string? search = null,
         string? accountId = null,
-        CancellationToken cancellationToken = default)
-    {
-        var id = AccountId(accountId);
-        var path = AppendQueryString(
-            $"accounts/{id}/tags",
-            string.IsNullOrWhiteSpace(search)
-                ? null
-                : new Dictionary<string, string?> { ["search"] = search });
+        CancellationToken cancellationToken = default) =>
+        ListCoreAsync(search, null, accountId, cancellationToken);
 
-        return await CallListBodyAsync<Tag>(
-            path,
-            HttpMethod.Get,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
+    /// <summary><c>GET /accounts/{account_id}/tags?expand=...</c> — list tags with selected usage information.</summary>
+    /// <param name="expand">Comma-separated in_use, documents_count, templates_count or default_for_templates_count. The first two require visibility across teams.</param>
+    /// <param name="search">Optional case-insensitive name filter.</param>
+    /// <param name="accountId">Workspace ID, defaulting to the configured account.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Matching tags with the requested usage fields.</returns>
+    public Task<IReadOnlyList<Tag>> ListExpandedAsync(string expand, string? search = null,
+        string? accountId = null, CancellationToken cancellationToken = default) =>
+        ListCoreAsync(search, RequireId(expand, "Expansion"), accountId, cancellationToken);
+
+    private Task<IReadOnlyList<Tag>> ListCoreAsync(string? search, string? expand, string? accountId, CancellationToken cancellationToken) =>
+        CallListBodyAsync<Tag>(AppendQueryString($"accounts/{AccountId(accountId)}/tags",
+            new Dictionary<string, string?> { ["search"] = search, ["expand"] = expand }),
+            HttpMethod.Get, cancellationToken: cancellationToken);
 
     /// <summary><c>POST /accounts/{account_id}/tags</c> — create a tag. The API returns <c>409 Conflict</c> if the name already exists (case-insensitive).</summary>
     /// <param name="request">Tag name and optional hex color to create.</param>

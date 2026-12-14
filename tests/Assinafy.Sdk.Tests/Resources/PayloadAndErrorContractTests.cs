@@ -139,6 +139,7 @@ public sealed class PayloadAndErrorContractTests
             {
                 Name = "Contract",
                 Message = "please sign",
+                ExpiresAtUnixSeconds = 2100000000,
                 EditorFields = [new TemplateEditorField { FieldId = "f1", Value = "v" }],
                 Tags = ["Legal"],
             });
@@ -150,6 +151,7 @@ public sealed class PayloadAndErrorContractTests
         signer.GetProperty("step").GetInt32().Should().Be(1);
         body.GetProperty("name").GetString().Should().Be("Contract");
         body.GetProperty("message").GetString().Should().Be("please sign");
+        body.GetProperty("expires_at").GetInt64().Should().Be(2100000000);
         body.GetProperty("editor_fields")[0].GetProperty("field_id").GetString().Should().Be("f1");
         body.GetProperty("tags")[0].GetString().Should().Be("Legal");
     }
@@ -394,6 +396,8 @@ public sealed class PayloadAndErrorContractTests
         var resource = new AssignmentResource(Client(handler), "acc");
 
         var result = await resource.ResetExpirationAsync("doc-1", "as-1", "2026-12-31T23:59:59Z");
+        await resource.ResetExpirationUnixSecondsAsync("doc-1", "as-1", 2100000000);
+        await resource.ResetExpirationAsync("doc-1", "as-1", "");
         await resource.ResetExpirationAsync("doc-1", "as-1", null);
 
         result.ExpiresAt.Should().Be("2026-12-31T23:59:59Z");
@@ -401,6 +405,8 @@ public sealed class PayloadAndErrorContractTests
             r.RequestUri!.AbsolutePath == "/v1/documents/doc-1/assignments/as-1/reset-expiration");
         handler.RequestBodies.Should().Equal(
             """{"expires_at":"2026-12-31T23:59:59Z"}""",
+            """{"expires_at":2100000000}""",
+            """{"expires_at":""}""",
             """{"expires_at":null}""");
         await ((Func<Task>)(() => resource.ResetExpirationAsync("doc-1", "as-1", " ")))
             .Should().ThrowAsync<ArgumentException>();

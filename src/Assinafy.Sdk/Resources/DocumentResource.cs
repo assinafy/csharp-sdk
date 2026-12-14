@@ -438,7 +438,8 @@ public sealed class DocumentResource : BaseResource
         if (options?.TeamId is not null) body["team_id"] = RequireId(options.TeamId, "Team ID");
         if (options?.Name is not null) body["name"] = options.Name;
         if (options?.Message is not null) body["message"] = options.Message;
-        if (options?.ExpiresAt is not null) body["expires_at"] = options.ExpiresAt;
+        if (AssignmentResource.Expiration(options?.ExpiresAt, options?.ExpiresAtUnixSeconds) is { } expiration)
+            body["expires_at"] = expiration;
         if (options?.EditorFields is not null)
         {
             foreach (var field in options.EditorFields)

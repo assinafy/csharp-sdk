@@ -28,6 +28,30 @@ public sealed class TransportContractTests
         http.DefaultRequestHeaders.Contains(name).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("[]")]
+    public async Task Get_RejectsMissingSuccessEnvelopes(string body)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddRawResponse(HttpMethod.Get, "/documents/doc", body);
+        using var http = FakeHttpMessageHandler.CreateClient(handler);
+        await Assert.ThrowsAsync<SerializationException>(() => new DocumentResource(http).GetAsync("doc"));
+    }
+
+    [Fact]
+    public async Task MissingScopeWithoutChallenge_PreservesTheApiMessageAndCode()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/scheduled-sends",
+            new { message = "Requires documents:write", code = "InsufficientScope" }, HttpStatusCode.Forbidden);
+        using var http = FakeHttpMessageHandler.CreateClient(handler);
+        var error = await Assert.ThrowsAsync<ApiException>(() => new ScheduledSendResource(http, "acc").ListAsync());
+        error.StatusCode.Should().Be(403);
+        error.Code.Should().Be("InsufficientScope");
+        error.ApiMessage.Should().Be("Requires documents:write");
+    }
+
     [Fact]
     public async Task DeletionRestrictions_PreserveTheTopLevelBlockers()
     {

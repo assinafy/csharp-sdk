@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.3.0] - 2026-12-14
+
+### Added
+
+- Choice fields with menu or radio display, checkbox and numeric signing values, and empty optional items.
+- Tag usage and counts through `Tags.ListExpandedAsync`, team and account identity resource types,
+  and the current user's MFA status.
+- Unix-second deadlines for documents created from templates and assignment expiration changes.
+
+### Fixed
+
+- Field creation honors `IsActive`. Updates send `Type` and `IsRequired` when supplied.
+- Single and batch field validation preserve explicit null values.
+- Signature requests reject unknown verification methods before sending.
+- Signer lookup continues through large result sets when the response omits the page count.
+
 ## [3.2.0] - 2026-12-12
 
 ### Added

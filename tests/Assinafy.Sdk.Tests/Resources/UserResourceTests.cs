@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 using Assinafy.Sdk.Resources;
 using Assinafy.Sdk.Tests.Helpers;
@@ -17,6 +18,7 @@ public sealed class UserResourceTests
         id,
         name = "API User",
         language = "pt-BR",
+        is_mfa_enabled = false,
         email = "user@example.com",
         telephone = (string?)null,
         government_id = "15774136604",
@@ -55,6 +57,17 @@ public sealed class UserResourceTests
         documents_certified = 30,
     };
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"id":{}}""")]
+    public async Task GetSelf_RejectsInvalidUserData(string data)
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddRawResponse(HttpMethod.Get, "/users/self", "{\"status\":200,\"data\":" + data + "}");
+        await Assert.ThrowsAsync<SerializationException>(() => CreateResource(handler).GetSelfAsync());
+    }
+
     [Fact]
     public async Task GetSelf_DeserializesProductionDirectUserData()
     {
@@ -64,6 +77,7 @@ public sealed class UserResourceTests
 
         var result = await CreateResource(handler).GetSelfAsync();
         result.Language.Should().Be("pt-BR");
+        result.IsMfaEnabled.Should().BeFalse();
 
         result.Id.Should().Be("user-1");
         result.Email.Should().Be("user@example.com");

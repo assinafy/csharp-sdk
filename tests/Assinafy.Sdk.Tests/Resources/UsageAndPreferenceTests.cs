@@ -17,10 +17,11 @@ public sealed class UsageAndPreferenceTests
         const string path = "/v1/accounts/acc/customer";
         var handler = new FakeHttpMessageHandler();
         handler.AddRawResponse(HttpMethod.Get, path, """{"status":200,"data":{"name":null,"address":{"line1":null}}}""");
-        handler.AddRawResponse(HttpMethod.Put, path, """{"status":200,"data":{"taxpayer_id":"ABC12345678901","address":{"postal_code":"01310000"}}}""");
+        handler.AddRawResponse(HttpMethod.Put, path, """{"status":200,"data":{"resource":"customer","taxpayer_id":"ABC12345678901","address":{"postal_code":"01310000"}}}""");
         using var client = Client(handler);
         (await client.Accounts.GetIdentityAsync()).Address!.Line1.Should().BeNull();
         var identity = await client.Accounts.UpdateIdentityAsync(new() { Address = new() { PostalCode = "01310000" } });
+        identity.Resource.Should().Be("customer");
         identity.TaxpayerId.Should().Be("ABC12345678901");
         identity.Address!.PostalCode.Should().Be("01310000");
         handler.Requests.Should().OnlyContain(r => r.RequestUri!.PathAndQuery == path && r.Headers.Contains("X-Api-Key"));

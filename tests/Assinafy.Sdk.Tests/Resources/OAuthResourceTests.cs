@@ -209,6 +209,8 @@ public sealed class OAuthResourceTests
         };
 
         var noScopes = baseRequest();
+        noScopes.Scopes = [" "];
+        Assert.Throws<ValidationException>(() => OAuthResource.BuildAuthorizationUrl(noScopes));
         noScopes.Scopes = [];
         ((Action)(() => OAuthResource.BuildAuthorizationUrl(noScopes)))
             .Should().Throw<ValidationException>();
@@ -451,8 +453,10 @@ public sealed class OAuthResourceTests
         handler.Requests.Should().ContainSingle("replaying a refresh token that may have rotated ends the connection");
     }
 
-    [Fact]
-    public async Task RevokeAsync_PostsTheTokenAndAcceptsAnEmptyBody()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("example-secret")]
+    public async Task RevokeAsync_PostsTheTokenAndAcceptsAnEmptyBody(string? secret)
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddRawResponse(HttpMethod.Post, "/oauth/revoke", string.Empty);
@@ -462,6 +466,7 @@ public sealed class OAuthResourceTests
         {
             Token = "rt-1",
             ClientId = "client-1",
+            ClientSecret = secret,
             TokenTypeHint = "refresh_token",
         });
 
@@ -470,6 +475,7 @@ public sealed class OAuthResourceTests
         form["token"].Should().Be("rt-1");
         form["client_id"].Should().Be("client-1");
         form["token_type_hint"].Should().Be("refresh_token");
+        form.GetValueOrDefault("client_secret").Should().Be(secret);
     }
 
     [Fact]

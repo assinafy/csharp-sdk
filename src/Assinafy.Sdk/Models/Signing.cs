@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using Assinafy.Sdk.Exceptions;
 
 namespace Assinafy.Sdk.Models;
 
@@ -41,9 +43,40 @@ public sealed class SignAssignmentValue
     [JsonPropertyName("pageId")]
     public required string PageId { get; set; }
 
-    /// <summary>String representation of the value entered for the item.</summary>
-    [JsonPropertyName("value")]
-    public required string Value { get; set; }
+    /// <summary>Text or exact choice label. Leave all three values unset for an empty optional item.</summary>
+    [JsonIgnore]
+    public string? Value { get; set; }
+
+    /// <summary>JSON boolean for a checkbox. Required checkboxes must be true.</summary>
+    [JsonIgnore]
+    public bool? CheckboxValue { get; set; }
+
+    /// <summary>JSON number for a numeric item.</summary>
+    [JsonIgnore]
+    public decimal? NumberValue { get; set; }
+
+    [JsonInclude, JsonPropertyName("value")]
+    internal object? SubmittedValue
+    {
+        get => (Value, CheckboxValue, NumberValue) switch
+        {
+            (_, null, null) => Value,
+            (null, bool ticked, null) => ticked,
+            (null, null, decimal number) => number,
+            _ => throw new ValidationException("Specify only one value per assignment item."),
+        };
+        init
+        {
+            if (value is not JsonElement json) return;
+            switch (json.ValueKind)
+            {
+                case JsonValueKind.String: Value = json.GetString(); break;
+                case JsonValueKind.True or JsonValueKind.False: CheckboxValue = json.GetBoolean(); break;
+                case JsonValueKind.Number when json.TryGetDecimal(out var number): NumberValue = number; break;
+                default: throw new JsonException("Expected text, a boolean or a decimal assignment value.");
+            }
+        }
+    }
 }
 
 /// <summary>

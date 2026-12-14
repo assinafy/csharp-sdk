@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.2.0
+dotnet add package Assinafy.Sdk --version 3.3.0
 ```
 
 ## Cliente e credenciais
@@ -98,16 +98,32 @@ if (concluido.Status == "certificated")
 `AssignmentMethods.Virtual` cobre assinatura remota; `Collect` exige `Entries` com campos e `DisplaySettings`.
 No envio imediato com `Collect`, os campos identificam os signatários. Cada signatário listado deve
 ter um campo. Para estimar e agendar, informe `Signers`. Use `ExpiresAt` (data ou instante ISO 8601)
-ou `ExpiresAtUnixSeconds` (zero para nenhum vencimento).
+ou `ExpiresAtUnixSeconds` (zero para nenhum vencimento). As mesmas opções estão disponíveis em
+`CreateDocumentFromTemplateOptions`. Para alterar o prazo, use `Assignments.ResetExpirationAsync`
+ou `ResetExpirationUnixSecondsAsync`. Envie `null` no primeiro ou zero no segundo para removê-lo.
+Após um erro 503 nessa operação, consulte o prazo salvo antes de tentar outra alteração.
 `UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
 divergentes geram `ValidationException`). Não é transacional: recursos já criados permanecem.
+
+### Campos para coleta
+
+Crie campos com `Fields.CreateAsync` e altere apenas as propriedades desejadas com `UpdateAsync`.
+`IsActive` controla novas colocações e `IsRequired` exige preenchimento. Para `Type = "choice"`,
+defina `Choices` com 2 a 20 textos distintos e `Display` como `menu` ou `radio`. Use as opções do
+item recebido pelo signatário. Alterar a definição só muda as opções dos próximos envios.
+Em `SignAssignmentValue`, use `Value` para texto ou opção exata, `CheckboxValue` para booleanos
+e `NumberValue` para números. Marque caixas obrigatórias com `true`. Em itens opcionais vazios,
+omita os três valores. Para validar antes de assinar, use `Fields.ValidateAsync` com o código do
+signatário ou `ValidateAsWorkspaceAsync` com a credencial da conta.
 
 ## Verificação, notificação e assinatura
 
 Cada signatário usa exatamente um canal de notificação (`Email` ou `Whatsapp`). Email e WhatsApp
 validam um OTP. `DigitalCertificate` e `IdDocumentFaceMatchBasic` usam um desses canais apenas para
 notificar; sempre chame `Assignments.EstimateCostAsync`, pois plano e créditos podem bloquear o pedido.
-Assignments e envelopes aceitam `ReminderCadences.Daily` ou `Weekly`; o signatário pode interromper os lembretes com `Signers.StopRemindersAsync`.
+Nos planos elegíveis, assignments e envelopes aceitam lembretes por e-mail com
+`ReminderCadences.Daily` ou `Weekly`. Cada envio tem custo de lembrete manual.
+O signatário pode interrompê-los com `Signers.StopRemindersAsync`.
 
 | `VerificationMethod` | Fluxo |
 |---|---|
@@ -149,8 +165,10 @@ com `OAuth.ExchangeCodeAsync` e confira os escopos concedidos. Aplicativos públ
 Solicite `offline_access` para receber refresh token. Cada `RefreshTokenAsync` devolve um novo token
 e aposenta o anterior: serialize renovações por conexão e persista o resultado atomicamente antes
 de continuar. Nunca repita token/revogação automaticamente. Crie um novo `AssinafyClient` com o
-novo access token. Ao desconectar, chame `OAuth.RevokeAsync`. Um `OAuthException` com
-`Error == "insufficient_scope"` informa o escopo em `Scope`; reconecte pedindo essa permissão.
+novo access token. Ao desconectar, chame `OAuth.RevokeAsync`. Se faltar permissão, confira
+`OAuthException.Scope` ou, sem o cabeçalho, `ApiException.Code == "InsufficientScope"` e
+`ApiMessage`. Para listar agendamentos, peça `documents:read` e `documents:write`. Para criar ou
+estimar documentos de templates, peça `templates:write`. O escopo `account:write` não é concedido.
 
 ## Webhooks
 
@@ -188,7 +206,9 @@ vazias; sujeitos excluídos trazem apenas `type`. Veja o
 Para iframe, registre origem com `Embed.AddOriginAsync`, use `Embedded = true` no signatário e abra a URL
 retornada por `Embed.CreateSessionAsync`; gere outra sessão a cada abertura. Requer o recurso Embed.
 O original exige `Signing.DownloadOriginalAsync` e código; cópias certificadas usam `DownloadCertifiedCopyAsync`
-com o token da mensagem. `SendCertifiedCopyAsync` solicita nova entrega. `Accounts.GetUsageAsync` informa saldos.
+com o token de 64 caracteres hexadecimais minúsculos da mensagem. Use `pades: true` para PAdES
+(404 se não existir). O acesso normal termina 30 minutos após a conclusão do signatário em todos
+os documentos dele. Depois disso, consulte o estado e use `SendCertifiedCopyAsync` para nova entrega.
 O [guia completo](README.en.md) cobre cancelamento, notificações, preferências push e payloads.
 
 Em planos pagos ou contratos ativos, `ScheduledSends` agenda assignments e envelopes. `SignerRef.SignAs` usa `SignerCapacities`. `Documents.CancelAsync`
@@ -214,7 +234,10 @@ Veja [visibilidade e permissões](README.en.md#teams-and-workspace-identity).
 seguem o mesmo padrão tipado. Após o upload, use `Contracts.SetAsync` para definir os termos.
 Isso não inicia a assinatura. Leia com `Contracts.GetAsync` e envie o `updated_at` recebido nas
 alterações. Se receber `409 ContractChanged`, leia novamente antes de decidir o que alterar.
-A matriz de 162 operações, payloads completos, OAuth, webhooks e as
+Use `Tags.ListExpandedAsync("in_use,documents_count,templates_count,default_for_templates_count")`
+para consultar o uso de tags. Os dois primeiros campos exigem acesso a todas as equipes.
+`Users.GetSelfAsync` informa `IsMfaEnabled` quando disponível.
+A matriz de 163 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,

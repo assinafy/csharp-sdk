@@ -31,6 +31,22 @@ public sealed record Tag
     /// <summary>When the tag was last updated (ISO-8601 date-time string).</summary>
     [JsonPropertyName("updated_at")]
     public string? UpdatedAt { get; init; }
+
+    /// <summary>Whether a document or template uses this tag, when expanded.</summary>
+    [JsonPropertyName("in_use")]
+    public bool? InUse { get; init; }
+
+    /// <summary>Number of tagged documents, when expanded.</summary>
+    [JsonPropertyName("documents_count")]
+    public int? DocumentsCount { get; init; }
+
+    /// <summary>Number of tagged templates, when expanded.</summary>
+    [JsonPropertyName("templates_count")]
+    public int? TemplatesCount { get; init; }
+
+    /// <summary>Number of templates applying this tag to generated documents, when expanded.</summary>
+    [JsonPropertyName("default_for_templates_count")]
+    public int? DefaultForTemplatesCount { get; init; }
 }
 
 /// <summary>Body for <c>POST /accounts/{account_id}/tags</c>.</summary>

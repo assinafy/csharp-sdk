@@ -16,6 +16,21 @@ public sealed class SignerDeliveryTests
         new(FakeHttpMessageHandler.CreateClient(handler), request => request.Headers.Add("X-Api-Key", "must-not-leak"));
 
     [Fact]
+    public async Task Pades_RejectsJsonInPlaceOfPdfAndSurfacesMissingArtifact()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var token = new string('a', 64);
+        var path = $"/v1/signers/downloads/{token}/pades";
+        handler.AddJsonResponse(HttpMethod.Get, path, FakeHttpMessageHandler.ApiOk(new { }));
+        var resource = Signing(handler);
+        await Assert.ThrowsAsync<SerializationException>(() => resource.DownloadCertifiedCopyAsync(token, pades: true));
+        handler.AddJsonResponse(HttpMethod.Get, path, new { status = 404, message = "Artifact 'pades' does not exist." }, HttpStatusCode.NotFound);
+        var error = await Assert.ThrowsAsync<ApiException>(() => resource.DownloadCertifiedCopyAsync(token, pades: true));
+        error.StatusCode.Should().Be(404);
+        handler.Requests.Should().OnlyContain(r => r.RequestUri!.PathAndQuery == path && !r.Headers.Contains("X-Api-Key"));
+    }
+
+    [Fact]
     public async Task DocumentNavigation_EncodesEnvelopeFiltersWithoutCredentials()
     {
         var handler = new FakeHttpMessageHandler();

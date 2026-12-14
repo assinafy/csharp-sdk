@@ -81,6 +81,7 @@ public sealed class AssignmentResourceTests
     }
 
     [Theory]
+    [InlineData("Unknown", "Email", false)]
     [InlineData("Email", "Whatsapp", false)]
     [InlineData("Whatsapp", "Email", false)]
     [InlineData("DigitalCertificate", "Email", true)]

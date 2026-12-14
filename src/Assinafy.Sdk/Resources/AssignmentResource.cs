@@ -85,11 +85,12 @@ public sealed class AssignmentResource : BaseResource
     /// Request body: <c>{ "expires_at": "2026-12-31T23:59:59Z" }</c> or <c>{ "expires_at": null }</c>.
     /// The key is always sent: a date must be at least one hour in the future, and <see langword="null"/>
     /// removes the expiration. Not allowed once the document is closed (<c>400</c>).
-    /// Response <c>data</c>: the updated <see cref="Assignment"/>.
+    /// Response <c>data</c>: the updated <see cref="Assignment"/>. If checking the e-mail limit
+    /// fails with 503, read the assignment before acting again. The new deadline may already be saved.
     /// </remarks>
     /// <param name="documentId">Document that owns the assignment.</param>
     /// <param name="assignmentId">Assignment whose expiration to change.</param>
-    /// <param name="expiresAt">New expiration as an ISO-8601 date-time string, or <see langword="null"/> to clear the expiration. A blank string is rejected.</param>
+    /// <param name="expiresAt">ISO 8601 date or date-time, or Unix seconds as text. Null, empty text or zero clears expiration.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The assignment with its updated expiration.</returns>
     public Task<Assignment> ResetExpirationAsync(
@@ -98,10 +99,26 @@ public sealed class AssignmentResource : BaseResource
         string? expiresAt,
         CancellationToken cancellationToken = default)
     {
+        if (expiresAt is { Length: > 0 })
+            ArgumentException.ThrowIfNullOrWhiteSpace(expiresAt);
+        return ResetExpirationCoreAsync(documentId, assignmentId, expiresAt, cancellationToken);
+    }
+
+    /// <summary><c>PUT /documents/{documentId}/assignments/{assignmentId}/reset-expiration</c> — set a Unix deadline or clear it with zero.</summary>
+    /// <param name="documentId">Document that owns the assignment.</param>
+    /// <param name="assignmentId">Assignment whose expiration to change.</param>
+    /// <param name="expiresAtUnixSeconds">Unix seconds at least one hour ahead, at most 4294967295, or zero.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The assignment with its updated expiration.</returns>
+    public Task<Assignment> ResetExpirationUnixSecondsAsync(string documentId, string assignmentId,
+        long expiresAtUnixSeconds, CancellationToken cancellationToken = default) =>
+        ResetExpirationCoreAsync(documentId, assignmentId, expiresAtUnixSeconds, cancellationToken);
+
+    private Task<Assignment> ResetExpirationCoreAsync(string documentId, string assignmentId,
+        object? expiresAt, CancellationToken cancellationToken)
+    {
         var document = PathSegment(documentId, "Document ID");
         var assignment = PathSegment(assignmentId, "Assignment ID");
-        if (expiresAt is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(expiresAt);
 
         return CallAsync<Assignment>(
             $"documents/{document}/assignments/{assignment}/reset-expiration",
@@ -283,16 +300,19 @@ public sealed class AssignmentResource : BaseResource
         RequireCeiling(request.MaxTotalCredits);
         if (request.MaxTotalCredits is not null) body["max_total_credits"] = request.MaxTotalCredits;
         if (request.Message is not null) body["message"] = request.Message;
-        if (request.ExpiresAt is not null && request.ExpiresAtUnixSeconds is not null)
-            throw new ValidationException("Specify only one assignment expiration.");
-        if (request.ExpiresAt is not null) body["expires_at"] = request.ExpiresAt;
-        if (request.ExpiresAtUnixSeconds is long seconds) body["expires_at"] = seconds;
+        if (Expiration(request.ExpiresAt, request.ExpiresAtUnixSeconds) is { } expiration)
+            body["expires_at"] = expiration;
         if (request.Reminder is not null) body["reminder"] = request.Reminder;
         if (request.CopyReceivers?.Length > 0) body["copy_receiver_ids"] = request.CopyReceivers;
         if (request.Entries?.Count > 0) body["entries"] = request.Entries;
 
         return body;
     }
+
+    internal static object? Expiration(string? text, long? seconds) =>
+        text is not null && seconds is not null
+            ? throw new ValidationException("Specify only one assignment expiration.")
+            : (object?)seconds ?? text;
 
     internal static Dictionary<string, object?> BuildEstimatePayload(CreateAssignmentRequest request)
     {
@@ -389,6 +409,9 @@ public sealed class AssignmentResource : BaseResource
 
     internal static void ValidateChannels(string? verification, IReadOnlyList<string>? notifications, bool? embedded)
     {
+        if (verification is not (null or SignerChannels.Email or SignerChannels.Whatsapp or
+            SignerChannels.DigitalCertificate or SignerChannels.IdDocumentFaceMatchBasic))
+            throw new ValidationException("Unknown signer verification method.");
         if (notifications is { Count: > 1 } or [not (SignerChannels.Email or SignerChannels.Whatsapp)])
             throw new ValidationException("Use at most one Email or Whatsapp notification.");
         if (notifications is [var channel] && verification is (SignerChannels.Email or SignerChannels.Whatsapp) && verification != channel)

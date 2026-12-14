@@ -33,6 +33,21 @@ public sealed class TagResourceTests
     }
 
     [Fact]
+    public async Task ListExpanded_RequestsOnlySelectedUsageFields()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/accounts/acc/tags?search=A%26B&expand=in_use%2Cdocuments_count";
+        handler.AddJsonResponse(HttpMethod.Get, path, FakeHttpMessageHandler.ApiOk(new[] { new { in_use = false, documents_count = 0 } }));
+
+        var tag = (await CreateResource(handler).ListExpandedAsync("in_use,documents_count", "A&B")).Single();
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        tag.InUse.Should().BeFalse();
+        tag.DocumentsCount.Should().Be(0);
+        tag.TemplatesCount.Should().BeNull();
+        tag.DefaultForTemplatesCount.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Create_PostsNameAndColor()
     {
         var handler = new FakeHttpMessageHandler();

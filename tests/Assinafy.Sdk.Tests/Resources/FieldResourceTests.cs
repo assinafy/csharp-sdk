@@ -27,9 +27,7 @@ public sealed class FieldResourceTests
             Type = "cpf",
             Regex = "^[0-9]+$",
             IsRequired = true,
-#pragma warning disable CS0618 // Not part of the create request; must not be sent.
             IsActive = false,
-#pragma warning restore CS0618
         });
 
         result.Id.Should().Be("field-1");
@@ -38,11 +36,50 @@ public sealed class FieldResourceTests
         sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/fields");
         using var body = JsonDocument.Parse(handler.RequestBodies.Single());
         body.RootElement.EnumerateObject().Select(p => p.Name)
-            .Should().BeEquivalentTo("name", "type", "regex", "is_required");
+            .Should().BeEquivalentTo("name", "type", "regex", "is_required", "is_active");
         body.RootElement.GetProperty("name").GetString().Should().Be("CPF");
         body.RootElement.GetProperty("type").GetString().Should().Be("cpf");
         body.RootElement.GetProperty("regex").GetString().Should().Be("^[0-9]+$");
         body.RootElement.GetProperty("is_required").GetBoolean().Should().BeTrue();
+        body.RootElement.GetProperty("is_active").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Choice_UsesExactOptionsAndOnlyUpdatesSuppliedSettings()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/accounts/acc/fields";
+        var choice = new { id = "f", type = "choice", choices = new[] { "Monthly", "Annual" }, display = "radio" };
+        handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(choice));
+        handler.AddJsonResponse(HttpMethod.Put, path + "/f", FakeHttpMessageHandler.ApiOk(choice));
+        var resource = CreateResource(handler);
+
+        var field = await resource.CreateAsync(new() { Name = "Plan", Type = "choice", Choices = choice.choices, Display = "radio" });
+        field.Choices.Should().Equal(choice.choices);
+        field.Display.Should().Be("radio");
+        await resource.UpdateAsync(field.Id, new() { Choices = ["A", "B"], Display = "menu", IsRequired = false });
+
+        handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(path, path + "/f");
+        using var create = JsonDocument.Parse(handler.RequestBodies[0]);
+        create.RootElement.GetProperty("choices")[1].GetString().Should().Be("Annual");
+        create.RootElement.GetProperty("display").GetString().Should().Be("radio");
+        handler.RequestBodies[1].Should().Be("""{"is_required":false,"choices":["A","B"],"display":"menu"}""");
+    }
+
+    [Fact]
+    public async Task Validation_PreservesRequiredNullKeysAndBooleanValues()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/accounts/acc/fields";
+        handler.AddJsonResponse(HttpMethod.Post, path + "/f/validate", FakeHttpMessageHandler.ApiOk(new { success = true }));
+        handler.AddJsonResponse(HttpMethod.Post, path + "/validate-multiple", FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+        var resource = CreateResource(handler);
+
+        await resource.ValidateAsWorkspaceAsync("f", new() { Value = null });
+        await resource.ValidateMultipleAsync([new() { FieldId = "f", Value = null }, new() { FieldId = "g", Value = false }], "code");
+
+        handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(path + "/f/validate", path + "/validate-multiple?signer-access-code=code");
+        handler.RequestBodies.Should().Equal("""{"value":null}""", """[{"field_id":"f","value":null},{"field_id":"g","value":false}]""");
     }
 
     [Fact]
@@ -53,14 +90,14 @@ public sealed class FieldResourceTests
             FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
 
         var resource = CreateResource(handler);
-        await resource.ListAsync(new FieldListParams { IncludeStandard = true });
+        await resource.ListAsync(new FieldListParams { IncludeStandard = true, IncludeInactive = false });
 
         handler.Requests.Should().Contain(r =>
-            r.RequestUri!.Query.Contains("include_standard=true"));
+            r.RequestUri!.Query.Contains("include_standard=true") && r.RequestUri.Query.Contains("include_inactive=false"));
     }
 
     [Fact]
-    public async Task Update_SendsOnlyNameRegexAndIsActive()
+    public async Task Update_SendsTypeRequiredStateAndExplicitClears()
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Put, "/accounts/acc/fields/field-1",
@@ -72,10 +109,8 @@ public sealed class FieldResourceTests
             Name = "Reference",
             ClearRegex = true,
             IsActive = false,
-#pragma warning disable CS0618 // Not part of the update request; must not be sent.
             Type = "text",
             IsRequired = true,
-#pragma warning restore CS0618
         });
 
         var sent = handler.Requests.Single();
@@ -83,10 +118,13 @@ public sealed class FieldResourceTests
         sent.RequestUri!.PathAndQuery.Should().Be("/v1/accounts/acc/fields/field-1");
         using var body = JsonDocument.Parse(handler.RequestBodies.Single());
         body.RootElement.EnumerateObject().Select(p => p.Name)
-            .Should().BeEquivalentTo("name", "regex", "is_active");
+            .Should().BeEquivalentTo("name", "regex", "is_active", "type", "is_required");
         body.RootElement.GetProperty("name").GetString().Should().Be("Reference");
         body.RootElement.GetProperty("regex").ValueKind.Should().Be(JsonValueKind.Null);
         body.RootElement.GetProperty("is_active").GetBoolean().Should().BeFalse();
+
+        body.RootElement.GetProperty("type").GetString().Should().Be("text");
+        body.RootElement.GetProperty("is_required").GetBoolean().Should().BeTrue();
 
         var invalid = () => resource.UpdateAsync("field-1", new UpdateFieldDefinitionRequest
         {

@@ -142,7 +142,7 @@ public sealed class SigningResource : BaseResource
     }
 
     /// <summary><c>GET /signers/downloads/{token}[/pades]</c> — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed.</summary>
-    /// <param name="token">Token from the completion or resend link. Never log it.</param>
+    /// <param name="token">The 64 lowercase hexadecimal characters from a completion or resend link. Never log the token.</param>
     /// <param name="pades">Request the PAdES version; 404 when the document has none.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The certified PDF bytes.</returns>
@@ -179,6 +179,8 @@ public sealed class SigningResource : BaseResource
     /// <c>fieldId</c>, <c>pageId</c>, <c>value</c>), which <see cref="SignAssignmentValue"/> applies automatically.
     /// </summary>
     /// <remarks>
+    /// For collect items, send the exact choice text, a checkbox boolean or a number. Omit the
+    /// value for empty optional items. Required checkboxes must be true.
     /// Virtual assignments ignore the body, so pass an empty list, and return 400 unless the signer called
     /// <see cref="SignerResource.ConfirmDataAsync"/> first. Collect assignments return 400 unless the signer has
     /// both a signature and an initial image stored (<see cref="SignatureResource"/> upload), even when the document

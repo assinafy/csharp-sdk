@@ -155,6 +155,10 @@ public sealed record UserProfile
     [JsonPropertyName("has_accepted_terms")]
     public bool HasAcceptedTerms { get; init; }
 
+    /// <summary>Whether multi-factor authentication is enabled, when reported.</summary>
+    [JsonPropertyName("is_mfa_enabled")]
+    public bool? IsMfaEnabled { get; init; }
+
     /// <summary>Whether the user has a password set, or <see langword="null"/> when the endpoint does not report it.</summary>
     [JsonPropertyName("is_password_set")]
     public bool? IsPasswordSet { get; init; }

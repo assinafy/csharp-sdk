@@ -5,6 +5,10 @@ namespace Assinafy.Sdk.Models;
 /// <summary>A workspace team and its document visibility policy.</summary>
 public sealed record Team
 {
+    /// <summary>Resource discriminator when returned by the API.</summary>
+    [JsonPropertyName("resource")]
+    public string? Resource { get; init; }
+
     /// <summary>Team identifier.</summary>
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;

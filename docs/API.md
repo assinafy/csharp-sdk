@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `89fd6d4bca81eff041b5c668c44c3e35c6266fbe936784570e853baf77712592`
+- Snapshot SHA-256: `3f668fa00cd4dc6b7e59ac7b2ff9f4c2a1b58843f7bcd2d7ff875e0d5c4ecab6`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 162 documented production operations across 123 paths, 67 component schemas, and 37 webhook event payloads.
+- API surface: 163 documented production operations across 124 paths, 68 component schemas, and 37 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -468,7 +468,7 @@ Always send the token in the `Authorization: Bearer` header. A token sent as `X-
 | `templates:write` | Create and change templates |
 | `account:read` | Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use |
 | `webhooks:write` | Change where and which webhook events are delivered, deactivate the webhook subscription, manage webhook endpoints, get a new signing secret for one (by turning signing on or rotating it), and re-send a delivery (**Retry Webhook Dispatch**) |
-| `teams:read` | List the workspace's teams |
+| `teams:read` | List the workspace's teams. Assinafy's own apps also read the workspace's members with it |
 | `teams:write` | Create, change (name and visibility) and delete teams, add or remove their members, and move everything a team holds to another team or to none, where the whole workspace sees it, when the user who authorized the app is an owner. How far a member's API key or app reaches is never read or set through an app |
 | `openid` | Receive an `id_token` identifying the user |
 | `profile` | Read the user's name |
@@ -478,15 +478,15 @@ Always send the token in the `Authorization: Bearer` header. A token sent as `X-
 - Request the minimum. Every permission is another line the user reads before deciding.
 - `documents:write` can spend the workspace's notification credits, since sending for signature notifies signers.
 - The user approves everything you requested, or nothing. If a feature needs more later, run the flow again requesting the larger set.
-- Billing and subscriptions, workspace membership, credentials and administration are **never** available to an OAuth token, whatever its scopes.
+- Billing and subscriptions, workspace membership, credentials and administration are **never** available to a third-party application's token, whatever its scopes. Assinafy's own apps also read the workspace's usage with `account:read` and its member list with `teams:read`.
 
-Calling an endpoint without the scope it requires returns `403` with a challenge naming the missing scope:
+Calling an endpoint without the scope it requires returns `403` with code `InsufficientScope` and a challenge naming the missing scope:
 
 ```
 WWW-Authenticate: Bearer error="insufficient_scope", scope="documents:write", resource_metadata="https://api.assinafy.com.br/.well-known/oauth-protected-resource"
 ```
 
-Treat it as a prompt to reconnect with that scope added, not as a request to retry. A `403` without this header has another cause: a different workspace, the user's own role, or an area OAuth tokens can never reach.
+Treat it as a prompt to reconnect with that scope added, not as a request to retry. A scope your application's **Permissions** leave out must be added there first, or the authorization answers `invalid_scope`. `account:write`, which changing or deleting the workspace asks for, is never granted: reconnecting doesn't help there. Where an action checks a scope itself (listing scheduled sends asks for `documents:write` too, userinfo for `openid`), the header is absent and `message` names the scope. Any other `403` has another cause: a different workspace, the user's own role, or an area OAuth tokens can never reach.
 
 ### Resource indicators
 
@@ -584,7 +584,7 @@ From API calls:
 | Status | Meaning |
 |---|---|
 | `401` | Token expired, revoked, or not sent as `Bearer`. Refresh; if that fails, ask the user to reconnect |
-| `403` with `insufficient_scope` | Missing permission. Reconnect requesting the scope in `WWW-Authenticate` |
+| `403` with `insufficient_scope` or code `InsufficientScope` | Missing permission. Reconnect requesting the scope in `WWW-Authenticate`, or in `message` when the header is absent, once the application's permissions include it; `account:write` is never granted |
 | `403` otherwise | Another workspace, or an area OAuth tokens cannot reach |
 | `429` | Too many requests. Back off and retry later |
 
@@ -943,7 +943,7 @@ A signer sent with `embedded: true` signs inside your app, as on an assignment, 
 
 ### Teams
 
-An envelope's documents belong to one team, or to none, and the envelope takes their team (`team_id`): a document of another team than the others, or than the envelope's when added, is refused (`400`). A member outside the team who is not an owner does not see the envelope or its documents: they answer `404` and lists leave them out. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/team` moves the envelope with its documents to another team (an owner, or its sender into a team they belong to when every document it has held, taken-out ones included, is theirs) or, for an owner, out of every team (`null`). An envelope with no team is seen by everyone in the workspace, as before. Under a `sender` team an envelope is seen whole by its sender, the documents of other senders it holds included. Scheduling takes its member's own reach, not an app's: it refuses a document outside it with `404` (for an envelope, one the app does not see either is refused as **Estimate envelope cost** refuses it, `400` with the document in `errors`). Once scheduled, a send goes at its time even if its documents move to another team or its member leaves a team since; **Send now** needs the documents in reach of whoever sends it.
+An envelope's documents belong to one team, or to none, and the envelope takes their team (`team_id`): a document of another team than the others, or than the envelope's when added, is refused (`400`). A member outside the team who is not an owner sees only the envelopes and documents they created: the others answer `404` and lists leave them out. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/team` moves the envelope with its documents to another team (an owner, or its sender into a team they belong to when every document it has held, taken-out ones included, is theirs) or, for an owner, out of every team (`null`). An envelope with no team is seen by everyone in the workspace, as before. Whoever created an envelope reads all of it through the envelope's routes, the documents of others it holds included, wherever it is filed: under a `sender` team, under a team they are not in, or after they leave its team. Read or taken out on its own, another member's document they don't otherwise see still answers them `404`. Scheduling takes its member's own reach, not an app's: it refuses a document outside it with `404` (for an envelope, one the app does not see either is refused as **Estimate envelope cost** refuses it, `400` with the document in `errors`). Once scheduled, a send goes at its time even if its documents move to another team or its member leaves a team since; **Send now** needs the documents in reach of whoever sends it.
 
 ### Deleting the workspace
 
@@ -952,7 +952,7 @@ Deleting the workspace cancels its pending documents, envelopes' included, and b
 
 ### Teams
 
-Which members of a workspace see which documents and envelopes. One filed under a team is seen by its members (for a `sender` team, each by its sender only) and by owners; one with no team is seen by everyone in the workspace, as before. A document or envelope a member does not see answers `404` to them, and lists leave it out. Owners manage teams, and decide which API keys and OAuth grants see every team. On the plans that include Teams; others answer `403` with code `PlanRestricted` to creating or changing a team, adding members and filing under one, and a workspace that loses the feature keeps its teams enforced, for its owners to unwind.
+Which members of a workspace see which documents and envelopes. One filed under a team is seen by its members (for a `sender` team, each by its sender only), by owners and by the member who created it; one with no team is seen by everyone in the workspace, as before. A document or envelope a member does not see answers `404` to them, and lists leave it out (with its assignments, scheduled sends and contract terms). Owners manage teams, and decide which API keys and OAuth grants see every team. On the plans that include Teams; others answer `403` with code `PlanRestricted` to creating or changing a team, adding members and filing under one, and a workspace that loses the feature keeps its teams enforced, for its owners to unwind.
 
 ### Contracts
 
@@ -1266,6 +1266,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | AssignmentResource | `ListAsync` | `Task<PaginatedResult<Assignment>> ListAsync(AssignmentListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /assignments — list workspace assignments, oldest first by default. Sends the explicit or configured account ID; an OAuth token can supply its bound workspace when neither is set. Non-OAuth requests require an account ID. |
 | AssignmentResource | `CreateAsync` | `Task<Assignment> CreateAsync(string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{document_id}/assignments — create a signature assignment binding signers to a document. |
 | AssignmentResource | `EstimateCostAsync` | `Task<AssignmentCostEstimate> EstimateCostAsync(string documentId, CreateAssignmentRequest request, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/estimate-cost — preview the credit cost of CreateAsync before committing. |
+| AssignmentResource | `ResetExpirationUnixSecondsAsync` | `Task<Assignment> ResetExpirationUnixSecondsAsync(string documentId, string assignmentId, long expiresAtUnixSeconds, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reset-expiration — send an integer expires_at. Zero clears it. |
 | AssignmentResource | `ResetExpirationAsync` | `Task<Assignment> ResetExpirationAsync(string documentId, string assignmentId, string? expiresAt, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reset-expiration — set or clear the assignment's expiration date. |
 | AssignmentResource | `ResendNotificationAsync` | `Task<ResendNotificationResult> ResendNotificationAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend — resend the signature notification (email or WhatsApp) to a signer who has not signed yet, while the document is pending signature. Paid notification methods are charged for each message sent. |
 | AssignmentResource | `EstimateResendCostAsync` | `Task<ResendCostEstimate> EstimateResendCostAsync(string documentId, string assignmentId, string signerId, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost — preview the credit cost of ResendNotificationAsync. |
@@ -1338,7 +1339,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | FieldResource | `CreateAsync` | `Task<FieldDefinition> CreateAsync(CreateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields — create a workspace-scoped field definition. |
 | FieldResource | `ListAsync` | `Task<PaginatedResult<FieldDefinition>> ListAsync(FieldListParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields — list field definitions. Use FieldListParams to include inactive or standard built-ins. |
 | FieldResource | `GetAsync` | `Task<FieldDefinition> GetAsync(string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/fields/{field_id} — fetch a single field definition. |
-| FieldResource | `UpdateAsync` | `Task<FieldDefinition> UpdateAsync(string fieldId, UpdateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/fields/{field_id} — update a field definition's name, regex, and is_active; only the values set are sent. |
+| FieldResource | `UpdateAsync` | `Task<FieldDefinition> UpdateAsync(string fieldId, UpdateFieldDefinitionRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/fields/{field_id} — update supplied name, type, choices, display, regex, is_required and is_active settings. |
 | FieldResource | `DeleteAsync` | `Task DeleteAsync(string fieldId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/fields/{field_id} — delete a field definition. Will fail if the field has already been used on a document. |
 | FieldResource | `ValidateAsync` | `Task<FieldValidationResult> ValidateAsync(string fieldId, ValidateFieldValueRequest request, string? signerAccessCode = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate?signer-access-code={code} — validate a single value against a field definition on a signer's behalf. Only the access code authenticates the call; workspace credentials are never sent. |
 | FieldResource | `ValidateAsWorkspaceAsync` | `Task<FieldValidationResult> ValidateAsWorkspaceAsync(string fieldId, ValidateFieldValueRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/fields/{field_id}/validate — validate a single value against a field definition with the client's workspace credentials (API key or bearer token). |
@@ -1388,7 +1389,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/theme — read the sender's branding before verification or after document deletion. Logo URLs require the signer access code. |
 | SigningResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/logo — download the sender's logo before verification or after document deletion. |
 | SigningResource | `SendCertifiedCopyAsync` | `Task<CertifiedCopyStatus> SendCertifiedCopyAsync(string signerAccessCode, string? documentId = null, CancellationToken cancellationToken = default)` | POST /sign/certified-copy — send a new 30-minute download link to the original signing contact. Works after signer access closes. |
-| SigningResource | `DownloadCertifiedCopyAsync` | `Task<byte[]> DownloadCertifiedCopyAsync(string token, bool pades = false, CancellationToken cancellationToken = default)` | GET /signers/downloads/{token}[/pades] — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed. |
+| SigningResource | `DownloadCertifiedCopyAsync` | `Task<byte[]> DownloadCertifiedCopyAsync(string token, bool pades = false, CancellationToken cancellationToken = default)` | GET /signers/downloads/{token} or GET /signers/downloads/{token}/pades — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed. |
 | SigningResource | `ResendCertifiedCopyAsync` | `Task<CertifiedCopyStatus> ResendCertifiedCopyAsync(string token, CancellationToken cancellationToken = default)` | POST /signers/downloads/{token}/resend — request a new certified-copy link from an expired link, subject to the same channel and resend limits. Copy receivers return 409. |
 | SigningResource | `DownloadOriginalAsync` | `Task<byte[]> DownloadOriginalAsync(string signerId, string documentId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signerId}/documents/{documentId}/download/original — download an original document with its signer access code. Closed codes return 410; certified artifacts use sent-link tokens instead. |
 | SigningResource | `SignAsync` | `Task SignAsync(string documentId, string assignmentId, string signerAccessCode, IReadOnlyList<SignAssignmentValue> values, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}?signer-access-code={code} — sign by submitting the signer's item values. The body uses camelCase keys (itemId, fieldId, pageId, value), which SignAssignmentValue applies automatically. |
@@ -1404,6 +1405,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `DeclineMultipleAsync` | `Task DeclineMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, string declineReason, CancellationToken cancellationToken = default)` | PUT /signers/documents/decline-multiple?signer-access-code={code} — decline multiple documents at once with a single reason. |
 | SigningResource | `DownloadPublicAsync` | `Task<byte[]> DownloadPublicAsync(string signerId, string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** The API answers 302 without a signer access code. Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name} — legacy link without a signer code. The API answers 302 to the expired-link page, surfaced as an API exception, and the route serves only original. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
 | SigningResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerId, string documentId, string? signerAccessCode = null, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. Legacy download overload. A supplied signer code authorizes only the original artifact; without a code, production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
+| TagResource | `ListExpandedAsync` | `Task<IReadOnlyList<Tag>> ListExpandedAsync(string expand, string? search = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/tags?expand=... — request in_use, documents_count, templates_count or default_for_templates_count. |
 | TagResource | `ListAsync` | `Task<IReadOnlyList<Tag>> ListAsync(string? search = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/tags — list workspace tags ordered alphabetically, optionally filtered by a case-insensitive search substring. |
 | TagResource | `CreateAsync` | `Task<Tag> CreateAsync(CreateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/tags — create a tag. The API returns 409 Conflict if the name already exists (case-insensitive). |
 | TagResource | `UpdateAsync` | `Task<Tag> UpdateAsync(string tagId, UpdateTagRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/tags/{tag_id} — update a tag's name and/or color. The API returns 409 Conflict if the new name collides with another tag. |
@@ -1473,11 +1475,19 @@ For document, envelope and team moves, a null destination sends `{"team_id":null
 the contents visible workspace-wide. `Teams.DeleteAsync` omits the query and refuses nonempty
 teams. `MoveAndDeleteAsync` sends `?team_id={destination}` or `?team_id=` for a null destination.
 
-`CreateAssignmentRequest.ExpiresAt` and `ExpiresAtUnixSeconds` map to the same `expires_at`
-key as a string or integer. Supply at most one. For immediate collect requests, each field requires
+Both `CreateAssignmentRequest` and `CreateDocumentFromTemplateOptions` map `ExpiresAt` and
+`ExpiresAtUnixSeconds` to the same `expires_at` key as a string or integer. Supply at most one. For immediate collect requests, each field requires
 `display_settings` and the API can infer signers from field owners. Estimates and scheduled sends
 require explicit signers. An email `signing_urls` entry opens an invitation recovery page.
 WhatsApp-only and embedded signers have a null URL.
+
+### Field values and availability
+
+`Fields.CreateAsync` and `UpdateAsync` accept `Choices`, `Display`, `IsRequired` and `IsActive`.
+Read each item's original labels from `AssignmentItem.Field.Choices`. For `Signing.SignAsync`,
+`SignAssignmentValue` sends `itemId`, `fieldId`, `pageId` and one optional `value`. Set `Value`
+for text or a choice, `CheckboxValue` for JSON booleans or `NumberValue` for numbers. For
+validation calls the `value` key is required, including when its value is null.
 
 ### SDK errors
 
@@ -1766,54 +1776,54 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 
 | Tag | Method | Path | Request body | Responses | Security |
 |---|---|---|---|---|---|
-| Accounts | GET | `/v1/accounts/{accountId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | PUT | `/v1/accounts/{accountId}` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Accounts | PUT | `/v1/accounts/{accountId}` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
 | Accounts | DELETE | `/v1/accounts/{accountId}` | application/json | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | GET | `/v1/accounts/{accountId}/theme` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}/theme` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | GET | `/v1/accounts/{accountId}/usage` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | GET | `/v1/accounts/{accountId}/logo` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | GET | `/v1/accounts` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}/logo` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | POST | `/v1/accounts` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | GET | `/v1/assignments` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/assignments` | application/json | 200, 400, 409, 429, 403, 404, 503, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/assignments/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | none | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | GET | `/v1/assignments` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | POST | `/v1/documents/{documentId}/assignments` | application/json | 200, 400, 409, 429, 403, 404, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | POST | `/v1/documents/{documentId}/assignments/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend` | none | 200, 400, 404, 403, 429, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/estimate-resend-cost` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reset-expiration` | application/json | 200, 403, 400, 404, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/images/{name}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Assignments | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/identity-verification/review` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | GET | `/v1/documents/{documentId}/signer-capacities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Authentication | POST | `/v1/login` | application/json | 200, 400, 403, 500 | public |
+| Assignments | GET | `/v1/documents/{documentId}/signer-capacities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Authentication | POST | `/v1/login` | application/json | 200, 400, 401, 403, 500 | public |
 | Authentication | PUT | `/v1/authentication/request-password-reset` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/reset-password` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/change-password` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/customer` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | PUT | `/v1/accounts/{accountId}/customer` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | GET | `/v1/accounts/{accountId}/contracts` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract/related` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/renew` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Contracts | POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/terminate` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/accounts/{accountId}/documents` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | POST | `/v1/accounts/{accountId}/documents` | multipart/form-data | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/accounts/{accountId}/documents/search` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/documents/statuses` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/documents/{documentId}` | none | 200, 404, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
-| Documents | DELETE | `/v1/documents/{documentId}` | none | 200, 404, 409, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | PATCH | `/v1/documents/{documentId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | PUT | `/v1/documents/{documentId}/cancel` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/documents/{documentId}/download/{artifactName}` | none | 200, 403, 404, 410, 400, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
+| Contracts | GET | `/v1/accounts/{accountId}/contracts` | none | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Contracts | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract/related` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Contracts | POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/renew` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Contracts | POST | `/v1/accounts/{accountId}/documents/{documentId}/contract/terminate` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/accounts/{accountId}/documents` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | POST | `/v1/accounts/{accountId}/documents` | multipart/form-data | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/accounts/{accountId}/documents/search` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/documents/statuses` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/documents/{documentId}` | none | 200, 404, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
+| Documents | DELETE | `/v1/documents/{documentId}` | none | 200, 404, 409, 400, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | PATCH | `/v1/documents/{documentId}` | application/json | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | PUT | `/v1/documents/{documentId}/cancel` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/documents/{documentId}/download/{artifactName}` | none | 200, 403, 404, 410, 400, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
 | Documents | GET | `/v1/documents/{documentSignatureHash}/verify` | none | 200, 500 | public |
-| Teams | PUT | `/v1/documents/{documentId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Teams | PUT | `/v1/documents/{documentId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | GET | `/v1/accounts/{accountId}/documents/{documentId}/tags` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | PUT | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | POST | `/v1/accounts/{accountId}/documents/{documentId}/tags` | application/json | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | DELETE | `/v1/accounts/{accountId}/documents/{documentId}/tags/{tagId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Documents | GET | `/v1/documents/{documentId}/watchers` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | PUT | `/v1/documents/{documentId}/watchers` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | GET | `/v1/accounts/{accountId}/embed-origins` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
@@ -1822,52 +1832,52 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Embedded Signing | DELETE | `/v1/accounts/{accountId}/embed-origins/{originId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | none | 200, 400, 403, 404, 409, 429, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | POST | `/v1/embed/sessions/{token}/exchange` | application/json | 200, 409, 410, 500 | public |
-| Envelopes | GET | `/v1/accounts/{accountId}/envelopes` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | POST | `/v1/accounts/{accountId}/envelopes` | application/json | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | PATCH | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | application/json | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | GET | `/v1/accounts/{accountId}/fields` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | POST | `/v1/accounts/{accountId}/fields` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | GET | `/v1/accounts/{accountId}/fields/{fieldId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | PUT | `/v1/accounts/{accountId}/fields/{fieldId}` | application/json | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | DELETE | `/v1/accounts/{accountId}/fields/{fieldId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Fields | POST | `/v1/accounts/{accountId}/fields/{fieldId}/validate` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
-| Fields | POST | `/v1/accounts/{accountId}/fields/validate-multiple` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
-| Fields | GET | `/v1/field-types` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | GET | `/v1/documents/{documentId}/notification-history` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | GET | `/v1/accounts/{accountId}/notification-policy` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Accounts | PUT | `/v1/accounts/{accountId}/notification-policy` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Users | GET | `/v1/users/self/notification-preferences` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Users | PUT | `/v1/users/self/notification-preferences` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
+| Envelopes | GET | `/v1/accounts/{accountId}/envelopes` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | POST | `/v1/accounts/{accountId}/envelopes` | application/json | 200, 400, 403, 404, 409, 429, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | PATCH | `/v1/accounts/{accountId}/envelopes/{envelopeId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | GET | `/v1/accounts/{accountId}/envelopes/{envelopeId}/download/{artifactName}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/cancel` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | POST | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents` | application/json | 200, 400, 403, 404, 409, 429, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | DELETE | `/v1/accounts/{accountId}/envelopes/{envelopeId}/documents/{documentId}` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | PUT | `/v1/accounts/{accountId}/envelopes/{envelopeId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | GET | `/v1/accounts/{accountId}/fields` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | POST | `/v1/accounts/{accountId}/fields` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | GET | `/v1/accounts/{accountId}/fields/{fieldId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | PUT | `/v1/accounts/{accountId}/fields/{fieldId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | DELETE | `/v1/accounts/{accountId}/fields/{fieldId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Fields | POST | `/v1/accounts/{accountId}/fields/{fieldId}/validate` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
+| Fields | POST | `/v1/accounts/{accountId}/fields/validate-multiple` | application/json | 200, 400, 403, 404, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
+| Fields | GET | `/v1/field-types` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | GET | `/v1/documents/{documentId}/notification-history` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Accounts | GET | `/v1/accounts/{accountId}/notification-policy` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | PUT | `/v1/accounts/{accountId}/notification-policy` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Users | GET | `/v1/users/self/notification-preferences` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Users | PUT | `/v1/users/self/notification-preferences` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | OAuth | POST | `/v1/oauth/token` | application/x-www-form-urlencoded, application/json | 200, 400, 401, 429, 500 | public |
 | OAuth | POST | `/v1/oauth/revoke` | application/x-www-form-urlencoded, application/json | 200, 401, 500 | public |
-| OAuth | GET | `/v1/oauth/userinfo` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | GET | `/v1/documents/{documentId}/thumbnail` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
-| Documents | GET | `/v1/documents/{documentId}/pages/{pageId}/download` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode |
+| OAuth | GET | `/v1/oauth/userinfo` | none | 200, 403, 401, 500 | oauth2 |
+| Documents | GET | `/v1/documents/{documentId}/thumbnail` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
+| Documents | GET | `/v1/documents/{documentId}/pages/{pageId}/download` | none | 200, 404, 503, 304, 403, 400, 410, 401, 500 | bearerAuth or apiKeyAuth or signerAccessCode or oauth2 |
 | Signing | GET | `/v1/public/documents/{documentId}` | none | 200, 404, 500 | public |
 | Signing | PUT | `/v1/public/documents/{documentId}/send-token` | application/json | 200, 400, 404, 429, 500 | public |
-| Users | GET | `/v1/users/self/push-preferences` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Users | PUT | `/v1/users/self/push-preferences` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | POST | `/v1/documents/{documentId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | GET | `/v1/accounts/{accountId}/scheduled-sends` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Envelopes | POST | `/v1/accounts/{accountId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | none | 200, 400, 403, 404, 409, 429, 401, 500 | bearerAuth or apiKeyAuth |
-| Signers | GET | `/v1/accounts/{accountId}/signers` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Signers | POST | `/v1/accounts/{accountId}/signers` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Signers | GET | `/v1/accounts/{accountId}/signers/{signerId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Signers | PUT | `/v1/accounts/{accountId}/signers/{signerId}` | application/json | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Signers | DELETE | `/v1/accounts/{accountId}/signers/{signerId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Users | GET | `/v1/users/self/push-preferences` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Users | PUT | `/v1/users/self/push-preferences` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | POST | `/v1/documents/{documentId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | GET | `/v1/accounts/{accountId}/scheduled-sends` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Envelopes | POST | `/v1/accounts/{accountId}/scheduled-sends` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/cancel` | none | 200, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Assignments | PUT | `/v1/accounts/{accountId}/scheduled-sends/{scheduledSendId}/send` | none | 200, 400, 403, 404, 409, 429, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Signers | GET | `/v1/accounts/{accountId}/signers` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Signers | POST | `/v1/accounts/{accountId}/signers` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Signers | GET | `/v1/accounts/{accountId}/signers/{signerId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Signers | PUT | `/v1/accounts/{accountId}/signers/{signerId}` | application/json | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Signers | DELETE | `/v1/accounts/{accountId}/signers/{signerId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Signing | GET | `/v1/signers/self` | none | 410, 200, 400, 403, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/sign/theme` | none | 200, 400, 401, 500 | signerAccessCode |
 | Signing | GET | `/v1/sign/logo` | none | 200, 400, 401, 404, 500 | signerAccessCode |
@@ -1891,43 +1901,44 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | GET | `/v1/signers/{signerId}/documents/{documentId}/download/{artifactName}` | none | 200, 302, 403, 404, 410, 400, 401, 500 | signerAccessCode |
 | Signing | POST | `/v1/sign/certified-copy` | application/json | 200, 404, 409, 429, 500, 400, 401 | signerAccessCode |
 | Signing | GET | `/v1/signers/downloads/{token}` | none | 200, 302, 404, 500 | public |
+| Signing | GET | `/v1/signers/downloads/{token}/pades` | none | 200, 302, 404, 500 | public |
 | Signing | POST | `/v1/signers/downloads/{token}/resend` | none | 200, 404, 409, 429, 500 | public |
-| Accounts | GET | `/v1/accounts/{accountId}/stats` | none | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Users | GET | `/v1/users/self/stats` | none | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Tags | GET | `/v1/accounts/{accountId}/tags` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Tags | POST | `/v1/accounts/{accountId}/tags` | application/json | 200, 400, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Tags | PUT | `/v1/accounts/{accountId}/tags/{tagId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Tags | DELETE | `/v1/accounts/{accountId}/tags/{tagId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | GET | `/v1/accounts/{accountId}/teams` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | POST | `/v1/accounts/{accountId}/teams` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}/move` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | POST | `/v1/accounts/{accountId}/teams/{teamId}/members` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}/members/{userId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}/stats` | none | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Users | GET | `/v1/users/self/stats` | none | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
+| Tags | GET | `/v1/accounts/{accountId}/tags` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Tags | POST | `/v1/accounts/{accountId}/tags` | application/json | 200, 400, 409, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Tags | PUT | `/v1/accounts/{accountId}/tags/{tagId}` | application/json | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Tags | DELETE | `/v1/accounts/{accountId}/tags/{tagId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | GET | `/v1/accounts/{accountId}/teams` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | POST | `/v1/accounts/{accountId}/teams` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}` | none | 200, 400, 403, 404, 409, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | PUT | `/v1/accounts/{accountId}/teams/{teamId}/move` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | POST | `/v1/accounts/{accountId}/teams/{teamId}/members` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}/members/{userId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Teams | GET | `/v1/accounts/{accountId}/members/{userId}/credentials` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Teams | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Templates | GET | `/v1/accounts/{accountId}/templates` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | application/json | 200, 400, 404, 409, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Users | GET | `/v1/users/self` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | application/json | 200, 400, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/inactivate` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/webhooks/event-types` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/{historyId}/retry` | none | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints` | none | 200, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints` | none | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret` | none | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | application/json | 200, 400, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | none | 200, 404, 429, 401, 500 | bearerAuth or apiKeyAuth |
+| Templates | GET | `/v1/accounts/{accountId}/templates` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | application/json | 200, 400, 404, 409, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Users | GET | `/v1/users/self` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/subscriptions` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/subscriptions` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/inactivate` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | GET | `/v1/webhooks/event-types` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks` | none | 200, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/{historyId}/retry` | none | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints` | none | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | PUT | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | application/json | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | DELETE | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | GET | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret` | none | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/secret/rotate` | application/json | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Webhooks | POST | `/v1/accounts/{accountId}/webhooks/endpoints/{endpointId}/test` | none | 200, 404, 429, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | OAuth | GET | `/.well-known/oauth-protected-resource` | none | 200, 500 | public |
-| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | none | 200, 404, 401, 500 | bearerAuth or apiKeyAuth |
+| Assignments | GET | `/v1/documents/{documentId}/assignments/{assignmentId}/whatsapp-notifications` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 
 ## Full operation request and response payloads
 
@@ -1986,6 +1997,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -1996,6 +2010,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -2070,6 +2089,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -2213,6 +2235,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -2223,6 +2248,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -2324,6 +2354,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -2334,6 +2367,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -2390,6 +2428,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -2433,6 +2474,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -2489,6 +2533,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -2499,6 +2546,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": []
     }
   ]
 }
@@ -2599,7 +2649,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "List document activities",
-  "description": "List the activities recorded for a document, newest first (`sort=id` for oldest first). Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`. Each entry carries an event-specific `payload` snapshot (keys vary per event) and the request `origin` (`ip`, `user-agent`). The e-mail delivery events (`signature_request_delivered`, `signature_request_opened`) go to the webhooks subscribed to them only, not into this list.",
+  "description": "List the activities recorded for a document, newest first (`sort=id` for oldest first). Paged: 20 per page by default; the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list, and a page past the end returns an empty `data`. Each entry carries an event-specific `payload` snapshot (keys vary per event) and the request `origin` (`ip`, `user-agent`). The e-mail delivery events (`signature_request_delivered`, `signature_request_opened`) go to the webhooks subscribed to them only, not into this list. For a `read_only` member, a payload's identity-check `evidence` is left out.",
   "operationId": "737e469a367b00f097c6c4cf068d3b76",
   "parameters": [
     {
@@ -2692,6 +2742,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -2719,7 +2774,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "sort",
       "in": "query",
-      "description": "`created_at` (default, oldest first), `expires_at` or `id`; prefix with `-` for descending (`-created_at`, newest first). Unknown values are ignored.",
+      "description": "`created_at` (default, oldest first), `expires_at` or `id`, among the assignment's own columns (not its envelope's or its reminders'); prefix with `-` for descending (`-created_at`, newest first). A value that names none of them is ignored.",
       "schema": {
         "type": "string",
         "example": "-created_at"
@@ -2832,6 +2887,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -2997,7 +3057,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "type": "string"
             },
             "expires_at": {
-              "description": "An ISO 8601 date-time or date, or a Unix time; `null`, the number `0`, an empty string or left out, no expiration. Must be at least one hour in the future and no later than 2106-02-07T06:28:15Z. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day.",
+              "description": "An ISO 8601 date-time or date, or a Unix time; `null`, the number `0`, an empty string or left out, no expiration. Must be at least one hour in the future and no later than 2106-02-07T06:28:15Z. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day. A number, or text that is one, is Unix time in seconds; a value that can't be read as a date, an impossible one such as `2030-02-30` included, answers `400`.",
               "oneOf": [
                 {
                   "type": "string"
@@ -3018,7 +3078,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "reminder": {
-              "description": "Automatic reminders by e-mail to each signer who hasn't signed: `daily` or `weekly`, counted from the invitation or the last reminder, manual or automatic, up to 5 per signer. They go out on weekdays from 9h to 18h, São Paulo time, only to signers whose notification method is `Email`, and are charged as a manual e-mail reminder. Not on the free plan: `403` with code `PlanRestricted`, and a workspace that moves to it sends none. They stop when the signer signs or stops them from the link each one carries (**Stop automatic reminders**), when the document closes or its deadline passes, and after an e-mail to the signer bounced for good or was reported as spam. Each records `signature_requested` and `signature_reminder_sent`, with the document as the subject. Left out or `null`, none; anything else answers `400`. Set on creation only.",
+              "description": "Automatic reminders by e-mail to each signer who hasn't signed: `daily` or `weekly`, counted from the invitation or the last reminder, manual or automatic, up to 5 per signer. They go out on weekdays from 9h to 18h, São Paulo time, only to signers whose notification methods include `Email` and who have an e-mail address (an invitation that lists no notification method, as older ones may, counts as `Email`), and are charged as a manual e-mail reminder (one the balance can't pay is skipped, and tried again the next hour). Not on the free plan: `403` with code `PlanRestricted`, and a workspace that moves to it sends none. They stop when the signer signs or stops them from the link each one carries (**Stop automatic reminders**), when the document closes or its deadline passes, and while the last e-mail of their request bounced for good or was reported as spam (a later e-mail sent, as a manual reminder to a corrected address, lets them go on). Each records `signature_requested` and `signature_reminder_sent`, with the document as the subject. Left out or `null`, none; anything else answers `400`. Set on creation only.",
               "type": [
                 "string",
                 "null"
@@ -3093,7 +3153,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents or credits it needs (e.g. `At least one signer is required.`)."
+      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `At least one signer is required.`)."
     },
     "409": {
       "$ref": "#/components/responses/CreditCeilingExceeded"
@@ -3128,12 +3188,18 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             ]
+          },
+          "example": {
+            "status": 429,
+            "data": null,
+            "message": "The free plan has reached its daily signer email limit. Try again in 3 hours.",
+            "code": "FreePlanEmailLimit"
           }
         }
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a workspace scheduled for deletion, or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`), a workspace scheduled for deletion, or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -3157,7 +3223,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ],
                     "example": "PlanRestricted"
                   }
@@ -3221,6 +3288,11 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             ]
+          },
+          "example": {
+            "status": 503,
+            "data": null,
+            "message": "Could not reserve email sending capacity. Try again in a moment."
           }
         }
       }
@@ -3238,6 +3310,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -3379,7 +3456,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it, and the document must be able to take one (e.g. `At least one signer is required.`)."
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -3403,7 +3480,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ],
                     "example": "PlanRestricted"
                   }
@@ -3456,6 +3534,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -3469,7 +3552,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Resend signature request",
-  "description": "Resend the signature-request notification to a signer of the assignment who has not signed yet, while the document is pending signature. Paid notification methods are charged for each message that goes out.",
+  "description": "Resend the signature-request notification to a signer of the assignment who has not signed yet, while the assignment waits for signatures, before its deadline (`expires_at`). A virtual assignment's signers can be reminded while the document's pages are still being made. Paid notification methods are charged for each message that goes out.",
   "operationId": "f556159302bf30ddf22c59690a99b227",
   "parameters": [
     {
@@ -3530,7 +3613,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The document is not pending signature or its deadline (`expires_at`) has passed, the signer is not part of the assignment, has already signed, or waits for an earlier signing step; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; for a document of an envelope, a reminder through the envelope or any of its documents counts); or the account lacks credits for the reminder.",
+      "description": "The assignment no longer waits for signatures, the document is closed (certificated, declined, cancelled, expired or failed) or its deadline (`expires_at`) has passed, the signer is not part of the assignment, has already signed, or waits for an earlier signing step; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; for a document of an envelope, a reminder through the envelope or any of its documents counts); or the account lacks credits for the reminder.",
       "content": {
         "application/json": {
           "schema": {
@@ -3589,6 +3672,68 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/Forbidden",
       "description": "With a user's token or key, a deactivated membership, a role or an OAuth scope refuses it."
     },
+    "429": {
+      "description": "On the free plan, the daily signer email limit has no room for the e-mail now (`FreePlanEmailLimit`, with `Retry-After` giving the seconds until it has). The e-mail does not go out.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "The free plan has reached its daily signer email limit. Try again in 3 hours."
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "FreePlanEmailLimit"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked just now. The e-mail does not go out, but the attempt counts as a reminder, toward both limits under `400`. The next one must meet both: 2 minutes after this one and, if this was the tenth, the end of the 24 hours; it can go at whichever comes later.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -3602,6 +3747,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -3664,9 +3814,12 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "404": {
       "$ref": "#/components/responses/NotFound",
-      "description": "The document is not found: not in the workspace, or of a team the member does not see."
+      "description": "The document is not found (not in the workspace, or of a team the member does not see), or the assignment or signer is not on it."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -3681,6 +3834,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -3694,7 +3852,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Reset assignment expiration",
-  "description": "Set a new expiration date for an assignment, or remove its expiration by sending `expires_at: null`. Not allowed once the document is closed.",
+  "description": "Set a new expiration date for an assignment, or remove its expiration by sending `expires_at: null`. Not allowed once the document is closed. `404` when the document is not found, or the assignment is not found on it.",
   "operationId": "50427eb689bff8f44a0c7301da693297",
   "parameters": [
     {
@@ -3720,13 +3878,19 @@ All schemas, parameters, examples, security requirements, and response codes are
           ],
           "properties": {
             "expires_at": {
-              "description": "New expiration date (ISO 8601). Must be at least one hour in the future. Send `null` to remove the expiration — the key itself is required. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day.",
-              "type": [
-                "string",
-                "null"
-              ],
-              "format": "date-time",
-              "example": "2026-12-31T23:59:59Z"
+              "description": "An ISO 8601 date-time or date, or a Unix time; `null`, the number `0`, the text `0` or an empty string removes the expiration — the key itself is required. Must be at least one hour in the future and no later than 2106-02-07T06:28:15Z. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day. A number, or text that is one, is Unix time in seconds; a value that can't be read as a date, an impossible one such as `2030-02-30` included, answers `400`.",
+              "example": "2099-12-31T23:59:59Z",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "type": "object"
@@ -3758,11 +3922,47 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "400": {
       "$ref": "#/components/responses/ValidationError"
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked while e-mailing the signers: the new expiration is saved already, and the signers not yet e-mailed are not told. Read the assignment before sending it again.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 503,
+            "data": null,
+            "message": "Could not reserve email sending capacity. Try again in a moment."
+          }
+        }
+      }
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -3777,6 +3977,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -3843,7 +4048,8 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/Forbidden"
     },
     "404": {
-      "description": "Assignment, signer or verification not found."
+      "$ref": "#/components/responses/NotFound",
+      "description": "The assignment is not found on this document, or the signer or verification is not found."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -3858,6 +4064,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -3939,7 +4150,8 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/Forbidden"
     },
     "404": {
-      "description": "Assignment, signer or verification not found, the review is not open, or there is no such image."
+      "$ref": "#/components/responses/NotFound",
+      "description": "The assignment is not found on this document, the signer or verification is not found, the review is not open, or there is no such image."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -4080,7 +4292,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/Forbidden"
     },
     "404": {
-      "description": "Assignment, signer or verification not found.",
+      "description": "The assignment is not found on this document, or the signer or verification is not found.",
       "content": {
         "application/json": {
           "schema": {
@@ -4240,6 +4452,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -4283,7 +4500,7 @@ All schemas, parameters, examples, security requirements, and response codes are
   },
   "responses": {
     "200": {
-      "description": "Access token, user and accounts",
+      "description": "Access token, user and accounts; for a user with two-factor authentication on, the challenge to complete instead (`mfa_required`)",
       "content": {
         "application/json": {
           "schema": {
@@ -4295,12 +4512,27 @@ All schemas, parameters, examples, security requirements, and response codes are
               {
                 "properties": {
                   "data": {
-                    "$ref": "#/components/schemas/AuthSession"
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/AuthSession"
+                      },
+                      {
+                        "$ref": "#/components/schemas/MfaChallenge"
+                      }
+                    ]
                   }
                 },
                 "type": "object"
               }
             ]
+          },
+          "examples": {
+            "session": {
+              "$ref": "#/components/examples/LoginSession"
+            },
+            "challenge": {
+              "$ref": "#/components/examples/LoginMfaChallenge"
+            }
           }
         }
       }
@@ -4308,9 +4540,12 @@ All schemas, parameters, examples, security requirements, and response codes are
     "400": {
       "$ref": "#/components/responses/ValidationError"
     },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized",
+      "description": "Wrong e-mail or password, or no `email` sent."
+    },
     "403": {
-      "$ref": "#/components/responses/Forbidden",
-      "description": "The user has been deactivated (code `UserInactive`)."
+      "$ref": "#/components/responses/UserInactive"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -4583,7 +4818,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Accounts"
   ],
   "summary": "Get account identity",
-  "description": "Retrieve the workspace's identity: the person or company behind it (CPF or CNPJ, legal name, address and contact). Before an identity is saved, every field is null, and so is every field of `address`. Only the workspace's owner can call it; other members get `403`. Not available to OAuth applications (`403`), whatever their scopes: call it with an API key or a signed-in user's access token.",
+  "description": "Retrieve the workspace's identity: the person or company behind it (CPF or CNPJ, legal name, address and contact). Before an identity is saved, every identity field is null, and so is every field of `address`. Only the workspace's owner can call it; other members get `403`. Not available to OAuth applications (`403`), whatever their scopes: call it with an API key or a signed-in user's access token.",
   "operationId": "0d2c19a9017aec8066448852d8eccca3",
   "parameters": [
     {
@@ -4940,6 +5175,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -4950,6 +5188,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -5021,6 +5264,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -5031,6 +5277,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -5177,6 +5428,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -5253,6 +5509,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -5263,6 +5522,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -5394,6 +5658,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -5509,6 +5778,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -5685,6 +5959,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -5720,7 +5999,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               "format": "binary"
             },
             "team_id": {
-              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out or `null`, no team: everyone in the workspace sees it, as before.",
+              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out, `null` or empty, no team: everyone in the workspace sees it, as before.",
               "type": "string"
             }
           },
@@ -5756,6 +6035,10 @@ All schemas, parameters, examples, security requirements, and response codes are
     "400": {
       "$ref": "#/components/responses/ValidationError"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "`team_id` names a team and the plan does not include Teams (`PlanRestricted`); or a role (a `read_only` member), a deactivated membership or an OAuth scope refuses it."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -5769,6 +6052,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -5919,6 +6207,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -5964,6 +6257,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -5974,6 +6270,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -6067,6 +6368,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -6201,6 +6507,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6274,6 +6585,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -6284,6 +6598,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6407,6 +6726,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6510,6 +6834,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -6576,7 +6905,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Teams"
   ],
   "summary": "Move a document to a team",
-  "description": "Files the document under a team (`team_id`), or under none (`null`, owners only). An owner moves any document; its sender moves it into a team they belong to. A document of an envelope moves with its envelope.",
+  "description": "Files the document under a team (`team_id`), or under none (`null` or an empty string, owners only). An owner moves any document; its sender moves it into a team they belong to. A document of an envelope is not moved here (`400`): moving its envelope moves it.",
   "operationId": "a9d65c63ae948e9ad4c5c1d710fadca2",
   "parameters": [
     {
@@ -6629,10 +6958,12 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "$ref": "#/components/responses/ValidationError"
+      "$ref": "#/components/responses/ValidationError",
+      "description": "`team_id` is not text, names no team of the workspace, or a team the sender does not belong to (in `errors`); or the document is in an envelope, or in a scheduled envelope send with other documents, and the team would change."
     },
     "403": {
-      "$ref": "#/components/responses/Forbidden"
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner nor the document's sender, or a sender taking it out of its team; `team_id` names a team and the plan does not include Teams (`PlanRestricted`); or a role (a `read_only` member), a deactivated membership or an OAuth scope refuses it."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -6650,6 +6981,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6713,6 +7049,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -6723,6 +7062,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -6805,6 +7149,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -6815,6 +7162,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6897,6 +7249,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -6907,6 +7262,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -6982,6 +7342,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -6992,6 +7355,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -7803,6 +8171,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -7825,7 +8198,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "Idempotency-Key",
       "in": "header",
-      "description": "Any text, case-sensitive and new for each envelope you mean to create (a UUID, say). Retrying with the same key after a lost response answers the envelope the first request created, and creates and charges nothing, whatever the body says. A key belongs to its workspace and doesn't expire. `409` with code `IdempotencyKeyInUse` if the first request is still running: try again. An empty value counts as no key, as on template documents.",
+      "description": "Any text, case-sensitive and new for each envelope you mean to create (a UUID, say). Retrying with the same key after a lost response answers the envelope the first request created, and creates and charges nothing, whatever the body says. A key belongs to its workspace and doesn't expire; one used for another member's envelope you don't see answers `409` without a code. `409` with code `IdempotencyKeyInUse` if the first request is still running: try again. An empty value counts as no key, as on template documents.",
       "required": false,
       "schema": {
         "type": "string",
@@ -7868,7 +8241,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `reminder` (other than `daily`, `weekly` or `null`); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
       "content": {
         "application/json": {
           "schema": {
@@ -7899,7 +8272,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/NotFound"
     },
     "409": {
-      "description": "The envelope costs more than `max_total_credits` (`CreditCeilingExceeded`), or another request with this `Idempotency-Key` is still running (`IdempotencyKeyInUse`).",
+      "description": "The envelope costs more than `max_total_credits` (`CreditCeilingExceeded`), or another request with this `Idempotency-Key` is still running (`IdempotencyKeyInUse`); or the key was used for another member's envelope the caller doesn't see (no `code`).",
       "content": {
         "application/json": {
           "schema": {
@@ -7939,6 +8312,75 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "429": {
+      "description": "On the free plan, the invitations don't fit the daily signer email limit now (`FreePlanEmailLimit`, with `Retry-After` giving the seconds until they do), or they are more than the whole daily limit, which answers without a code: send to fewer signers at a time. Nothing is created or charged.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "FreePlanEmailLimit"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 429,
+            "data": null,
+            "message": "The free plan has reached its daily signer email limit. Try again in 3 hours.",
+            "code": "FreePlanEmailLimit"
+          }
+        }
+      }
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked just now. Nothing is created or charged; try again in a moment.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 503,
+            "data": null,
+            "message": "Could not reserve email sending capacity. Try again in a moment."
+          }
+        }
+      }
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -7952,6 +8394,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8051,6 +8498,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8117,6 +8569,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -8215,6 +8672,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8345,6 +8807,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8428,6 +8895,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -8498,6 +8970,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -8588,6 +9065,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8743,6 +9225,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8833,6 +9320,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -8978,6 +9470,75 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "429": {
+      "description": "On the free plan, the document's invitations don't fit the daily signer email limit now (`FreePlanEmailLimit`, with `Retry-After` giving the seconds until they do), or they are more than the whole daily limit, which answers without a code. Nothing is added or charged.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 429
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "FreePlanEmailLimit"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 429,
+            "data": null,
+            "message": "The free plan has reached its daily signer email limit. Try again in 3 hours.",
+            "code": "FreePlanEmailLimit"
+          }
+        }
+      }
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked just now. Nothing is added or charged; try again in a moment.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 503,
+            "data": null,
+            "message": "Could not reserve email sending capacity. Try again in a moment."
+          }
+        }
+      }
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -8991,6 +9552,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9090,6 +9656,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9103,7 +9674,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Teams"
   ],
   "summary": "Move an envelope to a team",
-  "description": "Files the envelope and its documents under a team (`team_id`), or under none (`null`, owners only). An owner moves any envelope; its sender moves it into a team they belong to when every document it has held, taken-out ones included, is theirs (`403` otherwise).",
+  "description": "Files the envelope and its documents under a team (`team_id`), or under none (`null` or an empty string, owners only). An owner moves any envelope; its sender moves it into a team they belong to when every document it has held, taken-out ones included, is theirs (`403` otherwise).",
   "operationId": "a3a45fc1b74a3d1d9933f0a5951b99cd",
   "parameters": [
     {
@@ -9159,10 +9730,12 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "$ref": "#/components/responses/ValidationError"
+      "$ref": "#/components/responses/ValidationError",
+      "description": "`team_id` is not text, names no team of the workspace, or a team the sender does not belong to (in `errors`)."
     },
     "403": {
-      "$ref": "#/components/responses/Forbidden"
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner nor the envelope's sender, a sender with another member's document in it, or a sender taking it out of its team; `team_id` names a team and the plan does not include Teams (`PlanRestricted`); or a role (a `read_only` member), a deactivated membership or an OAuth scope refuses it."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -9180,6 +9753,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9243,6 +9821,13 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/DocumentsReadForbidden"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The workspace does not exist."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -9256,6 +9841,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -9291,8 +9881,33 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "Full name"
             },
             "type": {
+              "description": "One of the types `GET /v1/field-types` lists.",
               "type": "string",
               "example": "text"
+            },
+            "choices": {
+              "description": "A pick-one field's options (type `choice`): 2 to 20 different plain texts of up to 100 characters: no line break or other control character, `<`, `>` or HTML entity (`&amp;`), no space at either end, and only characters Windows-1252 has (the certificate prints them in it). Only a `choice` definition has them. Required for a `choice`; ignored for any other type.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "example": [
+                "Mensal",
+                "Anual"
+              ]
+            },
+            "display": {
+              "description": "How a `choice` is shown on the signing page: `menu` (a dropdown, also when left out or `null`) or `radio` (one button per choice, the box placed one line taller per choice). The certificate prints the chosen text either way. Ignored for any other type.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "menu",
+                "radio",
+                null
+              ],
+              "example": "radio"
             },
             "regex": {
               "type": [
@@ -9301,6 +9916,11 @@ All schemas, parameters, examples, security requirements, and response codes are
               ]
             },
             "is_required": {
+              "description": "`true` when left out. A required `checkbox` must be ticked.",
+              "type": "boolean"
+            },
+            "is_active": {
+              "description": "`true` when left out.",
               "type": "boolean"
             }
           },
@@ -9334,7 +9954,37 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "$ref": "#/components/responses/ValidationError"
+      "description": "A body that isn't an object; a standard type (`signature`, `initial`, `signatureDate`); or, in `errors`, `name` or `type` missing (`Required`), an unknown type, a `name` or `regex` over 255 characters, an invalid `regex`, a `choice` without valid `choices`, or a non-null `display` other than `menu` or `radio` on a `choice` (`Invalid`).",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "Give choices as a list of 2 to 20 different texts of up to 100 characters, without line breaks or < and >.",
+            "errors": [
+              {
+                "field": "choices",
+                "code": "Invalid",
+                "message": "Give choices as a list of 2 to 20 different texts of up to 100 characters, without line breaks or < and >."
+              }
+            ]
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or the workspace's deletion pending."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The workspace does not exist."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -9349,6 +9999,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9402,6 +10057,9 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/DocumentsReadForbidden"
+    },
     "404": {
       "$ref": "#/components/responses/NotFound"
     },
@@ -9418,6 +10076,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -9431,7 +10094,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Fields"
   ],
   "summary": "Update field",
-  "description": "Update a field definition.",
+  "description": "Update a field definition: only the keys sent change. A standard field cannot be updated; any other pre-defined field (`is_pre_defined`) changes only `is_active`. A field placed on a document or template cannot become or stop being a `checkbox` or a `choice`.",
   "operationId": "815e25604c39fceca60c2fb160bac50b",
   "parameters": [
     {
@@ -9455,6 +10118,38 @@ All schemas, parameters, examples, security requirements, and response codes are
           "properties": {
             "name": {
               "type": "string"
+            },
+            "type": {
+              "description": "One of the types `GET /v1/field-types` lists.",
+              "type": "string",
+              "example": "text"
+            },
+            "is_required": {
+              "description": "A required `checkbox` must be ticked.",
+              "type": "boolean"
+            },
+            "choices": {
+              "description": "A `choice` definition's new options, under the same rules as when created; ignored for any other type.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "example": [
+                "Mensal",
+                "Anual"
+              ]
+            },
+            "display": {
+              "description": "A `choice` definition's look on the signing page: `menu` or `radio` (`null` is `menu`); ignored for any other type.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "menu",
+                "radio",
+                null
+              ]
             },
             "regex": {
               "type": [
@@ -9496,6 +10191,28 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "400": {
+      "description": "A body that is JSON text, a number or a boolean (`Invalid input.`; a list changes nothing, as an empty object); a standard field (`Standard fields cannot be updated.`); a standard `type` (`A standard field type cannot be assigned.`), or one `GET /v1/field-types` doesn't list (`Invalid field type.`); a field in use turned into or out of a `checkbox` or `choice` (`A field in use cannot become or stop being a checkbox or a choice.`); or, in `errors`, a value refused as when created.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              }
+            ]
+          },
+          "example": {
+            "status": 400,
+            "message": "A field in use cannot become or stop being a checkbox or a choice."
+          }
+        }
+      }
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner, or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or the workspace's deletion pending."
+    },
     "404": {
       "$ref": "#/components/responses/NotFound"
     },
@@ -9512,6 +10229,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9573,6 +10295,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -9583,6 +10308,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9596,7 +10326,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Fields"
   ],
   "summary": "Validate field value",
-  "description": "Validate an input value against a field definition. Typically called with a signer access code during the signing flow.",
+  "description": "Validate an input value against a field definition. Typically called with a signer access code during the signing flow; with one, a `choice` field is checked against the choices that signer's items were sent with, on any of their documents. Signing checks each item against its own.",
   "operationId": "5b256c974f65070abdbc89f9a35406d1",
   "parameters": [
     {
@@ -9622,7 +10352,7 @@ All schemas, parameters, examples, security requirements, and response codes are
           ],
           "properties": {
             "value": {
-              "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none.",
+              "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none. A `checkbox` takes only `true`, `false` or null; a `choice` one of its `choices`, null or empty text.",
               "example": "400.676.228-36"
             }
           },
@@ -9711,6 +10441,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9724,7 +10459,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Fields"
   ],
   "summary": "Validate multiple field values",
-  "description": "Validate multiple input values at once. The request body is a JSON array of `{field_id, value}` objects.",
+  "description": "Validate multiple input values at once. The request body is a JSON array of `{field_id, value}` objects. With a signer's access code, a `choice` field is checked against the choices that signer's items were sent with, on any of their documents. Signing checks each item against its own.",
   "operationId": "94ff510ce5cb7321bfdb7e1de3bfd92a",
   "parameters": [
     {
@@ -9749,7 +10484,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "example": "63488ffb7adf435aba319787"
               },
               "value": {
-                "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none.",
+                "description": "The input value to validate. Zero, as a number or as text, is a value; null, `false`, empty text and an empty list are none. A `checkbox` takes only `true`, `false` or null; a `choice` one of its `choices`, null or empty text.",
                 "example": "1111111111111"
               }
             },
@@ -9842,6 +10577,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -9884,6 +10624,9 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/DocumentsReadForbidden"
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -9897,6 +10640,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -10024,6 +10772,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -10070,6 +10823,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -10150,6 +10906,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -10198,6 +10957,9 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "403": {
+      "$ref": "#/components/responses/PersonalSettingsForbidden"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -10263,6 +11025,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/PersonalSettingsForbidden"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -10528,10 +11293,9 @@ All schemas, parameters, examples, security requirements, and response codes are
   },
   "security": [
     {
-      "bearerAuth": []
-    },
-    {
-      "apiKeyAuth": []
+      "oauth2": [
+        "openid"
+      ]
     }
   ]
 }
@@ -10604,6 +11368,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -10685,6 +11454,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "signerAccessCode": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -10981,6 +11755,9 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/PersonalSettingsForbidden"
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -11045,6 +11822,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError"
+    },
+    "403": {
+      "$ref": "#/components/responses/PersonalSettingsForbidden"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -11166,7 +11946,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; or the request refused as **Estimate assignment cost** refuses it.",
+      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; a `reminder` other than `daily`, `weekly` or `null`; or the request refused as **Estimate assignment cost** refuses it.",
       "content": {
         "application/json": {
           "schema": {
@@ -11184,7 +11964,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the workspace is on no active paid plan or contract, or the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the workspace is on no active paid plan or contract, or the plan lacks a verification or notification method sent, embedded signing, or automatic reminders (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`), a role, or the workspace's deletion pending.",
       "content": {
         "application/json": {
           "schema": {
@@ -11208,7 +11988,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ]
                   }
                 },
@@ -11250,6 +12031,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -11339,7 +12125,8 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "$ref": "#/components/responses/DocumentsWriteForbidden"
+      "$ref": "#/components/responses/DocumentsWriteForbidden",
+      "description": "An OAuth app's token lacks `documents:read` or `documents:write` (`InsufficientScope`): listing takes both. Also a member deactivated in the workspace (`InactiveWorkspaceMember`), a workspace scheduled for deletion, or an OAuth token of another workspace; a `read_only` member lists them."
     },
     "404": {
       "$ref": "#/components/responses/NotFound",
@@ -11358,6 +12145,12 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read",
+        "documents:write"
+      ]
     }
   ]
 }
@@ -11371,7 +12164,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Schedule an envelope",
-  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. One of several moves to another team only with the others (moving everything its team holds), not alone. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; failures go as for **Schedule an assignment**: `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left. An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**). Only an active paid plan or a contract schedules, as for **Schedule an assignment**.",
+  "description": "Keeps a **Create envelope** request and makes it at `send_at`, as the member who scheduled it, through the same checks and charges as **Create envelope** then. Nothing is created, sent or charged now, and nothing changes for its documents: each can still be sent at once, and the scheduled send then fails when it goes. One of several moves to another team only with the others (moving everything its team holds), not alone. A document takes one pending scheduled send at a time, counting one being sent. The request is checked now as **Estimate envelope cost** checks it (`403 PlanRestricted` without the Envelopes feature, or automatic reminders for a `reminder` sent, `403 FreePlanSignerLimit` above the free workspace’s signer limit, `400` with `errors` on the same fields); the balance is checked when it is sent. A job checks every five minutes and makes the sends that are due; a send held back by the free plan's daily signer email limit, and a failed one, go as for **Schedule an assignment** (`pending` with `next_attempt_at`; or `failed` with the reason, nothing charged, the member who scheduled it e-mailed, or the workspace's active owners if that member has left). An `Idempotency-Key` is not read here: each call keeps one send. An assignment is scheduled on its document (**Schedule an assignment**). Only an active paid plan or a contract schedules, as for **Schedule an assignment**.",
   "operationId": "629950248a869b5fe0f8d4cecc0c623a",
   "parameters": [
     {
@@ -11457,7 +12250,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The workspace is on no active paid plan or contract, its plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a role, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+      "description": "The workspace is on no active paid plan or contract, its plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace (`InactiveWorkspaceMember`), a role, a workspace scheduled for deletion, or an OAuth token of another workspace.",
       "content": {
         "application/json": {
           "schema": {
@@ -11481,7 +12274,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ]
                   }
                 },
@@ -11523,6 +12317,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -11628,6 +12427,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -11694,13 +12498,14 @@ All schemas, parameters, examples, security requirements, and response codes are
           },
           "example": {
             "status": 400,
-            "message": "Account does not have enough documents."
+            "message": "Account does not have enough documents.",
+            "code": "InsufficientDocuments"
           }
         }
       }
     },
     "403": {
-      "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds its signer limit (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership, a role, or the workspace's deletion pending. The send stays `pending`.",
+      "description": "The workspace's plan lacks a feature the request uses (`PlanRestricted`), the free workspace exceeds its signer limit (`FreePlanSignerLimit`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`), a role, or the workspace's deletion pending. The send stays `pending`.",
       "content": {
         "application/json": {
           "schema": {
@@ -11724,7 +12529,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ]
                   }
                 },
@@ -11795,7 +12601,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "429": {
-      "description": "The free plan's daily signer email limit has no room for its invitations now (`FreePlanEmailLimit`); `Retry-After` gives the seconds until it has. Nothing is charged and the send stays `pending`.",
+      "description": "The free plan's daily signer email limit has no room for its invitations now (`FreePlanEmailLimit`; `Retry-After` gives the seconds until it has), or they are more than the whole daily limit, which answers without a code. Nothing is charged and the send stays `pending`.",
       "content": {
         "application/json": {
           "schema": {
@@ -11824,6 +12630,45 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             ]
+          },
+          "example": {
+            "status": 429,
+            "data": null,
+            "message": "O plano gratuito atingiu o limite diário de e-mails para signatários. Tente novamente em 3 horas.",
+            "code": "FreePlanEmailLimit"
+          }
+        }
+      }
+    },
+    "503": {
+      "description": "On the free plan, the daily signer email limit could not be checked just now. Nothing is charged and the send stays `pending`; try again in a moment.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 503
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Could not reserve email sending capacity. Try again in a moment."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 503,
+            "data": null,
+            "message": "Could not reserve email sending capacity. Try again in a moment."
           }
         }
       }
@@ -11841,6 +12686,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -11905,6 +12755,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -11915,6 +12768,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -11999,6 +12857,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -12009,6 +12870,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -12068,6 +12934,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -12078,6 +12947,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -12187,6 +13061,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -12248,6 +13127,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -12258,6 +13140,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -12992,8 +13879,7 @@ All schemas, parameters, examples, security requirements, and response codes are
             "required": [
               "itemId",
               "fieldId",
-              "pageId",
-              "value"
+              "pageId"
             ],
             "properties": {
               "itemId": {
@@ -13012,9 +13898,22 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "example": "615213ed81b071f4293b2fc2"
               },
               "value": {
-                "description": "String representation of the value. A `signature` or `initial` item is stamped with the signer's stored image of that type, not with this value. A `signatureDate` item ignores it: the server records the date and time of signing, in UTC-3 (São Paulo time).",
-                "type": "string",
-                "example": "Signed by Sonny Bayer"
+                "description": "String representation of the value (a `number` item also takes a JSON number, and `null` or no `value` leaves an optional item empty); a `checkbox` item takes JSON `true` (ticked) or `false` instead, and a `choice` item one of its field's `choices`, exactly; a required `checkbox` must be `true`. A `signature` or `initial` item is stamped with the signer's stored image of that type, not with this value. A `signatureDate` item ignores it: the server records the date and time of signing, in UTC-3 (São Paulo time).",
+                "example": "Signed by Sonny Bayer",
+                "oneOf": [
+                  {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
               }
             },
             "type": "object"
@@ -13051,7 +13950,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Signer data must be confirmed before signing (virtual assignments; `SignerDataUnconfirmed`), the signer's code was not verified (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not accepted the terms (`TermsNotAccepted`), the signer has no stored `signature` or `initial` image (collect assignments), the signer must sign with a digital certificate through the digital certificate endpoints (`DigitalCertificateRequired`), an entry names a page, field or item that is not one of this signer's, the entries leave out a field the signer must give (named in the message), or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
+      "description": "Signer data must be confirmed before signing (virtual assignments; `SignerDataUnconfirmed`), the signer's code was not verified (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not accepted the terms (`TermsNotAccepted`), the signer has no stored `signature` or `initial` image (collect assignments; `SignatureMissing`, `InitialsMissing`), the signer must sign with a digital certificate through the digital certificate endpoints (`DigitalCertificateRequired`), an entry names a page, field or item that is not one of this signer's, an entry's `value` its field refuses (the message says why), the entries leave out a field the signer must give (named in the message), or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
       "content": {
         "application/json": {
           "schema": {
@@ -13078,7 +13977,9 @@ All schemas, parameters, examples, security requirements, and response codes are
                       "EmailVerificationRequired",
                       "WhatsappVerificationRequired",
                       "IdentityVerificationRequired",
-                      "TermsNotAccepted"
+                      "TermsNotAccepted",
+                      "SignatureMissing",
+                      "InitialsMissing"
                     ],
                     "example": "SignerDataUnconfirmed"
                   }
@@ -14120,7 +15021,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The signer's step has not started yet (sequential signing), or the access code is missing.",
+      "description": "The signer's step has not started yet (sequential signing), or a user's token or key was sent without an access code.",
       "content": {
         "application/json": {
           "schema": {
@@ -14130,7 +15031,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "401": {
-      "description": "No request has this access code.",
+      "description": "No access code nor other credential was sent, or no request has this access code.",
       "content": {
         "application/json": {
           "schema": {
@@ -15045,10 +15946,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "token",
       "in": "path",
-      "description": "The link token.",
+      "description": "The link token: 64 lowercase hexadecimal characters.",
       "required": true,
       "schema": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
       }
     }
   ],
@@ -15065,10 +15967,88 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "302": {
-      "description": "Expired or unknown link: redirected to the expired-link page."
+      "description": "Expired or unknown link, or a document not certified yet: redirected to the expired-link page."
     },
     "404": {
-      "description": "`/pades` on a document that has no PAdES version.",
+      "description": "The certified PDF is not in storage.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 404
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "Artifact 'certificated' does not exist."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 404,
+            "data": null,
+            "message": "Artifact 'certificated' does not exist."
+          }
+        }
+      }
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": []
+}
+```
+
+### GET /v1/signers/downloads/{token}/pades
+
+```json
+{
+  "tags": [
+    "Signing"
+  ],
+  "summary": "Download the PAdES version from a sent link",
+  "description": "The PAdES version of the document behind a completion or re-send link, on documents that have one. The link is valid as for **Download the certified copy from a sent link**, and an expired or unknown one is redirected the same way.",
+  "operationId": "38cd9c6ea441567ddef7ee44bb338aac",
+  "parameters": [
+    {
+      "name": "token",
+      "in": "path",
+      "description": "The link token: 64 lowercase hexadecimal characters.",
+      "required": true,
+      "schema": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      }
+    }
+  ],
+  "responses": {
+    "200": {
+      "description": "The PAdES PDF",
+      "content": {
+        "application/pdf": {
+          "schema": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      }
+    },
+    "302": {
+      "description": "Expired or unknown link, or a document not certified yet: redirected to the expired-link page."
+    },
+    "404": {
+      "description": "The document has no PAdES version.",
       "content": {
         "application/json": {
           "schema": {
@@ -15091,6 +16071,11 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             ]
+          },
+          "example": {
+            "status": 404,
+            "data": null,
+            "message": "Artifact 'pades' does not exist."
           }
         }
       }
@@ -15271,6 +16256,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -15340,6 +16330,10 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/ValidationError",
       "description": "Invalid month"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "An OAuth access token."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -15406,6 +16400,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -15416,6 +16413,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -15518,6 +16520,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -15528,6 +16533,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -15613,6 +16623,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -15623,6 +16636,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -15710,6 +16728,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:write"
+      ]
     }
   ]
 }
@@ -15774,6 +16797,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:read"
+      ]
     }
   ]
 }
@@ -15866,6 +16894,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -15964,6 +16997,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -16059,6 +17097,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -16166,6 +17209,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -16274,6 +17322,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -16354,6 +17407,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "teams:write"
+      ]
     }
   ]
 }
@@ -16582,6 +17640,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -16592,6 +17653,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "templates:read"
+      ]
     }
   ]
 }
@@ -16742,20 +17808,29 @@ All schemas, parameters, examples, security requirements, and response codes are
               "example": "Message to the signers"
             },
             "expires_at": {
-              "description": "Assignment expiration date (ISO 8601). No expiration by default. Must be at least one hour in the future. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day.",
-              "type": "string",
-              "format": "date-time",
-              "example": "2024-07-30T23:59:00Z"
+              "description": "The assignment's expiration: an ISO 8601 date-time or date, or a Unix time; `null`, the number `0`, an empty string or left out, no expiration. Must be at least one hour in the future and no later than 2106-02-07T06:28:15Z. A UTC offset in the value is honored (`2026-12-31T23:59:59-03:00` is `2027-01-01T02:59:59Z`); a value without one is read as UTC, and a date alone (`2026-12-31`) means 23:59 UTC that day. A number, or text that is one, is Unix time in seconds; a value that can't be read as a date, an impossible one such as `2030-02-30` included, answers `400`.",
+              "example": "2099-12-31T23:59:59Z",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "tags": {
-              "description": "Tag names to attach to the new document. Names that don't exist are auto-created. The template's default-document-tags are always applied; values here are merged on top (duplicates removed).",
+              "description": "Tag names to attach to the new document. Names that don't exist are auto-created; one a new tag can't take (over 64 characters once trimmed, each run of whitespace counted as one space) answers `400` with `errors`, before any document is made; the entry names the field `name`. The template's default-document-tags are always applied; values here are merged on top (duplicates removed).",
               "type": "array",
               "items": {
                 "type": "string"
               }
             },
             "team_id": {
-              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out or `null`, no team: everyone in the workspace sees it, as before.",
+              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out, `null` or an empty string, no team: everyone in the workspace sees it, as before.",
               "type": [
                 "string",
                 "null"
@@ -16798,7 +17873,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The roles, signers, methods or editor fields sent cannot make a document, or the workspace lacks the documents or credits it needs (e.g. `Signer id or email is required.`). A field error comes with `errors`; a refused CPF is named in `message`."
+      "description": "The roles, signers, methods or editor fields sent cannot make a document, `team_id` names no team of the workspace or one the member does not belong to, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `Signer id or email is required.`). A field refused by name, such as an attribute it doesn't take, `tags` or `team_id`, comes with `errors`; a refused signer, role or editor field (`Invalid email.`, `Name is required.`) carries `message` only, and a refused CPF is named in `message`."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -16845,7 +17920,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or Teams for a `team_id` sent (`PlanRestricted`), or an OAuth app's token lacks `templates:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -16869,7 +17944,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ],
                     "example": "PlanRestricted"
                   }
@@ -16894,6 +17970,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "templates:write"
+      ]
     }
   ]
 }
@@ -17029,7 +18110,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `templates:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -17053,7 +18134,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "enum": [
                       "PlanRestricted",
                       "FreePlanSignerLimit",
-                      "InsufficientScope"
+                      "InsufficientScope",
+                      "InactiveWorkspaceMember"
                     ],
                     "example": "PlanRestricted"
                   }
@@ -17106,6 +18188,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "templates:write"
+      ]
     }
   ]
 }
@@ -17147,6 +18234,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -17205,6 +18295,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17215,6 +18308,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -17311,6 +18409,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17321,6 +18422,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -17368,6 +18474,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17378,6 +18487,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -17423,6 +18537,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17433,6 +18550,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -17553,6 +18675,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -17617,6 +18744,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17627,6 +18757,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -17688,6 +18823,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17698,6 +18836,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -17817,7 +18960,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "403": {
       "$ref": "#/components/responses/Forbidden",
-      "description": "The account already has as many endpoints as its plan allows."
+      "description": "Not an owner, or the account already has as many endpoints as its plan allows."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -17832,6 +18975,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -17899,6 +19047,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17909,6 +19060,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -17968,6 +19124,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -17978,6 +19137,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "account:read"
+      ]
     }
   ]
 }
@@ -18098,6 +19262,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -18108,6 +19275,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -18169,6 +19341,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -18179,6 +19354,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -18241,6 +19421,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -18348,6 +19531,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -18358,6 +19544,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -18420,6 +19611,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -18430,6 +19624,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "webhooks:write"
+      ]
     }
   ]
 }
@@ -18498,7 +19697,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "List WhatsApp notifications",
-  "description": "List all WhatsApp notification messages sent for an assignment. The response includes the rendered template text split into `header`, `body` and `buttons` — exactly what the signer would see. In sandbox/stage, WhatsApp messages are simulated (no real delivery) and button URLs include access/verification codes you can use to simulate the signing flow; in production the button URLs are stripped. Requires the `documents:read` OAuth scope.",
+  "description": "List all WhatsApp notification messages sent for an assignment. The response includes the rendered template text split into `header`, `body` and `buttons` — exactly what the signer would see. In sandbox/stage, WhatsApp messages are simulated (no real delivery) and button URLs include access/verification codes you can use to simulate the signing flow; in production the button URLs are stripped. For a `read_only` member they are stripped in every environment, and a six-digit code in `body` reads `*******`. Requires the `documents:read` OAuth scope.",
   "operationId": "e7a9cf679bb6b562b2d46c3df1adb457",
   "parameters": [
     {
@@ -18548,6 +19747,9 @@ All schemas, parameters, examples, security requirements, and response codes are
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "500": {
       "$ref": "#/components/responses/ServerError"
     }
@@ -18558,6 +19760,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "documents:read"
+      ]
     }
   ]
 }
@@ -18607,12 +19814,12 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": null
     },
     "code": {
-      "description": "On the refusals a client can act on: see Reading a refusal. Other refusals have only `message`.",
+      "description": "On the refusals a client can act on: see Reading a refusal, and the route's own description.",
       "type": "string",
       "example": "PlanRestricted"
     },
     "errors": {
-      "description": "On a `400` about a field (a model's validation, a missing or an unknown field): one entry per field in error; `message` stays the first entry's. Other `400`s have only `message`. See Reading a refusal.",
+      "description": "On a `400` about a field (a model's validation, a missing or an unknown field): one entry per field in error, or one with `field` `null` about the request as a whole; `message` stays the first entry's. See Reading a refusal.",
       "type": "array",
       "items": {
         "required": [
@@ -18622,7 +19829,7 @@ All schemas, parameters, examples, security requirements, and response codes are
         ],
         "properties": {
           "field": {
-            "description": "The field as sent, a dot for a nested one (`address.line1`); `null` when the request as a whole is refused.",
+            "description": "The field as sent, a dot for a nested one (`address.line1`) and brackets for an item of a list (`user_ids[0]`); `null` when the request as a whole is refused.",
             "type": [
               "string",
               "null"
@@ -18696,9 +19903,18 @@ All schemas, parameters, examples, security requirements, and response codes are
       ],
       "enum": [
         "pt-BR",
-        "en"
+        "en",
+        null
       ],
       "example": "en"
+    },
+    "is_password_set": {
+      "type": "boolean",
+      "example": true
+    },
+    "is_mfa_enabled": {
+      "type": "boolean",
+      "example": false
     },
     "created_at": {
       "type": "string",
@@ -18723,6 +19939,10 @@ All schemas, parameters, examples, security requirements, and response codes are
 ```json
 {
   "properties": {
+    "resource": {
+      "type": "string",
+      "example": "account"
+    },
     "id": {
       "type": "string",
       "example": "6401df46d6a6b0c692d9ec49"
@@ -18730,6 +19950,26 @@ All schemas, parameters, examples, security requirements, and response codes are
     "name": {
       "type": "string",
       "example": "JS"
+    },
+    "primary_color": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "secondary_color": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notification_sender_type": {
+      "type": "string",
+      "enum": [
+        "User",
+        "Account"
+      ],
+      "example": "User"
     },
     "roles": {
       "type": "array",
@@ -19001,7 +20241,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": null
     },
     "team_id": {
-      "description": "The team the document is filed under; `null` when everyone in the workspace sees it.",
+      "description": "The team the document is filed under; `null` when everyone in the workspace sees it. Left out for a signer's access code.",
       "type": [
         "string",
         "null"
@@ -19030,7 +20270,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "signing_url": {
       "type": "string",
-      "example": "https://api.assinafy.com.br/v1/sign/doc1"
+      "example": "https://app.assinafy.com.br/sign/doc1"
     },
     "verification_code": {
       "description": "The code printed on the certificate page. Anyone can check it with `GET /v1/documents/{verification_code}/verify` or on `verification_url`. `null` until the document is `certificated`, and on documents certificated before verification codes existed.",
@@ -19326,12 +20566,13 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "object"
     },
     "signing_features": {
-      "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks and notices it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
+      "description": "Only with `?expand=signing_features` on `GET /v1/accounts/{accountId}`: which signing features the workspace's subscription includes now (its plan's and any granted to it), so a client offers only the identity checks, notices, embedded signing and teams it can use. `DigitalCertificate` and `VerificationIdDocumentFaceMatchBasic` gate the `DigitalCertificate` and `IdDocumentFaceMatchBasic` verification methods, `WhatsappNotification` the `Whatsapp` notification method (and so the `Whatsapp` verification method). `false` means creating an assignment, or a document from a template, with that method (or estimating its cost) answers `403`. `Embed` gates embedded signing: with `false`, the embed origins endpoints, `\"embedded\": true` on a signer and minting an embed session answer `403` with code `PlanRestricted`. `true` is not a promise: credits, the assignment's own rules (a `DigitalCertificate` signer needs a `virtual` assignment) and a change of plan still apply. Requires the `account:read` OAuth scope.",
       "required": [
         "DigitalCertificate",
         "VerificationIdDocumentFaceMatchBasic",
         "WhatsappNotification",
-        "Embed"
+        "Embed",
+        "Teams"
       ],
       "properties": {
         "DigitalCertificate": {
@@ -19351,6 +20592,11 @@ All schemas, parameters, examples, security requirements, and response codes are
         },
         "Embed": {
           "description": "Embedded signing: the signing screen inside your own app (see **Embedded Signing Guide**).",
+          "type": "boolean",
+          "example": false
+        },
+        "Teams": {
+          "description": "Teams (see **Teams**): without it, creating or changing a team, adding members and filing under one answer `403` with code `PlanRestricted`.",
           "type": "boolean",
           "example": false
         }
@@ -19374,8 +20620,9 @@ All schemas, parameters, examples, security requirements, and response codes are
   "description": "A reusable field definition.",
   "properties": {
     "resource": {
+      "description": "Always `field_definition` in single-resource responses; list items carry none.",
       "type": "string",
-      "example": "field"
+      "example": "field_definition"
     },
     "id": {
       "type": "string",
@@ -19386,8 +20633,29 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "Signature"
     },
     "type": {
+      "description": "One of the types `GET /v1/field-types` lists, or a built-in one. A `checkbox` takes `true` (ticked) or `false`; a `choice` takes one of its `choices`, exactly. A required `checkbox` must be `true`.",
       "type": "string",
       "example": "signature"
+    },
+    "choices": {
+      "description": "A pick-one field's options (type `choice`): 2 to 20 different plain texts of up to 100 characters: no line break or other control character, `<`, `>` or HTML entity (`&amp;`), no space at either end, and only characters Windows-1252 has (the certificate prints them in it). Only a `choice` definition has them. On an assignment's item, the choices offered when the assignment was created: editing the definition changes them for later assignments only.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "example": [
+        "Mensal",
+        "Anual"
+      ]
+    },
+    "display": {
+      "description": "How a pick-one (type `choice`) is shown on the signing page: `menu`, a dropdown, or `radio`, one button per choice. Only a `choice` definition has it; on an assignment's item it is the definition's as it is now. The certificate prints the chosen text either way.",
+      "type": "string",
+      "enum": [
+        "menu",
+        "radio"
+      ],
+      "example": "menu"
     },
     "regex": {
       "type": [
@@ -19425,6 +20693,11 @@ All schemas, parameters, examples, security requirements, and response codes are
 {
   "description": "A team of a workspace, for workspaces whose plan includes Teams (others answer creating or changing a team, adding members, and a `team_id` sent, `403` with code `PlanRestricted`; a workspace that loses the feature keeps its teams, still read, unwound and enforced). Its documents and envelopes are seen by its members, or only by their sender, as `visibility` says; owners see every team's.",
   "properties": {
+    "resource": {
+      "description": "Present in single-resource responses.",
+      "type": "string",
+      "example": "team"
+    },
     "id": {
       "type": "string",
       "example": "7a1c2d3e4f5a6b7c8d9e0f1a2b3c"
@@ -19537,6 +20810,22 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "string",
       "format": "date-time",
       "example": "2026-05-14T12:00:00Z"
+    },
+    "in_use": {
+      "description": "Only when `expand` asks for it, on any tag route: whether a document or template carries the tag, or a template gives it to the documents it creates. In a workspace with teams, asking for it answers `403` to a member who does not see every team.",
+      "type": "boolean"
+    },
+    "documents_count": {
+      "description": "Only when `expand` asks for it, on any tag route: how many documents carry the tag. In a workspace with teams, asking for it answers `403` to a member who does not see every team.",
+      "type": "integer"
+    },
+    "templates_count": {
+      "description": "Only when `expand` asks for it: how many templates carry the tag.",
+      "type": "integer"
+    },
+    "default_for_templates_count": {
+      "description": "Only when `expand` asks for it: how many templates give the tag to the documents they create.",
+      "type": "integer"
     }
   },
   "type": "object"
@@ -20596,7 +21885,6 @@ All schemas, parameters, examples, security requirements, and response codes are
     "team_id",
     "documents",
     "counts",
-    "signing_urls",
     "created_at"
   ],
   "properties": {
@@ -21239,7 +22527,10 @@ All schemas, parameters, examples, security requirements, and response codes are
   "description": "The address of the person or company behind a workspace.",
   "properties": {
     "line1": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "Av. Paulista"
     },
     "line2": {
@@ -21250,11 +22541,17 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "Sala 201"
     },
     "house_number": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "150"
     },
     "neighborhood": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "Centro"
     },
     "city": {
@@ -21274,7 +22571,10 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "SP"
     },
     "postal_code": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "01310000"
     }
   },
@@ -21288,26 +22588,45 @@ All schemas, parameters, examples, security requirements, and response codes are
 {
   "description": "The person or company behind a workspace: CPF or CNPJ, legal name, address and contact.",
   "properties": {
+    "resource": {
+      "description": "",
+      "type": "string"
+    },
     "id": {
-      "description": "Identity ID.",
-      "type": "string",
+      "description": "Identity ID. `null`, as every identity field, until an identity is saved.",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "c1a"
     },
     "taxpayer_id": {
       "description": "CPF (11 digits) or CNPJ (14 chars, may be alphanumeric).",
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "12345678000195"
     },
     "name": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "Clínica Sorriso"
     },
     "phone_number": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "example": "48999999999"
     },
     "email": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "email",
       "example": "contato@example.com"
     },
@@ -22175,6 +23494,11 @@ All schemas, parameters, examples, security requirements, and response codes are
 ```json
 {
   "description": "A JWT access token plus the authenticated user and the accounts they belong to.",
+  "required": [
+    "access_token",
+    "user",
+    "accounts"
+  ],
   "properties": {
     "access_token": {
       "type": "string",
@@ -22188,6 +23512,42 @@ All schemas, parameters, examples, security requirements, and response codes are
       "items": {
         "$ref": "#/components/schemas/AuthAccount"
       }
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: MfaChallenge
+
+```json
+{
+  "description": "The user has two-factor authentication on: no access token yet. The login completes with `mfa_token` and a code from a second factor.",
+  "required": [
+    "mfa_required",
+    "mfa_token",
+    "methods"
+  ],
+  "properties": {
+    "mfa_required": {
+      "description": "Always `true`.",
+      "type": "boolean",
+      "example": true
+    },
+    "mfa_token": {
+      "description": "Single-use; expires 5 minutes after the login.",
+      "type": "string",
+      "example": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+    },
+    "methods": {
+      "description": "The second factors the user set up: `Totp`, an authenticator app.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "example": [
+        "Totp"
+      ]
     }
   },
   "type": "object"
@@ -31124,6 +32484,11 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "type": "object"
           }
         ]
+      },
+      "example": {
+        "status": 401,
+        "data": null,
+        "message": "Your request was made with invalid credentials."
       }
     }
   }
@@ -31134,7 +32499,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "Authenticated but not allowed to perform this action.",
+  "description": "Authenticated but not allowed to perform this action: for example, the member's role does not reach it (an owner's route, or most changes for a `read_only` member), the membership is deactivated, or an OAuth app's token lacks the scope (`InsufficientScope`) or may not reach the route.",
   "content": {
     "application/json": {
       "schema": {
@@ -31163,11 +32528,57 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 }
 ```
 
+### Shared UserInactive
+
+```json
+{
+  "description": "The user has been deactivated (code `UserInactive`).",
+  "content": {
+    "application/json": {
+      "schema": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "example": 403
+              },
+              "message": {
+                "type": "string",
+                "example": "This user has been deactivated. Contact support."
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "UserInactive"
+                ],
+                "example": "UserInactive"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "example": {
+        "status": 403,
+        "data": null,
+        "message": "This user has been deactivated. Contact support.",
+        "code": "UserInactive"
+      }
+    }
+  }
+}
+```
+
 ### Shared DocumentsReadForbidden
 
 ```json
 {
-  "description": "An OAuth app's token lacks `documents:read` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+  "description": "An OAuth app's token lacks `documents:read` (`InsufficientScope`). Also a member deactivated in the workspace (`InactiveWorkspaceMember`), a workspace scheduled for deletion, or an OAuth token of another workspace.",
   "content": {
     "application/json": {
       "schema": {
@@ -31185,7 +32596,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "code": {
                 "type": "string",
                 "enum": [
-                  "InsufficientScope"
+                  "InsufficientScope",
+                  "InactiveWorkspaceMember"
                 ]
               }
             },
@@ -31202,7 +32614,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "An OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+  "description": "An OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a `read_only` member, a member deactivated in the workspace (`InactiveWorkspaceMember`), a workspace scheduled for deletion, or an OAuth token of another workspace.",
   "content": {
     "application/json": {
       "schema": {
@@ -31220,7 +32632,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "code": {
                 "type": "string",
                 "enum": [
-                  "InsufficientScope"
+                  "InsufficientScope",
+                  "InactiveWorkspaceMember"
                 ]
               }
             },
@@ -31237,7 +32650,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "The workspace's plan lacks the Envelopes feature, or a signer's method or embedded signing the plan lacks (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a member deactivated in the workspace, a workspace scheduled for deletion, or an OAuth token of another workspace.",
+  "description": "The workspace's plan lacks the Envelopes feature, a signer's method or embedded signing, or, for a `reminder` sent, automatic reminders (`PlanRestricted`); a free workspace exceeds its signer limit (`FreePlanSignerLimit`); or an OAuth app's token lacks `documents:write` (`InsufficientScope`). Also a `read_only` member, a member deactivated in the workspace (`InactiveWorkspaceMember`), a workspace scheduled for deletion, or an OAuth token of another workspace.",
   "content": {
     "application/json": {
       "schema": {
@@ -31257,7 +32670,8 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
                 "enum": [
                   "PlanRestricted",
                   "FreePlanSignerLimit",
-                  "InsufficientScope"
+                  "InsufficientScope",
+                  "InactiveWorkspaceMember"
                 ]
               }
             },
@@ -31419,7 +32833,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "properties": {
               "status": {
                 "type": "integer",
-                "example": 422
+                "example": 400
               },
               "message": {
                 "type": "string",
@@ -31494,6 +32908,40 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             "type": "object"
           }
         ]
+      }
+    }
+  }
+}
+```
+
+### Shared PersonalSettingsForbidden
+
+```json
+{
+  "description": "A third-party OAuth application's token cannot reach it, whatever its scopes; the tokens of Assinafy's own apps can, unless the user is deactivated in the token's workspace (`InactiveWorkspaceMember`). Also once the user's deletion is scheduled, until they cancel it (`PUT /v1/users/self/cancel-delete`), or, with an app's token, once its workspace is scheduled for deletion.",
+  "content": {
+    "application/json": {
+      "schema": {
+        "type": "object",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorEnvelope"
+          },
+          {
+            "properties": {
+              "status": {
+                "type": "integer",
+                "example": 403
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "example": {
+        "status": 403,
+        "data": null,
+        "message": "This endpoint cannot be accessed with an OAuth application token."
       }
     }
   }
@@ -31676,7 +33124,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 
 ```json
 {
-  "description": "Contract tracking is not available to the workspace (`PlanRestricted`): its current subscription lacks it (a custom contract that leaves it out, or an administrator's removal), or it is turned off for the whole service. It comes with every standard plan, the free plan too.",
+  "description": "Contract tracking is not available to the workspace (`PlanRestricted`): its current subscription lacks it (a custom contract that leaves it out, or an administrator's removal), or it is turned off for the whole service. It comes with every standard plan, the free plan too. A `read_only` member or another role refusal answers `403` too, without a `code`; a deactivated membership's carries `InactiveWorkspaceMember`, and an OAuth app's token without `documents:write` `InsufficientScope`.",
   "content": {
     "application/json": {
       "schema": {
@@ -31698,7 +33146,9 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "code": {
                 "type": "string",
                 "enum": [
-                  "PlanRestricted"
+                  "PlanRestricted",
+                  "InactiveWorkspaceMember",
+                  "InsufficientScope"
                 ],
                 "example": "PlanRestricted"
               }
@@ -32415,6 +33865,69 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 }
 ```
 
+### examples: LoginSession
+
+```json
+{
+  "summary": "Signed in",
+  "value": {
+    "status": 200,
+    "message": "",
+    "data": {
+      "access_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
+      "user": {
+        "id": "bgjazeo5r9v2lq7l36dx48np",
+        "name": "John Smith",
+        "email": "example@example.com",
+        "telephone": "17989206641",
+        "government_id": "15774136604",
+        "is_email_verified": false,
+        "has_accepted_terms": true,
+        "language": "en",
+        "is_password_set": true,
+        "is_mfa_enabled": false,
+        "created_at": "2023-03-03T11:51:34Z",
+        "to_be_deleted_at": null
+      },
+      "accounts": [
+        {
+          "resource": "account",
+          "id": "6401df46d6a6b0c692d9ec49",
+          "name": "JS",
+          "primary_color": null,
+          "secondary_color": null,
+          "notification_sender_type": "User",
+          "roles": [
+            "owner"
+          ],
+          "is_delete_allowed": true,
+          "created_at": "2023-03-03T11:51:34Z"
+        }
+      ]
+    }
+  }
+}
+```
+
+### examples: LoginMfaChallenge
+
+```json
+{
+  "summary": "Two-factor authentication on: the challenge",
+  "value": {
+    "status": 200,
+    "message": "",
+    "data": {
+      "mfa_required": true,
+      "mfa_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
+      "methods": [
+        "Totp"
+      ]
+    }
+  }
+}
+```
+
 ### examples: ContractUpdateFull
 
 ```json
@@ -32934,7 +34447,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 ```json
 {
   "type": "apiKey",
-  "description": "Signer access code used by signer-facing (Signing) endpoints instead of a user token: the code in the signer's signing link, sent as the `signer-access-code` query or body parameter, always as text (a number or any other JSON type counts as no code). It can be used again and has no expiry; it stops working when the signing request is removed. Treat it as a secret.",
+  "description": "Signer access code used by signer-facing (Signing) endpoints instead of a user token: the code in the signer's signing link, sent as the `signer-access-code` query or body parameter, always as text (a number or any other JSON type counts as no code). It can be used again until 30 minutes after its signer is done (signed, or the document was declined, cancelled, expired or failed; for an envelope, done with every document of it they are on); from then on it shows the signer's status, sends the certified copy again and brands the page, and every other endpoint answers `410` (see **Signing**). Once the signing request is removed, as when its workspace is deleted, it reaches only those same endpoints, and every other one answers `401`. Treat it as a secret.",
   "name": "signer-access-code",
   "in": "query"
 }
@@ -32945,7 +34458,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 ```json
 {
   "type": "oauth2",
-  "description": "OAuth 2.1 authorization code flow with mandatory PKCE (S256), for applications and AI assistants acting in a user's workspace with that user's permission — as opposed to `apiKeyAuth`/`bearerAuth`, which authenticate the workspace or user directly. A token carries only the scopes the user approved and works for one workspace. Endpoints are published by the authorization server at `https://auth.assinafy.com.br/.well-known/oauth-authorization-server`. An OAuth token cannot reach billing, account lifecycle, credential management or admin surfaces regardless of scope. A missing scope answers `403` with `WWW-Authenticate: Bearer error=\"insufficient_scope\"` naming it. See **OAuth Integration Guide** for the full flow.",
+  "description": "OAuth 2.1 authorization code flow with mandatory PKCE (S256), for applications and AI assistants acting in a user's workspace with that user's permission — as opposed to `apiKeyAuth`/`bearerAuth`, which authenticate the workspace or user directly. A token carries only the scopes the user approved and works for one workspace. Endpoints are published by the authorization server at `https://auth.assinafy.com.br/.well-known/oauth-authorization-server`. An OAuth token cannot reach billing, account lifecycle, credential management or admin surfaces regardless of scope. A missing scope answers `403` with `WWW-Authenticate: Bearer error=\"insufficient_scope\"` naming it or, for a scope an action checks itself, `message`. See **OAuth Integration Guide** for the full flow.",
   "flows": {
     "authorizationCode": {
       "authorizationUrl": "https://auth.assinafy.com.br/oauth/authorize",
@@ -32958,7 +34471,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
         "templates:write": "Create, update and delete templates, their pages, roles, fields and tags.",
         "account:read": "Read the workspace's profile, theme and logo, its document KPIs (stats), its webhook subscription and endpoints, and which signing features it can use.",
         "webhooks:write": "Change the workspace's webhook subscription (delivery URL, events, contact email), deactivate it, manage webhook endpoints and re-send a delivery.",
-        "teams:read": "List the workspace's teams.",
+        "teams:read": "List the workspace's teams. Assinafy's own apps also read the workspace's members with it.",
         "teams:write": "Create, change (name and visibility) and delete the workspace's teams, add or remove their members, and move everything a team holds to another team or to none (where the whole workspace sees it), for an owner who authorized the app. Never a member's credentials.",
         "openid": "Identify the authenticated user (OpenID Connect `sub` claim) and enable the `/v1/oauth/userinfo` endpoint.",
         "profile": "Include the user's name in the `id_token`/userinfo claims.",

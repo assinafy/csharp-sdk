@@ -145,9 +145,9 @@ public sealed partial class SignerResource : BaseResource
             var pageFingerprint = string.Join(
                 '\n',
                 result.Data.Select(signer => $"{signer.Id}\t{signer.Email}"));
-            var lastPage = result.Meta?.LastPage;
+            long? lastPage = result.Meta?.LastPage;
             if (lastPage is null && result.Meta is { Total: int total, PerPage: > 0 } meta)
-                lastPage = (total + meta.PerPage!.Value - 1) / meta.PerPage.Value;
+                lastPage = ((long)total + meta.PerPage!.Value - 1) / meta.PerPage.Value;
 
             if (result.Data.Count == 0 ||
                 !seenPages.Add(pageFingerprint) ||

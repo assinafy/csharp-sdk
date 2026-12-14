@@ -18,14 +18,16 @@ public sealed class TeamResourceTests
     {
         using var client = Client();
         const string path = "/v1/accounts/acc/teams";
-        var team = new { id = "legal", name = "Legal", visibility = "sender", member_ids = new[] { "owner" } };
+        var team = new { resource = "team", id = "legal", name = "Legal", visibility = "sender", member_ids = new[] { "owner" } };
         _handler.AddJsonResponse(HttpMethod.Get, path, FakeHttpMessageHandler.ApiOk(new[] { team }));
         _handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(team));
         _handler.AddJsonResponse(HttpMethod.Put, path + "/legal", FakeHttpMessageHandler.ApiOk(team));
         _handler.AddJsonResponse(HttpMethod.Put, path + "/legal/move", FakeHttpMessageHandler.ApiOk(new { documents = 2, envelopes = 1 }));
 
         (await client.Teams.ListAsync()).Single().MemberIds.Should().Equal("owner");
-        (await client.Teams.CreateAsync(new() { Name = "Legal" })).Id.Should().Be("legal");
+        var created = await client.Teams.CreateAsync(new() { Name = "Legal" });
+        created.Id.Should().Be("legal");
+        created.Resource.Should().Be("team");
         (await client.Teams.UpdateAsync("legal", new() { Visibility = "sender" })).Visibility.Should().Be("sender");
         (await client.Teams.MoveAsync("legal", null)).Documents.Should().Be(2);
         (await client.Teams.MoveAsync("legal", "other")).Envelopes.Should().Be(1);

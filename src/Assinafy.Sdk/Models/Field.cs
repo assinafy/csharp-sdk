@@ -5,7 +5,7 @@ namespace Assinafy.Sdk.Models;
 /// <summary>A reusable field definition: a named, typed input (with optional regex validation) that can be placed on documents.</summary>
 public sealed record FieldDefinition
 {
-    /// <summary>Resource type discriminator (<c>field</c>). Present in single-resource responses.</summary>
+    /// <summary>Resource type discriminator (<c>field_definition</c>). Present in single-resource responses.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
 
@@ -20,6 +20,14 @@ public sealed record FieldDefinition
     /// <summary>Field/validation type (e.g. <c>text</c>, <c>cpf</c>, <c>cnpj</c>, <c>signature</c>). See <c>GET /field-types</c> for the full list.</summary>
     [JsonPropertyName("type")]
     public string Type { get; init; } = string.Empty;
+
+    /// <summary>Options for a choice field. Assignment items retain the options offered at creation.</summary>
+    [JsonPropertyName("choices")]
+    public IReadOnlyList<string>? Choices { get; init; }
+
+    /// <summary>Current choice presentation, <c>menu</c> or <c>radio</c>.</summary>
+    [JsonPropertyName("display")]
+    public string? Display { get; init; }
 
     /// <summary>Optional regular expression used to validate input values, or <see langword="null"/> when the type has no custom pattern.</summary>
     [JsonPropertyName("regex")]
@@ -97,9 +105,13 @@ public sealed class CreateFieldDefinitionRequest
     /// <summary>Whether a value for this field is required.</summary>
     public bool? IsRequired { get; set; }
 
-    /// <summary>Not sent: a field is created active. Deactivate it with <c>Fields.UpdateAsync</c>.</summary>
-    [Obsolete("Not part of the create request and not sent. Set UpdateFieldDefinitionRequest.IsActive through Fields.UpdateAsync.")]
-    [JsonIgnore]
+    /// <summary>For choice fields, 2 to 20 distinct plain-text options of up to 100 characters each.</summary>
+    public IReadOnlyList<string>? Choices { get; set; }
+
+    /// <summary>Choice presentation, <c>menu</c> (default) or <c>radio</c>. Set <c>menu</c> to restore the default.</summary>
+    public string? Display { get; set; }
+
+    /// <summary>Offer this field for new placements. Defaults to true.</summary>
     public bool? IsActive { get; set; }
 }
 
@@ -109,8 +121,7 @@ public sealed class CreateFieldDefinitionRequest
 /// </summary>
 public sealed class UpdateFieldDefinitionRequest
 {
-    /// <summary>Not sent: a field's type is fixed when it is created.</summary>
-    [Obsolete("Not part of the update request and not sent. A field's type is set by Fields.CreateAsync.")]
+    /// <summary>New type. A placed field cannot switch into or out of checkbox or choice.</summary>
     public string? Type { get; set; }
 
     /// <summary>New display name.</summary>
@@ -119,9 +130,14 @@ public sealed class UpdateFieldDefinitionRequest
     /// <summary>New validation regular expression. Use <see cref="ClearRegex"/> to send an explicit JSON <see langword="null"/>.</summary>
     public string? Regex { get; set; }
 
-    /// <summary>Not sent: the required state is set when the field is created.</summary>
-    [Obsolete("Not part of the update request and not sent. Set CreateFieldDefinitionRequest.IsRequired through Fields.CreateAsync.")]
+    /// <summary>Whether a value is required. A required checkbox must be checked.</summary>
     public bool? IsRequired { get; set; }
+
+    /// <summary>For choice fields, 2 to 20 distinct plain-text options of up to 100 characters each.</summary>
+    public IReadOnlyList<string>? Choices { get; set; }
+
+    /// <summary>Choice presentation, <c>menu</c> (default) or <c>radio</c>. Set <c>menu</c> to restore the default.</summary>
+    public string? Display { get; set; }
 
     /// <summary>Whether the field is offered for new placements. An inactive field is left out of the list unless <c>include_inactive</c> is set; documents and templates already using it keep working.</summary>
     public bool? IsActive { get; set; }
@@ -145,7 +161,8 @@ public sealed class FieldListParams
 public sealed class ValidateFieldValueRequest
 {
     /// <summary>The input value to validate against the field definition.</summary>
-    public required object Value { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required object? Value { get; set; }
 }
 
 /// <summary>One <c>{field_id, value}</c> entry for <c>POST /accounts/{account_id}/fields/validate-multiple</c>.</summary>
@@ -155,5 +172,6 @@ public sealed class ValidateFieldValueItem
     public required string FieldId { get; set; }
 
     /// <summary>The input value to validate.</summary>
-    public required object Value { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public required object? Value { get; set; }
 }
