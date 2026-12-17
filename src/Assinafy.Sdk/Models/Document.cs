@@ -171,6 +171,10 @@ public record DocumentListItem
 /// </summary>
 public sealed record DocumentDetails : DocumentListItem
 {
+    /// <summary>Whether signing requires a scroll declaration. Null when not expanded or the access code is closed.</summary>
+    [JsonPropertyName("require_scroll_to_end")]
+    public bool? RequireScrollToEnd { get; init; }
+
     /// <summary>Envelope identifier on workspace reads with expand=envelope_id; null for standalone or removed documents.</summary>
     [JsonPropertyName("envelope_id")]
     public string? EnvelopeId { get; init; }
@@ -352,7 +356,7 @@ public sealed record SigningProgress
 /// </summary>
 public sealed class CreateDocumentFromTemplateOptions
 {
-    /// <summary>File under this team at creation. Omit for workspace-wide visibility.</summary>
+    /// <summary>File under this team at creation. For a team template, omit this or supply the template's team.</summary>
     public string? TeamId { get; set; }
 
     /// <summary>Optional nonnegative credit ceiling. Creation above it returns 409 CreditCeilingExceeded without charging.</summary>

@@ -90,7 +90,7 @@ public sealed class AssinafyClient : IDisposable
     /// The caller is responsible for the lifetime of <paramref name="http"/>;
     /// this constructor will not dispose it. Use this overload to register the client with
     /// <c>IHttpClientFactory</c> in an ASP.NET Core container.
-    /// Requests reject <c>Authorization</c>, <c>X-Api-Key</c>, and <c>Cookie</c> default headers;
+    /// Requests reject <c>Authorization</c>, <c>X-Api-Key</c>, <c>Cookie</c> and <c>Idempotency-Key</c> default headers;
     /// configure credentials with <see cref="AssinafyClientOptions"/> instead.
     /// Authentication is attached per request, so the supplied client's default
     /// headers are not mutated with credentials. Its <see cref="HttpClient.BaseAddress"/>
@@ -367,7 +367,9 @@ public sealed class AssinafyClient : IDisposable
         AssignmentResource.ValidateDigitalCertificateMethod(
             options.Method,
             options.Signers.Select(signer => signer.VerificationMethod));
-        AssignmentResource.ValidateSteps(options.Signers.Select(s => (s.Step, s.VerificationMethod)));
+        AssignmentResource.ValidateSteps(options.Signers
+            .DistinctBy(s => (Email: s.Email?.Trim().ToUpperInvariant(), Contact: string.IsNullOrWhiteSpace(s.Email) ? s : null))
+            .Select(s => (s.Step, s.VerificationMethod)));
         foreach (var signer in options.Signers)
             AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
         if (options.Entries is not null && options.EntriesFactory is not null)
@@ -418,7 +420,7 @@ public sealed class AssinafyClient : IDisposable
             });
         }
 
-        AssignmentResource.UniqueSignerIds(signerIds);
+        AssignmentResource.ValidateSigners(signerRefs, options.Method == AssignmentMethods.Collect ? options.Entries : null);
 
         var document = await Documents.UploadCoreAsync(
             options.FileStream,
@@ -449,6 +451,7 @@ public sealed class AssinafyClient : IDisposable
                 MaxTotalCredits = options.MaxTotalCredits,
                 ExpiresAt = options.ExpiresAt,
                 Reminder = options.Reminder,
+                RequireScrollToEnd = options.RequireScrollToEnd,
                 CopyReceivers = options.CopyReceivers,
                 Entries = entries,
             },

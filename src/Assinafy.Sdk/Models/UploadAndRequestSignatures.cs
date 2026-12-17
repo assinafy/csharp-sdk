@@ -40,6 +40,9 @@ public sealed class UploadAndRequestSignaturesSigner
 /// </summary>
 public sealed class UploadAndRequestSignaturesOptions
 {
+    /// <summary>Require every signer to scroll to the end before signing. Set only at assignment creation.</summary>
+    public bool? RequireScrollToEnd { get; set; }
+
     /// <summary>File under this team at creation. Omit for workspace-wide visibility.</summary>
     public string? TeamId { get; set; }
 

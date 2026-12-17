@@ -35,6 +35,7 @@ public sealed class ScheduledSendResourceTests
             MaxTotalCredits = 0,
             Message = "Please sign",
             Reminder = ReminderCadences.Weekly,
+            RequireScrollToEnd = true,
             CopyReceivers = ["copy"],
             ExpiresAt = "2026-12-03T12:00:00Z",
             Signers = [new SignerRef { Id = "signer", SignAs = "Witness", Embedded = true, Step = 1,
@@ -56,6 +57,7 @@ public sealed class ScheduledSendResourceTests
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
         body.RootElement.GetProperty("expires_at").GetString().Should().Be("2026-12-03T12:00:00Z");
+        body.RootElement.GetProperty("require_scroll_to_end").GetBoolean().Should().BeTrue();
         body.RootElement.GetProperty("reminder").GetString().Should().Be("weekly");
         body.RootElement.GetProperty("copy_receiver_ids")[0].GetString().Should().Be("copy");
         var signer = body.RootElement.GetProperty("signers")[0];

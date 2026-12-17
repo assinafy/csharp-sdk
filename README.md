@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.3.0
+dotnet add package Assinafy.Sdk --version 3.4.0
 ```
 
 ## Cliente e credenciais
@@ -36,7 +36,9 @@ Se fornecer um `HttpClient`, construa o handler com `AssinafyClient.CreatePrimar
 desativar cookies e redirecionamentos, mantenha `BaseAddress` igual a `BaseUrl` e seja o dono do
 tempo de vida do transporte. Credenciais são anexadas por requisição, nunca aos headers padrão.
 
-Respostas REST usam `{ status, message, data }`; o SDK devolve `data` tipado. OAuth usa JSON plano.
+Respostas REST usam `{ status, message, data }`; o SDK devolve `data` tipado. Token, perfil OAuth e descoberta
+usam JSON plano. A revogação aceita o envelope da API ou uma resposta vazia.
+Envie `Idempotency-Key` por operação. O SDK rejeita essa chave nos headers padrão.
 Listas paginadas retornam `PaginatedResult<T>`. Todo método aceita `CancellationToken`. O SDK não repete chamadas; somente `Documents.WaitUntilReadyAsync` trata `404`, `429` e `5xx` como transitórios.
 
 ## Fluxo completo de assinatura
@@ -105,6 +107,13 @@ Após um erro 503 nessa operação, consulte o prazo salvo antes de tentar outra
 `UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
 divergentes geram `ValidationException`). Não é transacional: recursos já criados permanecem.
 
+Para assinar em duas qualidades, repita o mesmo ID com dois valores explícitos e distintos de
+`SignerRef.SignAs` (por exemplo, `Sign` e `Witness`). Mantenha os mesmos canais, etapa e opção
+`Embedded` nas duas entradas e use ambas na estimativa. O contato recebe um convite e assina uma
+vez. Em `Collect`, atribua cada campo a uma das duas qualidades com `AssignmentEntryField.SignAs`
+e reserve ao menos um campo para cada uma. `TemplateSigner.SignAs` define a qualidade por papel
+e `EnvelopeSignerRequest.SignAs` vale também nos documentos adicionados depois.
+
 ### Campos para coleta
 
 Crie campos com `Fields.CreateAsync` e altere apenas as propriedades desejadas com `UpdateAsync`.
@@ -139,6 +148,12 @@ Confirme dados/termos com `Signers.ConfirmDataAsync`. No fluxo com OTP, valide o
 `Signers.VerifyAsync` antes de abrir o documento com `Signing.GetAsync`. Em `collect`, salve as imagens de
 assinatura e rubrica antes de assinar. Envie os valores com `Signing.SignAsync` (campos em `collect`, lista vazia em
 `virtual`). `Signing.DeclineAsync` registra a recusa. Código ausente ou vazio falha antes da rede.
+
+Para exigir rolagem até o fim, defina `RequireScrollToEnd` ao criar ou agendar o assignment.
+Na página de assinatura, use `Signing.GetWithOptionsAsync` com `ExpandRequireScrollToEnd = true`.
+Se `RequireScrollToEnd` for verdadeiro, habilite a assinatura só após a rolagem. Envie
+`scrolledToEnd: true` em `SignWithScrollAsync`, `SignMultipleWithScrollAsync` (todos os documentos)
+ou `CompleteCertificateWithScrollAsync`. Sem essa declaração, a API retorna `400 ScrollToEndRequired`.
 
 Em `SigningUrls`, o link de e-mail permite solicitar outro convite e não dá acesso ao documento.
 WhatsApp e assinatura incorporada retornam URL nula. Os eventos `signature_request_delivered`
@@ -226,6 +241,10 @@ Liste equipes com `Teams.ListAsync` (`teams:read`). Proprietários gerenciam equ
 `TeamId` nas opções do template ou do fluxo de envio. `Documents.SetTeamAsync` muda a equipe de
 um documento avulso. Para um envelope inteiro, use `Envelopes.SetTeamAsync`. Somente proprietários
 podem passar `null` para tornar os documentos visíveis a toda a workspace.
+Use `Templates.SetTeamAsync` (`templates:write`) para mover um modelo. Todos os membros da
+equipe veem o modelo, inclusive em equipes `sender`. Os próximos documentos herdam a equipe.
+`Teams.MoveAsync` inclui os modelos e devolve a contagem em `Templates`. Na listagem de modelos,
+combine `search`, `status`, `tags`, `sort`, `page` e `per-page`.
 Veja [visibilidade e permissões](README.en.md#teams-and-workspace-identity).
 
 ## Outros recursos e erros
@@ -236,8 +255,12 @@ Isso não inicia a assinatura. Leia com `Contracts.GetAsync` e envie o `updated_
 alterações. Se receber `409 ContractChanged`, leia novamente antes de decidir o que alterar.
 Use `Tags.ListExpandedAsync("in_use,documents_count,templates_count,default_for_templates_count")`
 para consultar o uso de tags. Os dois primeiros campos exigem acesso a todas as equipes.
-`Users.GetSelfAsync` informa `IsMfaEnabled` quando disponível.
-A matriz de 163 operações, payloads completos, OAuth, webhooks e as
+As contagens de modelos incluem apenas os visíveis. `Accounts.UploadLogoWithResultAsync` retorna
+tipo de mídia, versão e data de atualização. `Users.GetSelfAsync` informa `IsMfaEnabled` e `Accounts`.
+O proprietário pode exigir dois fatores nos aplicativos da Assinafy com `Accounts.UpdateAsync`
+e `RequireMfa = true`. Ative primeiro na própria conta para evitar `409 OwnerMfaRequired`.
+A política não afeta chaves de API nem tokens OAuth de terceiros.
+A matriz de 164 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,

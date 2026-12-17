@@ -111,6 +111,9 @@ public sealed class CreateEnvelopeRequest
 /// <summary>One existing signer of an envelope.</summary>
 public sealed class EnvelopeSignerRequest
 {
+    /// <summary>Capacity on every document this signer signs, including documents added later. See <see cref="SignerCapacities"/>.</summary>
+    public string? SignAs { get; set; }
+
     /// <summary>Existing workspace signer ID.</summary>
     public required string Id { get; set; }
 

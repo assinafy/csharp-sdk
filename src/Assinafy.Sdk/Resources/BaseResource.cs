@@ -334,6 +334,9 @@ public abstract class BaseResource
             if (document.RootElement.ValueKind != JsonValueKind.Object)
                 throw new JsonException("Expected a JSON response object.");
 
+            if (!requireBody && document.RootElement.TryGetProperty("status", out _))
+                return ParseEnvelope<T>(document.RootElement, response, requireData: true);
+
             return document.RootElement.Deserialize<T>(JsonOptions);
         }
         catch (JsonException ex)
@@ -456,6 +459,9 @@ public abstract class BaseResource
                 _http.DefaultRequestHeaders.Contains("Cookie"))
                 throw new ValidationException("HttpClient default headers must not contain Authorization, X-Api-Key, or Cookie. Configure credentials through AssinafyClientOptions instead.");
 
+            if (_http.DefaultRequestHeaders.Contains("Idempotency-Key"))
+                throw new ValidationException("Set Idempotency-Key per request, never on HttpClient default headers.");
+
             if (authenticate)
                 _authenticate?.Invoke(request);
             return await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -530,7 +536,8 @@ public abstract class BaseResource
 
         try
         {
-            return ParseEnvelope<T>(json, response, requireData);
+            using var document = JsonDocument.Parse(json);
+            return ParseEnvelope<T>(document.RootElement, response, requireData);
         }
         catch (JsonException ex)
         {
@@ -561,11 +568,8 @@ public abstract class BaseResource
         }
     }
 
-    private static T ParseEnvelope<T>(string json, HttpResponseMessage response, bool requireData)
+    private static T ParseEnvelope<T>(JsonElement root, HttpResponseMessage response, bool requireData)
     {
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-
         if (root.ValueKind != JsonValueKind.Object)
         {
             if (!response.IsSuccessStatusCode)

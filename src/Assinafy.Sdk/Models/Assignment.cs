@@ -340,7 +340,7 @@ public static class SignerCapacities
 /// </summary>
 public sealed class SignerRef
 {
-    /// <summary>The ID of an existing signer in the account.</summary>
+    /// <summary>Existing contact ID. Repeat the exact ID only for two distinct explicit capacities with matching channels, step and embedding. Optional for estimates.</summary>
     public string? Id { get; set; }
 
     /// <summary>Capacity from <see cref="SignerCapacities"/>, printed on the certificate page as the sender's statement. Null means Sign. Matched exactly; anything else answers 400. Fixed at assignment creation.</summary>
@@ -383,6 +383,9 @@ public sealed class AssignmentListParams
 /// <summary>Body for <c>POST /v1/documents/{documentId}/assignments</c> (create assignment / request signatures).</summary>
 public sealed class CreateAssignmentRequest
 {
+    /// <summary>Require every signer to scroll to the end before signing. Set only at assignment creation.</summary>
+    public bool? RequireScrollToEnd { get; set; }
+
     /// <summary>Maximum credits this call may spend; zero permits only free operations. The API refuses a higher cost with 409 CreditCeilingExceeded without charging.</summary>
     public decimal? MaxTotalCredits { get; set; }
 
@@ -462,6 +465,9 @@ public sealed class DisplaySettings
 /// <summary>A single field placement on a page, tying a signer to a field.</summary>
 public sealed class AssignmentEntryField
 {
+    /// <summary>For a contact signing twice, the capacity this field belongs to. Each capacity needs a field. See <see cref="SignerCapacities"/>.</summary>
+    public string? SignAs { get; set; }
+
     /// <summary>The signer responsible for filling this field.</summary>
     public required string SignerId { get; set; }
 
@@ -699,6 +705,9 @@ public sealed record WhatsAppNotificationButton
 /// <summary>Maps a signer to a template role by existing ID or email when creating a document from a template.</summary>
 public sealed class TemplateSigner
 {
+    /// <summary>Capacity for this role on the certificate page. Ignored for copy receivers. See <see cref="SignerCapacities"/>.</summary>
+    public string? SignAs { get; set; }
+
     /// <summary>The template role ID this signer fills.</summary>
     public required string RoleId { get; set; }
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.4.0] - 2026-12-17
+
+### Added
+
+- File templates under teams, read their team IDs and get template counts from bulk moves.
+- Require scrolling before signing and submit the declaration for single, batch and certificate signatures.
+- Assign two capacities to one contact and set capacities on collected fields, template roles and envelope signers.
+- Read workspace memberships, manage the member MFA policy and retrieve uploaded logo metadata.
+
+### Fixed
+
+- Assignment estimates preserve contact IDs, signing order and embedded settings for accurate pricing.
+- OAuth revocation reports errors carried in a successful HTTP response.
+- Requests reject a shared default `Idempotency-Key` to prevent reuse across operations.
+
 ## [3.3.0] - 2026-12-14
 
 ### Added

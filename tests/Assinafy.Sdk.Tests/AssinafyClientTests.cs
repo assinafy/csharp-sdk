@@ -226,6 +226,7 @@ public sealed class AssinafyClientTests
             FileName = "contract.pdf",
             WaitForReady = false,
             Reminder = ReminderCadences.Weekly,
+            RequireScrollToEnd = true,
             Signers = [new UploadAndRequestSignaturesSigner
             {
                 FullName = "Test Signer", GovernmentId = "52998224725",
@@ -248,6 +249,7 @@ public sealed class AssinafyClientTests
             .Should().Be(verificationMethod);
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString()
             .Should().Be("Witness");
+        assignmentBody.RootElement.GetProperty("require_scroll_to_end").GetBoolean().Should().BeTrue();
         assignmentBody.RootElement.GetProperty("reminder").GetString().Should().Be("weekly");
     }
 
@@ -422,6 +424,35 @@ public sealed class AssinafyClientTests
         await act.Should().ThrowAsync<ValidationException>()
             .WithMessage("*EntriesFactory*");
         handler.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task UploadAndRequestSignatures_TreatsTwoCapacitiesAsOneCertificateSigner()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers",
+            FakeHttpMessageHandler.ApiOk(new[] { new { id = "s", email = "owner@example.com", full_name = "Owner" } }));
+        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/documents", FakeHttpMessageHandler.ApiOk(new { id = "d" }));
+        handler.AddJsonResponse(HttpMethod.Post, "/documents/d/assignments", FakeHttpMessageHandler.ApiOk(new { id = "a" }));
+        using var client = Client(handler);
+        UploadAndRequestSignaturesSigner Role(string capacity) => new()
+        {
+            FullName = "Owner",
+            Email = "owner@example.com",
+            SignAs = capacity,
+            VerificationMethod = SignerChannels.DigitalCertificate,
+        };
+        var result = await client.UploadAndRequestSignaturesAsync(new()
+        {
+            FileStream = new MemoryStream([1]),
+            FileName = "agreement.pdf",
+            WaitForReady = false,
+            Signers = [Role("Party"), Role("Witness")],
+        });
+        result.SignerIds.Should().Equal("s", "s");
+        using var body = JsonDocument.Parse(handler.RequestBodies.Last());
+        body.RootElement.GetProperty("signers").EnumerateArray().Select(s => s.GetProperty("sign_as").GetString())
+            .Should().Equal("Party", "Witness");
     }
 
     [Fact]

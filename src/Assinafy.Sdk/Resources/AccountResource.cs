@@ -164,23 +164,28 @@ public sealed class AccountResource : BaseResource
         string fileName,
         string contentType = "image/png",
         string? accountId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CallContentVoidAsync($"accounts/{AccountId(accountId)}/logo", HttpMethod.Post,
+            LogoContent(imageStream, fileName, contentType), cancellationToken);
+
+    /// <summary><c>POST /accounts/{accountId}/logo</c> — upload a multipart file and return its media type, version and update time. The stream remains open.</summary>
+    public Task<AccountLogo> UploadLogoWithResultAsync(Stream imageStream, string fileName,
+        string contentType = "image/png", string? accountId = null, CancellationToken cancellationToken = default) =>
+        CallContentAsync<AccountLogo>($"accounts/{AccountId(accountId)}/logo", HttpMethod.Post,
+            LogoContent(imageStream, fileName, contentType), cancellationToken);
+
+    private static MultipartFormDataContent LogoContent(Stream imageStream, string fileName, string contentType)
     {
         ArgumentNullException.ThrowIfNull(imageStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         var mediaType = ParseContentType(contentType);
-        var id = AccountId(accountId);
 
         var content = new MultipartFormDataContent();
         var streamContent = new NonDisposingStreamContent(imageStream);
         streamContent.Headers.ContentType = mediaType;
         content.Add(streamContent, "file", fileName);
 
-        return CallContentVoidAsync(
-            $"accounts/{id}/logo",
-            HttpMethod.Post,
-            content,
-            cancellationToken: cancellationToken);
+        return content;
     }
 
     /// <summary><c>DELETE /accounts/{account_id}/logo</c> — remove the account logo image.</summary>

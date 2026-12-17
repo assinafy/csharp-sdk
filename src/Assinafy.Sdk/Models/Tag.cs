@@ -40,11 +40,11 @@ public sealed record Tag
     [JsonPropertyName("documents_count")]
     public int? DocumentsCount { get; init; }
 
-    /// <summary>Number of tagged templates, when expanded.</summary>
+    /// <summary>Number of visible tagged templates, when expanded.</summary>
     [JsonPropertyName("templates_count")]
     public int? TemplatesCount { get; init; }
 
-    /// <summary>Number of templates applying this tag to generated documents, when expanded.</summary>
+    /// <summary>Number of visible templates applying this tag to generated documents, when expanded.</summary>
     [JsonPropertyName("default_for_templates_count")]
     public int? DefaultForTemplatesCount { get; init; }
 }

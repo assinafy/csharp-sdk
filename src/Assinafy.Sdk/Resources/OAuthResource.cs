@@ -20,9 +20,8 @@ namespace Assinafy.Sdk.Resources;
 /// <see cref="ExchangeCodeAsync"/> from your server. A token is bound to the single workspace the
 /// user picked, so read that workspace's ID from <c>Accounts.ListAsync()</c> and store it beside
 /// the tokens.</para>
-/// <para>These endpoints follow the RFC body contracts rather than this API's
-/// <c>{ status, message, data }</c> envelope, and they authenticate with the application's own
-/// credentials passed per call, never with the client's configured API key.</para>
+/// <para>Token, userinfo and discovery responses use flat JSON. Revocation accepts an empty
+/// acknowledgment or the API envelope. OAuth calls never send the configured API key.</para>
 /// <para>Token and revoke requests must never be resent: a replayed code or refresh token ends
 /// the connection. Make them through a client constructed without an <see cref="HttpClient"/>,
 /// whose transport carries no retry or hedging handler; an <c>IHttpClientFactory</c> client

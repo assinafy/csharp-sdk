@@ -27,7 +27,7 @@ public sealed class TeamResource : BaseResource
         return CallAsync<Team>(TeamPath(teamId, accountId), HttpMethod.Put, request, cancellationToken);
     }
 
-    /// <summary><c>DELETE /accounts/{accountId}/teams/{teamId}</c> — delete an empty team. Returns 409 if it still holds documents or envelopes. Owners only, teams:write for OAuth.</summary>
+    /// <summary><c>DELETE /accounts/{accountId}/teams/{teamId}</c> — delete an empty team. Returns 409 if it still holds documents, envelopes or templates. Owners only, teams:write for OAuth.</summary>
     public Task<DeleteTeamResult> DeleteAsync(string teamId, string? accountId = null, CancellationToken cancellationToken = default) =>
         CallAsync<DeleteTeamResult>(TeamPath(teamId, accountId), HttpMethod.Delete, cancellationToken: cancellationToken);
 
@@ -40,7 +40,7 @@ public sealed class TeamResource : BaseResource
             cancellationToken: cancellationToken);
     }
 
-    /// <summary><c>PUT /accounts/{accountId}/teams/{teamId}/move</c> — move all documents and envelopes without changing scheduled sends. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth.</summary>
+    /// <summary><c>PUT /accounts/{accountId}/teams/{teamId}/move</c> — move all documents, envelopes and templates without changing scheduled sends. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth.</summary>
     public Task<TeamMoveResult> MoveAsync(string teamId, string? destinationTeamId,
         string? accountId = null, CancellationToken cancellationToken = default) =>
         CallAsync<TeamMoveResult>($"{TeamPath(teamId, accountId)}/move", HttpMethod.Put, TeamBody(destinationTeamId), cancellationToken);

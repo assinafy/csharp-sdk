@@ -479,6 +479,21 @@ public sealed class OAuthResourceTests
     }
 
     [Fact]
+    public async Task RevokeAsync_ChecksEnvelopeStatusEvenOnHttpSuccess()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var resource = new OAuthResource(Client(handler));
+        var request = new OAuthRevokeRequest { Token = "rt", ClientId = "client" };
+        handler.AddRawResponse(HttpMethod.Post, "/oauth/revoke", """{"status":200,"data":[]}""");
+        await resource.RevokeAsync(request);
+        handler.AddRawResponse(HttpMethod.Post, "/oauth/revoke", """{"status":403,"code":"Forbidden","data":null}""");
+        var error = await Assert.ThrowsAsync<ApiException>(() => resource.RevokeAsync(request));
+        error.StatusCode.Should().Be(403);
+        error.Code.Should().Be("Forbidden");
+        handler.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task RevokeAsync_SurfacesInvalidClient()
     {
         var handler = new FakeHttpMessageHandler();

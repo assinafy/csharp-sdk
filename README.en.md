@@ -44,7 +44,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.3.0
+dotnet add package Assinafy.Sdk --version 3.4.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -143,7 +143,7 @@ because Assinafy refuses older protocols during the handshake (a `NetworkExcepti
 status).
 
 Credentials are attached per request; the SDK never stores credentials in default headers.
-Requests reject a supplied transport with `Authorization`, `X-Api-Key`, or `Cookie` in its default
+Requests reject a supplied transport with `Authorization`, `X-Api-Key`, `Cookie` or `Idempotency-Key` in its default
 headers. Configure credentials through `AssinafyClientOptions`. The SDK adds `Accept` and `User-Agent` when absent.
 Its `Timeout` is left untouched — set it yourself.
 
@@ -477,8 +477,9 @@ Inject it as `[FromKeyedServices("AssinafyOAuth")] AssinafyClient oauth`.
 
 ## How requests and responses work
 
-**Response envelopes.** Normal JSON responses are `{ status, message, data }`; OAuth responses
-are flat JSON and download routes return bytes. The SDK unwraps normal JSON: your
+**Response envelopes.** Normal JSON responses use `{ status, message, data }`. OAuth token,
+userinfo and discovery responses use flat JSON. Revocation checks the acknowledgment envelope
+and also accepts an empty response. Downloads return bytes. For normal JSON, your
 method returns the `data` payload, already typed. A `status` of 400 or above becomes an
 `ApiException` regardless of the HTTP status line, so a "200 OK" carrying an error envelope still
 throws.
@@ -724,8 +725,7 @@ reject every other method before transport with `ValidationException.Code` set t
 assignment, so do not use `DigitalCertificate` for that template's signers.
 
 Each collect field needs a page, signer, field ID and display settings. An immediate request can
-omit `Signers` to infer contacts from fields. List a contact at most once to override defaults,
-and give every listed signer a field. Estimates and scheduled sends require explicit signers.
+omit `Signers` to infer contacts from fields. Give every listed signer a field. Estimates and scheduled sends require explicit signers.
 Set either `ExpiresAt` (ISO date or date-time) or `ExpiresAtUnixSeconds` (zero for no expiration).
 A date alone ends at 23:59 UTC. The latest allowed expiration is 2106-02-07T06:28:15Z.
 
@@ -865,6 +865,12 @@ Console.WriteLine($"{progress.Signed}/{progress.Total} ({progress.Percentage}%)"
 
 ## Templates
 
+`Templates.ListAsync` accepts `search`, comma-separated `status` and `tags` (all tag IDs must
+match), `sort` (`name` or `updated_at` with optional `-` for descending order), `page` and `per-page`.
+Statuses are New, Uploading, Uploaded, Processing, Ready and Failed. Read tag colors from
+`Tag.Color`. Both template usage counts include only templates visible to the caller.
+Pass `TemplateSigner.SignAs` for a role in both estimates and creation. Copy receivers ignore it.
+
 A template is a reusable PDF with named roles and field placements. Instantiating one produces an
 ordinary document.
 
@@ -872,13 +878,17 @@ ordinary document.
 await using var file = File.OpenRead("nda.pdf");
 var template = await client.Templates.CreateAsync(file, "nda.pdf", name: "Mutual NDA");
 
-// Pages and roles appear once processing finishes.
+// Continue after the template_processed event.
 var ready = await client.Templates.GetAsync(template.Id);
+if (ready.Status != "Ready" || ready.Pages.Count == 0)
+    throw new InvalidOperationException("The template is unavailable.");
 var pageImage = await client.Templates.DownloadPageAsync(ready.Id, ready.Pages[0].Id);
 
 var templates = await client.Templates.ListAsync(new Dictionary<string, string?>
 {
     ["search"] = "nda",
+    ["status"] = "Ready",
+    ["sort"] = "-updated_at",
 });
 
 await client.Templates.UpdateAsync(template.Id, new UpdateTemplateRequest
@@ -888,14 +898,19 @@ await client.Templates.UpdateAsync(template.Id, new UpdateTemplateRequest
     Message = "Please review and sign.",
 });
 
-// Instantiate: bind existing signers to the template's roles.
+// This template has one Signer role and one Editor field configured in the app.
+var role = ready.Roles.Single(r => r.AssignmentType == "Signer");
+TemplateSigner[] roles = [new() { RoleId = role.Id, Id = signer.Id, SignAs = SignerCapacities.Party }];
+var estimate = await client.Documents.EstimateCostFromTemplateAsync(template.Id, roles);
+if (!estimate.HasSufficientResources || estimate.TotalCredits > 0)
+    throw new InvalidOperationException(estimate.BlockingReason ?? "This send would cost credits.");
 var fromTemplate = await client.Documents.CreateFromTemplateAsync(
-    template.Id,
-    [new TemplateSigner { RoleId = ready.Roles[0].Id, Id = signer.Id }],
+    template.Id, roles,
     new CreateDocumentFromTemplateOptions
     {
         Name = "NDA — Acme",
-        ExpiresAt = "2026-12-31T23:59:59Z",
+        MaxTotalCredits = 0,
+        ExpiresAt = DateTimeOffset.UtcNow.AddDays(7).ToString("O"),
         EditorFields = [new TemplateEditorField { FieldId = fieldId, Value = "Acme Inc." }],
     });
 
@@ -971,6 +986,15 @@ new SignerRef
 }
 ```
 
+A contact can sign in two capacities on one assignment. Send the exact same contact ID twice
+with two distinct explicit `SignerRef.SignAs` values such as `SignerCapacities.Sign` and
+`SignerCapacities.Witness`. Use matching verification, notifications, step and embedding settings.
+Include both entries in the estimate so the API prices one contact. The signer receives one
+invitation, verifies once and signs once. For collect, put `SignAs` on each of that contact’s
+fields and give each capacity at least one field. Read both rows with
+`Assignments.GetSignerCapacitiesAsync`. For envelopes use one `EnvelopeSignerRequest.SignAs`
+per contact across all their documents, including later additions.
+
 Each signer takes exactly one notification method; a second entry returns 400. `Email` verification
 pairs with `Email` notification, `Whatsapp` with `Whatsapp`, and `DigitalCertificate` or
 `IdDocumentFaceMatchBasic` with either.
@@ -1013,30 +1037,43 @@ await client.Signers.ConfirmDataAsync(documentId, signerAccessCode, new ConfirmS
     HasAcceptedTerms = true,
 });
 await client.Signers.VerifyAsync(signerAccessCode, verificationCode);
-var toSign = await client.Signing.GetAsync(signerAccessCode);
-if (toSign.IsSignerAccessClosed == true || toSign.Assignment is null)
-    throw new InvalidOperationException("Signing is unavailable.");
+var toSign = await client.Signing.GetWithOptionsAsync(signerAccessCode,
+    new SigningDocumentParams { ExpandRequireScrollToEnd = true });
 
-// This example handles a virtual request or a single text field.
-if (toSign.Assignment.Method == AssignmentMethods.Virtual)
+// This page supports a virtual request or a single text field.
+async Task SubmitAsync(bool scrolledToEnd, string text)
 {
-    await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode, []);
-}
-else
-{
-    var item = toSign.Assignment.Items.Single();
-    await client.Signing.SignAsync(documentId, assignmentId, signerAccessCode,
-    [
-        new SignAssignmentValue
+    if (toSign.IsSignerAccessClosed == true || toSign.Assignment is null)
+        throw new InvalidOperationException("Signing is unavailable.");
+    if (toSign.RequireScrollToEnd == true && !scrolledToEnd)
+        throw new InvalidOperationException("Scroll to the end of the document before signing.");
+
+    List<SignAssignmentValue> values = [];
+    if (toSign.Assignment.Method == AssignmentMethods.Collect)
+    {
+        var item = toSign.Assignment.Items.Single();
+        values.Add(new SignAssignmentValue
         {
             ItemId = item.Id,
             FieldId = item.Field!.Id,
             PageId = item.Page!.Id,
-            Value = "John Doe",
-        },
-    ]);
+            Value = text,
+        });
+    }
+    await client.Signing.SignWithScrollAsync(toSign.Id, toSign.Assignment.Id, signerAccessCode,
+        values, scrolledToEnd);
 }
 ```
+
+Call `SubmitAsync` when the signer submits the form. For documents without a scroll requirement,
+`Signing.SignAsync` accepts the same values without a declaration.
+Set `RequireScrollToEnd = true` at assignment creation, including scheduled assignments or
+the upload helper. Request `ExpandRequireScrollToEnd` when reading the signing page. The flag
+is absent for closed codes. When required, enable signing only after scrolling to the end and
+use `Signing.SignWithScrollAsync` with `scrolledToEnd: true`. The same declaration applies to
+every document in `SignMultipleWithScrollAsync` and to Web PKI completion through
+`CompleteCertificateWithScrollAsync`. It records the page's declaration. Omitting it when
+required returns `400 ScrollToEndRequired` and leaves the document unsigned.
 
 Use `Signers.AcceptTermsAsync` for separate acceptance. Only call `Signers.StopRemindersAsync`
 on request. If the signer declines, call `Signing.DeclineAsync` with their reason instead of signing.
@@ -1738,16 +1775,19 @@ var uploaded = await client.Documents.UploadToTeamAsync(file, "contract.pdf", le
 var ready = await client.Documents.WaitUntilReadyAsync(uploaded.Id);
 ```
 
-For templates or the combined upload helper, set `TeamId` on the options before sending. Filing
+Move a template with `Templates.SetTeamAsync(templateId, teamId)` (`templates:write`). Every
+team member sees the template, even with `sender` visibility. Future documents inherit its team.
+An explicit `TeamId` must match that team. Existing documents stay in place. For a workspace-wide
+template or the combined upload helper, set `TeamId` on the options before sending. Filing
 at creation avoids an interval of workspace-wide access. Use `Documents.SetTeamAsync` to move a
 standalone document or `Envelopes.SetTeamAsync` for an envelope and all its documents. Only owners
 can clear the team with null. A scheduled send uses the scheduling member's own access.
 
 Owners use `Teams.CreateAsync` and `UpdateAsync` with a `TeamRequest` (name up to 64 characters
 and visibility), then `AddMembersAsync` or `RemoveMemberAsync` with workspace user IDs.
-`MoveAsync` moves all contents. `DeleteAsync` refuses a nonempty team with 409.
+`MoveAsync` returns the counts in `Documents`, `Envelopes` and `Templates`. `DeleteAsync` refuses a nonempty team with 409.
 `MoveAndDeleteAsync` moves the contents and deletes the team in one request. **A null destination
-makes all moved documents and envelopes visible to everyone in the workspace.**
+makes all moved documents, envelopes and templates visible to everyone in the workspace.**
 
 With an owner's API key, `Teams.GetCredentialReachAsync` reads access for a member's existing
 credentials. `UpdateCredentialReachAsync` takes `ApiKeyWorkspaceWide` and a map of grant IDs
@@ -1787,7 +1827,12 @@ await client.Users.UpdateNotificationPreferencesAsync(new UpdateNotificationPref
 });
 ```
 
-`Users.GetSelfAsync` returns `IsMfaEnabled` when reported. Use `OAuth.GetUserInfoAsync` for OAuth.
+`Users.GetSelfAsync` returns `IsMfaEnabled` and the user's `Accounts` when present. Use
+`OAuth.GetUserInfoAsync` for OAuth. An owner can set `UpdateAccountRequest.RequireMfa` with
+`Accounts.UpdateAsync` to require two-factor authentication in Assinafy apps. Enable it on the
+owner's account first to avoid `409 OwnerMfaRequired`. API keys and third-party OAuth tokens are
+unaffected. Use `Accounts.UploadLogoWithResultAsync` to read `MimeType`, `Version` and `UpdatedAt`
+from a logo upload.
 
 `NotificationSenderType` decides whether signers see the individual user or the workspace as the
 sender. Statistics are available per account and summed across every account the user belongs to:
@@ -1944,7 +1989,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 163 production operations with request and response payloads, error bodies,
+  signature, and all 164 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

@@ -118,10 +118,10 @@ public sealed class AssignmentResourceTests
         });
 
         body["method"].Should().Be("virtual");
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers.Should().HaveCount(2);
-        signers[0]["id"].Should().Be("a");
-        signers[1]["id"].Should().Be("b");
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers.GetArrayLength().Should().Be(2);
+        signers[0].GetProperty("id").GetString().Should().Be("a");
+        signers[1].GetProperty("id").GetString().Should().Be("b");
     }
 
     [Fact]
@@ -132,8 +132,8 @@ public sealed class AssignmentResourceTests
             SignerIds = ["a"],
         });
 
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers[0]["id"].Should().Be("a");
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers[0].GetProperty("id").GetString().Should().Be("a");
     }
 
     [Theory]
@@ -148,7 +148,7 @@ public sealed class AssignmentResourceTests
 
         var payload = estimate ? AssignmentResource.BuildEstimatePayload(request) : AssignmentResource.BuildPayload(request);
 
-        var signer = JsonSerializer.SerializeToElement(payload).GetProperty("signers")[0];
+        var signer = JsonSerializer.SerializeToElement(payload, BaseResource.JsonOptions).GetProperty("signers")[0];
         signer.GetProperty("notification_methods").GetArrayLength().Should().Be(0);
     }
 
@@ -159,17 +159,20 @@ public sealed class AssignmentResourceTests
         {
             Signers =
             [
-                new SignerRef { Id = "ignored", VerificationMethod = "Whatsapp", Step = 1 },
+                new SignerRef { Id = "a", VerificationMethod = "Whatsapp", Step = 1, Embedded = false },
                 new SignerRef(),
             ],
             Message = "ignored",
         });
 
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers[0]["verification_method"].Should().Be("Whatsapp");
-        signers[0].Should().NotContainKeys("id", "step");
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers[0].GetProperty("verification_method").GetString().Should().Be("Whatsapp");
+        signers[0].GetProperty("id").GetString().Should().Be("a");
+        signers[0].GetProperty("step").GetInt32().Should().Be(1);
+        signers[0].GetProperty("embedded").GetBoolean().Should().Be(false);
+        signers[1].EnumerateObject().Should().BeEmpty();
         body.Should().NotContainKey("message");
-        signers.Should().HaveCount(2);
+        signers.GetArrayLength().Should().Be(2);
     }
 
     [Fact]
@@ -187,8 +190,8 @@ public sealed class AssignmentResourceTests
         });
 
         // collect is priced per signer too, so the channels must reach the API.
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers[0]["verification_method"].Should().Be("Email");
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers[0].GetProperty("verification_method").GetString().Should().Be("Email");
         body.Should().ContainKey("entries");
     }
 
@@ -432,5 +435,51 @@ public sealed class AssignmentResourceTests
 
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
         body.RootElement.GetProperty("expires_at").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Theory]
+    [InlineData("a", null, false)]
+    [InlineData("a", "Witness", false)]
+    [InlineData("a", "Sign", true)]
+    [InlineData("A", "Sign", false)]
+    [InlineData("a ", "Sign", false)]
+    public void RepeatedContact_RequiresExactIdDistinctCapacitiesAndMatchingSettings(string id, string? role, bool embedded)
+    {
+        Assert.Throws<ValidationException>(() => AssignmentResource.BuildPayload(new()
+        {
+            Signers = [new() { Id = "a", SignAs = "Witness" }, new() { Id = id, SignAs = role, Embedded = embedded }],
+        }));
+    }
+
+    [Fact]
+    public async Task Collect_EachCapacityOwnsFields()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/documents/doc/assignments";
+        handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(new { id = "a" }));
+        var resource = CreateResource(handler);
+        AssignmentEntryField Field(string capacity) => new()
+        {
+            SignerId = "s",
+            SignAs = capacity,
+            FieldId = "f",
+            DisplaySettings = new() { Left = 1, Top = 1, Width = 100, Height = 20, FontSize = 12 },
+        };
+        var fields = new[] { Field("Sign"), Field("Witness") };
+        var request = new CreateAssignmentRequest
+        {
+            Method = AssignmentMethods.Collect,
+            Signers = [new() { Id = "s", SignAs = "Sign" }, new() { Id = "s", SignAs = "Witness", VerificationMethod = "Email" }],
+            Entries = [new() { PageId = "p", Fields = fields }],
+        };
+        await resource.CreateAsync("doc", request);
+        fields[1].SignAs = "Party";
+        await Assert.ThrowsAsync<ValidationException>(() => resource.CreateAsync("doc", request));
+        fields[1].SignAs = "Sign";
+        await Assert.ThrowsAsync<ValidationException>(() => resource.CreateAsync("doc", request));
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.GetProperty("entries")[0].GetProperty("fields").EnumerateArray()
+            .Select(f => f.GetProperty("sign_as").GetString()).Should().Equal("Sign", "Witness");
     }
 }

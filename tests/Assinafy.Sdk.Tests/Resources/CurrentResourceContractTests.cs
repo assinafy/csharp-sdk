@@ -142,10 +142,10 @@ public sealed class CurrentResourceContractTests
         await resource.EstimateCostFromTemplateAsync("template", [new TemplateSigner
         {
             RoleId = "role", Id = "signer", Email = "signer@example.com", Name = "Signer",
-            WhatsAppPhoneNumber = "+5511999990001", Step = 1,
+            WhatsAppPhoneNumber = "+5511999990001", Step = 1, SignAs = "Party",
         }]);
 
-        handler.RequestBodies.Single().Should().Be("""{"signers":[{"role_id":"role"}]}""");
+        handler.RequestBodies.Single().Should().Be("""{"signers":[{"role_id":"role","sign_as":"Party"}]}""");
     }
 
     [Fact]

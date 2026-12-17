@@ -18,6 +18,10 @@ public static class AccountNotificationSenderTypes
 /// </summary>
 public sealed record Account
 {
+    /// <summary>Whether members need two-factor authentication in Assinafy apps. API keys and third-party OAuth tokens are unaffected.</summary>
+    [JsonPropertyName("require_mfa")]
+    public bool? RequireMfa { get; init; }
+
     /// <summary>Resource type discriminator; <c>account</c> for workspace accounts.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
@@ -111,9 +115,28 @@ public sealed class CreateAccountRequest
 /// </summary>
 public sealed class UpdateAccountRequest
 {
+    /// <summary>Owner-only member login policy. Enabling requires MFA on the owner's account (409 OwnerMfaRequired). Null leaves it unchanged.</summary>
+    public bool? RequireMfa { get; set; }
+
     /// <summary>New workspace display name, or <see langword="null"/> to leave unchanged.</summary>
     public string? Name { get; set; }
 
     /// <summary>New notification sender type (<c>User</c> or <c>Account</c>), or <see langword="null"/> to leave unchanged.</summary>
     public string? NotificationSenderType { get; set; }
+}
+
+/// <summary>Stored logo metadata returned by POST /accounts/{accountId}/logo.</summary>
+public sealed record AccountLogo
+{
+    /// <summary>Stored file's media type, when known.</summary>
+    [JsonPropertyName("mime_type")]
+    public string? MimeType { get; init; }
+
+    /// <summary>Stored file version.</summary>
+    [JsonPropertyName("version")]
+    public long Version { get; init; }
+
+    /// <summary>Last replacement time in ISO 8601 format.</summary>
+    [JsonPropertyName("updated_at")]
+    public string? UpdatedAt { get; init; }
 }

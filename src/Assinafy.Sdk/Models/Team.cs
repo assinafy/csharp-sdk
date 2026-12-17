@@ -47,6 +47,10 @@ public sealed class TeamRequest
 /// <summary>Number of items moved out of a team.</summary>
 public sealed record TeamMoveResult
 {
+    /// <summary>Number of templates moved to the destination.</summary>
+    [JsonPropertyName("templates")]
+    public int Templates { get; init; }
+
     /// <summary>Documents moved.</summary>
     [JsonPropertyName("documents")]
     public int Documents { get; init; }

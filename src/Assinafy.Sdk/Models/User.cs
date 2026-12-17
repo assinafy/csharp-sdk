@@ -123,6 +123,10 @@ public sealed class UpdateNotificationPreferencesRequest
 /// <summary>The authenticated user returned by <c>GET /users/self</c>.</summary>
 public sealed record UserProfile
 {
+    /// <summary>Workspace memberships returned alongside the user, empty for a profile-only response.</summary>
+    [JsonPropertyName("accounts")]
+    public IReadOnlyList<Account> Accounts { get; init; } = [];
+
     /// <summary>Preferred message language, or null until chosen.</summary>
     [JsonPropertyName("language")]
     public string? Language { get; init; }

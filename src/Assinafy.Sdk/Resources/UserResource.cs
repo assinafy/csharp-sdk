@@ -16,7 +16,7 @@ public sealed class UserResource : BaseResource
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authenticated user's profile.</returns>
     /// <remarks>
-    /// The envelope data is the user object; the older <c>{ user, accounts }</c> data shape is also accepted.
+    /// Returns the profile and workspace memberships from <c>{ user, accounts }</c>. A direct user object is also accepted.
     /// </remarks>
     public async Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)
     {
@@ -25,13 +25,11 @@ public sealed class UserResource : BaseResource
             HttpMethod.Get,
             cancellationToken: cancellationToken).ConfigureAwait(false);
 
-        var userData = data.ValueKind == JsonValueKind.Object &&
-                       data.TryGetProperty("user", out var legacyUser)
-            ? legacyUser
-            : data;
-
         try
         {
+            var userData = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("user", out var profile)
+                ? profile
+                : data;
             if (userData.ValueKind != JsonValueKind.Object)
                 throw new JsonException("The user payload is not a JSON object.");
 
@@ -39,7 +37,9 @@ public sealed class UserResource : BaseResource
             if (user is null || string.IsNullOrWhiteSpace(user.Id))
                 throw new JsonException("The user payload is missing its required id.");
 
-            return user;
+            return data.TryGetProperty("accounts", out var accounts)
+                ? user with { Accounts = accounts.Deserialize<IReadOnlyList<Account>>(JsonOptions) ?? [] }
+                : user;
         }
         catch (JsonException ex)
         {

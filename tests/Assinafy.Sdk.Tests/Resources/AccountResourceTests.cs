@@ -231,4 +231,31 @@ public sealed class AccountResourceTests
         handler.Requests.Should().Contain(r =>
             r.Method == HttpMethod.Delete && r.RequestUri!.AbsolutePath.EndsWith("/accounts/acc/logo"));
     }
+
+    [Fact]
+    public async Task Update_PreservesExplicitFalseForMemberLoginPolicy()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/accounts/acc";
+        handler.AddJsonResponse(HttpMethod.Put, path, FakeHttpMessageHandler.ApiOk(new { id = "acc", require_mfa = false }));
+        var result = await CreateResource(handler).UpdateAsync(new() { RequireMfa = false });
+        result.RequireMfa.Should().BeFalse();
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        handler.RequestBodies.Single().Should().Be("""{"require_mfa":false}""");
+    }
+
+    [Fact]
+    public async Task UploadLogoWithResult_ReturnsFileVersion()
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/accounts/acc/logo";
+        handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(new { mime_type = "image/png", version = 3100000000L, updated_at = (string?)null }));
+        using var stream = new MemoryStream([1, 2]);
+        var logo = await CreateResource(handler).UploadLogoWithResultAsync(stream, "file.png");
+        logo.MimeType.Should().Be("image/png");
+        logo.Version.Should().Be(3100000000L);
+        handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        handler.RequestBodies.Single().Should().Contain("file.png");
+        stream.CanRead.Should().BeTrue();
+    }
 }

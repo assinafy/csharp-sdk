@@ -498,6 +498,7 @@ public sealed class DocumentResource : BaseResource
 
             AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
             var payload = new Dictionary<string, object?> { ["role_id"] = signer.RoleId };
+            if (signer.SignAs is not null) payload["sign_as"] = signer.SignAs;
             if (!estimate)
             {
                 if (string.IsNullOrWhiteSpace(signer.Id))

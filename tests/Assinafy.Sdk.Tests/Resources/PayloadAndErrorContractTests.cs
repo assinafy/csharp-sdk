@@ -26,9 +26,9 @@ public sealed class PayloadAndErrorContractTests
         var body = AssignmentResource.BuildPayload(new CreateAssignmentRequest { SignerIds = ["a", "b"] });
 
         body.ContainsKey("signer_ids").Should().BeFalse();
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers.Should().HaveCount(2);
-        signers[0]["id"].Should().Be("a");
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers.GetArrayLength().Should().Be(2);
+        signers[0].GetProperty("id").GetString().Should().Be("a");
     }
 
     [Fact]
@@ -39,9 +39,9 @@ public sealed class PayloadAndErrorContractTests
             Signers = [new SignerRef { Id = "a", Step = 1 }, new SignerRef { Id = "b", Step = 2 }],
         });
 
-        var signers = (List<Dictionary<string, object?>>)body["signers"]!;
-        signers[0]["step"].Should().Be(1);
-        signers[1]["step"].Should().Be(2);
+        var signers = JsonSerializer.SerializeToElement(body["signers"], BaseResource.JsonOptions);
+        signers[0].GetProperty("step").GetInt32().Should().Be(1);
+        signers[1].GetProperty("step").GetInt32().Should().Be(2);
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public sealed class PayloadAndErrorContractTests
         var resource = new DocumentResource(Client(handler), "acc");
         await resource.CreateFromTemplateAsync(
             "tmpl-1",
-            [new TemplateSigner { RoleId = "role-1", Id = "s1", Step = 1 }],
+            [new TemplateSigner { RoleId = "role-1", Id = "s1", Step = 1, SignAs = "Witness" }],
             new CreateDocumentFromTemplateOptions
             {
                 Name = "Contract",
@@ -146,6 +146,7 @@ public sealed class PayloadAndErrorContractTests
 
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0)).RootElement;
         var signer = body.GetProperty("signers")[0];
+        signer.GetProperty("sign_as").GetString().Should().Be("Witness");
         signer.GetProperty("role_id").GetString().Should().Be("role-1");
         signer.GetProperty("id").GetString().Should().Be("s1");
         signer.GetProperty("step").GetInt32().Should().Be(1);

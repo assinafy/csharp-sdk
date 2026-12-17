@@ -69,7 +69,7 @@ public sealed class SigningResource : BaseResource
         CancellationToken cancellationToken = default) =>
         GetWithOptionsAsync(signerAccessCode, new SigningDocumentParams { HasAcceptedTerms = hasAcceptedTerms }, cancellationToken);
 
-    /// <summary><c>GET /sign</c> — load a signer's document with optional envelope expansion or navigation.</summary>
+    /// <summary><c>GET /sign</c> — load a signer's document with optional scroll requirement, envelope expansion or navigation.</summary>
     /// <remarks>
     /// Marks the document as viewed. The assignment carries only this signer's items. Returns 409 <c>DocumentNotReady</c>
     /// while the document is being prepared (retry with backoff) and 409 <c>DocumentClosed</c> once it was declined,
@@ -81,7 +81,7 @@ public sealed class SigningResource : BaseResource
     /// <see cref="DocumentDetails.IsSignerAccessClosed"/> true. The SDK does not retry.
     /// </remarks>
     /// <param name="signerAccessCode">Required signer credential; workspace credentials are never sent.</param>
-    /// <param name="parameters">Terms flag, envelope expansion, and optional envelope document to open.</param>
+    /// <param name="parameters">Terms flag, scroll and envelope expansions, and optional envelope document to open.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document and the current signer's state.</returns>
     public Task<DocumentDetails> GetWithOptionsAsync(string signerAccessCode, SigningDocumentParams parameters, CancellationToken cancellationToken = default)
@@ -89,7 +89,10 @@ public sealed class SigningResource : BaseResource
         ArgumentNullException.ThrowIfNull(parameters);
         var query = AccessCodeQuery(RequireId(signerAccessCode, "Signer access code"));
         if (parameters.HasAcceptedTerms.HasValue) query["has_accepted_terms"] = parameters.HasAcceptedTerms.Value ? "true" : "false";
-        if (parameters.ExpandEnvelope) query["expand"] = "envelope";
+        if (parameters.ExpandRequireScrollToEnd)
+            query["expand"] = parameters.ExpandEnvelope ? "envelope,require_scroll_to_end" : "require_scroll_to_end";
+        else if (parameters.ExpandEnvelope)
+            query["expand"] = "envelope";
         if (parameters.DocumentId is not null) query["document_id"] = RequireId(parameters.DocumentId, "Document ID");
         return CallAsync<DocumentDetails>(AppendQueryString("sign", query), HttpMethod.Get,
             cancellationToken: cancellationToken, authenticate: false);
@@ -141,7 +144,7 @@ public sealed class SigningResource : BaseResource
             HttpMethod.Post, documentId is null ? null : new { document_id = documentId }, cancellationToken: cancellationToken, authenticate: false);
     }
 
-    /// <summary><c>GET /signers/downloads/{token}[/pades]</c> — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed.</summary>
+    /// <summary><c>GET /signers/downloads/{token}</c> or <c>GET /signers/downloads/{token}/pades</c> — download a certified copy using its sent-link token. Expired or unknown tokens return 302, surfaced as an API exception; no redirect is followed.</summary>
     /// <param name="token">The 64 lowercase hexadecimal characters from a completion or resend link. Never log the token.</param>
     /// <param name="pades">Request the PAdES version; 404 when the document has none.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -201,6 +204,16 @@ public sealed class SigningResource : BaseResource
         string assignmentId,
         string signerAccessCode,
         IReadOnlyList<SignAssignmentValue> values,
+        CancellationToken cancellationToken = default) =>
+        SignWithScrollAsync(documentId, assignmentId, signerAccessCode, values, false, cancellationToken);
+
+    /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}</c> — sign the document. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration.</summary>
+    public Task SignWithScrollAsync(
+        string documentId,
+        string assignmentId,
+        string signerAccessCode,
+        IReadOnlyList<SignAssignmentValue> values,
+        bool scrolledToEnd,
         CancellationToken cancellationToken = default)
     {
         var document = PathSegment(documentId, "Document ID");
@@ -210,7 +223,7 @@ public sealed class SigningResource : BaseResource
 
         var path = AppendQueryString(
             $"documents/{document}/assignments/{assignment}",
-            AccessCodeQuery(code));
+            SigningQuery(code, scrolledToEnd));
 
         return CallVoidAsync(
             path,
@@ -256,11 +269,19 @@ public sealed class SigningResource : BaseResource
     public Task<CertificateCompleteResult> CompleteCertificateAsync(
         string signerAccessCode,
         string token,
+        CancellationToken cancellationToken = default) =>
+        CompleteCertificateWithScrollAsync(signerAccessCode, token, false, cancellationToken);
+
+    /// <summary><c>POST /signers/certificate/complete</c> — complete the signed Web PKI token. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration.</summary>
+    public Task<CertificateCompleteResult> CompleteCertificateWithScrollAsync(
+        string signerAccessCode,
+        string token,
+        bool scrolledToEnd,
         CancellationToken cancellationToken = default)
     {
         var code = RequireId(signerAccessCode, "Signer access code");
         var signedToken = RequireId(token, "Certificate token");
-        var path = AppendQueryString("signers/certificate/complete", AccessCodeQuery(code));
+        var path = AppendQueryString("signers/certificate/complete", SigningQuery(code, scrolledToEnd));
 
         return CallAsync<CertificateCompleteResult>(
             path,
@@ -422,6 +443,14 @@ public sealed class SigningResource : BaseResource
     public Task SignMultipleAsync(
         string signerAccessCode,
         IReadOnlyList<string> documentIds,
+        CancellationToken cancellationToken = default) =>
+        SignMultipleWithScrollAsync(signerAccessCode, documentIds, false, cancellationToken);
+
+    /// <summary><c>PUT /signers/documents/sign-multiple</c> — sign multiple virtual documents. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration.</summary>
+    public Task SignMultipleWithScrollAsync(
+        string signerAccessCode,
+        IReadOnlyList<string> documentIds,
+        bool scrolledToEnd,
         CancellationToken cancellationToken = default)
     {
         var code = RequireId(signerAccessCode, "Signer access code");
@@ -431,7 +460,7 @@ public sealed class SigningResource : BaseResource
 
         var path = AppendQueryString(
             "signers/documents/sign-multiple",
-            AccessCodeQuery(code));
+            SigningQuery(code, scrolledToEnd));
 
         return CallVoidAsync(
             path,
@@ -523,6 +552,13 @@ public sealed class SigningResource : BaseResource
         if (parameters.Page.HasValue) query["page"] = parameters.Page.Value.ToString();
         if (parameters.PerPage.HasValue) query["per-page"] = parameters.PerPage.Value.ToString();
 
+        return query;
+    }
+
+    private static Dictionary<string, string?> SigningQuery(string code, bool scrolledToEnd)
+    {
+        var query = AccessCodeQuery(code);
+        if (scrolledToEnd) query["scrolled_to_end"] = "true";
         return query;
     }
 }

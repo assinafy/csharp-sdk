@@ -151,9 +151,12 @@ public static class SignatureImageTypes
     public const string Initial = "initial";
 }
 
-/// <summary>Optional envelope navigation and terms flag for the signer-facing document read.</summary>
+/// <summary>Optional scroll requirement, envelope navigation and terms flag for the signer-facing document read.</summary>
 public sealed class SigningDocumentParams
 {
+    /// <summary>Request the scroll requirement while the signer code is open.</summary>
+    public bool ExpandRequireScrollToEnd { get; set; }
+
     /// <summary>Record terms acceptance. Certificate signing still requires data confirmation first.</summary>
     public bool? HasAcceptedTerms { get; set; }
 

@@ -54,8 +54,8 @@ public sealed class TemplateResource : BaseResource
         return result;
     }
 
-    /// <summary><c>GET /accounts/{account_id}/templates</c> — list templates in a workspace with optional <c>search</c>, <c>page</c>, and <c>per-page</c> filters.</summary>
-    /// <param name="queryParams">Optional <c>search</c>, <c>page</c>, and <c>per-page</c> query filters.</param>
+    /// <summary><c>GET /accounts/{account_id}/templates</c> — list templates in a workspace by search, status, tags, sort and pagination.</summary>
+    /// <param name="queryParams">Optional search, comma-separated status or tags (all must match), sort by name or updated_at with optional descending prefix -, page and per-page.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of templates.</returns>
@@ -153,4 +153,10 @@ public sealed class TemplateResource : BaseResource
             HttpMethod.Get,
             cancellationToken);
     }
+
+    /// <summary><c>PUT /accounts/{accountId}/templates/{templateId}/team</c> — file a template under a team. Owners may pass null for workspace-wide access. Existing documents stay in place. Requires templates:write for OAuth.</summary>
+    public Task<TemplateDetails> SetTeamAsync(string templateId, string? teamId, string? accountId = null,
+        CancellationToken cancellationToken = default) =>
+        CallAsync<TemplateDetails>($"accounts/{AccountId(accountId)}/templates/{PathSegment(templateId, "Template ID")}/team",
+            HttpMethod.Put, TeamResource.TeamBody(teamId), cancellationToken);
 }

@@ -358,4 +358,37 @@ public sealed class SigningResourceTests
         handler.Requests.Should().HaveCount(2).And.OnlyContain(r =>
             !r.Headers.Contains("X-Api-Key") && r.RequestUri!.Query.Contains("signer-access-code=access"));
     }
+
+    [Fact]
+    public async Task ScrollDeclaration_IsExplicitAndScopedToSigning()
+    {
+        var handler = new FakeHttpMessageHandler();
+        var resource = CreateResourceWithWorkspaceKey(handler);
+        const string query = "?signer-access-code=a%26b";
+        const string declared = query + "&scrolled_to_end=true";
+        handler.AddJsonResponse(HttpMethod.Get, "/sign", FakeHttpMessageHandler.ApiOk(new { require_scroll_to_end = true }));
+        handler.AddJsonResponse(HttpMethod.Post, "/assignments/a", FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+        handler.AddJsonResponse(HttpMethod.Put, "/sign-multiple", FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
+        handler.AddJsonResponse(HttpMethod.Post, "/certificate/complete", FakeHttpMessageHandler.ApiOk(new { signerName = "Signer" }));
+
+        var document = await resource.GetWithOptionsAsync("a&b", new() { ExpandEnvelope = true, ExpandRequireScrollToEnd = true });
+        document.RequireScrollToEnd.Should().BeTrue();
+        await resource.SignWithScrollAsync("d", "a", "a&b", [], true);
+        await resource.SignMultipleWithScrollAsync("a&b", ["d"], true);
+        await resource.CompleteCertificateWithScrollAsync("a&b", "signed", true);
+        await resource.SignWithScrollAsync("d", "a", "a&b", [], false);
+        handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(
+            "/v1/sign" + query + "&expand=envelope%2Crequire_scroll_to_end",
+            "/v1/documents/d/assignments/a" + declared,
+            "/v1/signers/documents/sign-multiple" + declared,
+            "/v1/signers/certificate/complete" + declared,
+            "/v1/documents/d/assignments/a" + query);
+        handler.Requests.Should().OnlyContain(r => !r.Headers.Contains("X-Api-Key"));
+        handler.RequestBodies[1].Should().Be("[]");
+        handler.RequestBodies[2].Should().Be("""{"document_ids":["d"]}""");
+        using var certificate = JsonDocument.Parse(handler.RequestBodies[3]);
+        certificate.RootElement.GetProperty("signer-access-code").GetString().Should().Be("a&b");
+        certificate.RootElement.GetProperty("token").GetString().Should().Be("signed");
+        certificate.RootElement.TryGetProperty("scrolled_to_end", out _).Should().BeFalse();
+    }
 }

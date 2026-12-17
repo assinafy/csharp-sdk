@@ -26,7 +26,7 @@ public sealed class EnvelopeResourceTests
     {
         Name = "Agreement",
         Reminder = ReminderCadences.Daily,
-        Signers = [new() { Id = "signer", VerificationMethod = SignerChannels.Email, NotificationMethods = ["Email"], Embedded = true }],
+        Signers = [new() { Id = "signer", SignAs = "Party", VerificationMethod = SignerChannels.Email, NotificationMethods = ["Email"], Embedded = true }],
         Documents = [new() { Id = "doc", SignerIds = ["signer"], Method = "virtual", ExpiresAt = "2026-12-31T23:59:59Z", CopyReceiverIds = ["copy"] }],
         MaxTotalCredits = 0,
     };
@@ -57,6 +57,7 @@ public sealed class EnvelopeResourceTests
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
         body.RootElement.GetProperty("reminder").GetString().Should().Be("daily");
         body.RootElement.GetProperty("max_total_credits").GetDecimal().Should().Be(0);
+        body.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString().Should().Be("Party");
         body.RootElement.GetProperty("signers")[0].GetProperty("embedded").GetBoolean().Should().BeTrue();
         body.RootElement.GetProperty("signers")[0].TryGetProperty("step", out _).Should().BeFalse();
         body.RootElement.GetProperty("documents")[0].GetProperty("signer_ids")[0].GetString().Should().Be("signer");
@@ -237,7 +238,12 @@ public sealed class EnvelopeResourceTests
         var request = Request();
         request.MaxTotalCredits = -1;
         await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
-        request = Request(); request.Signers = [];
+        request = Request();
+        request.Signers = [new() { Id = " " }];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
+        request.Signers = [new() { Id = "s", SignAs = "Sign" }, new() { Id = "S", SignAs = "Witness" }];
+        await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
+        request.Signers = [];
         await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));
         request = Request(); request.Documents = [new() { Id = "doc", SignerIds = [" "] }];
         await Assert.ThrowsAsync<ValidationException>(() => client.Envelopes.CreateAsync(request));

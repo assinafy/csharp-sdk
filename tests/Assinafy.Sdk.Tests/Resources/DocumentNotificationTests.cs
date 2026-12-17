@@ -63,16 +63,24 @@ public sealed class DocumentNotificationTests
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Post, "/assignments", FakeHttpMessageHandler.ApiOk(new { id = "assignment" }));
         using var client = new AssinafyClient(new AssinafyClientOptions(), FakeHttpMessageHandler.CreateClient(handler));
-        var request = new CreateAssignmentRequest { Signers = [new SignerRef { Id = "s1", SignAs = "Witness" }] };
+        var request = new CreateAssignmentRequest
+        {
+            RequireScrollToEnd = true,
+            Signers = [new() { Id = "s1", SignAs = "Witness" }, new() { Id = "s1", SignAs = "Sign" }],
+        };
         await client.Assignments.CreateAsync("doc", request);
         await client.Assignments.EstimateCostAsync("doc", request);
         foreach (var json in handler.RequestBodies)
         {
             using var body = JsonDocument.Parse(json);
-            body.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString().Should().Be("Witness");
+            var signers = body.RootElement.GetProperty("signers").EnumerateArray();
+            signers.Select(s => s.GetProperty("sign_as").GetString()).Should().Equal("Witness", "Sign");
+            signers.Select(s => s.GetProperty("id").GetString()).Should().Equal("s1", "s1");
         }
+        using var creation = JsonDocument.Parse(handler.RequestBodies[0]);
+        creation.RootElement.GetProperty("require_scroll_to_end").GetBoolean().Should().BeTrue();
         using var estimate = JsonDocument.Parse(handler.RequestBodies[1]);
-        estimate.RootElement.GetProperty("signers")[0].TryGetProperty("id", out _).Should().BeFalse();
+        estimate.RootElement.TryGetProperty("require_scroll_to_end", out _).Should().BeFalse();
     }
 
     [Fact]

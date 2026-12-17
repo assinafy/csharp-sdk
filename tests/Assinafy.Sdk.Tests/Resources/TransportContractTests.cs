@@ -13,7 +13,8 @@ public sealed class TransportContractTests
     [InlineData("X-Api-Key", "workspace-key")]
     [InlineData("Authorization", "Bearer workspace-token")]
     [InlineData("Cookie", "session=workspace-session")]
-    public async Task SignerRequests_RejectInheritedCredentialsBeforeSending(string name, string value)
+    [InlineData("Idempotency-Key", "shared")]
+    public async Task SignerRequests_RejectInheritedRequestHeadersBeforeSending(string name, string value)
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Get, "/sign", FakeHttpMessageHandler.ApiOk(new { id = "doc" }));

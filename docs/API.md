@@ -5,17 +5,17 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `3f668fa00cd4dc6b7e59ac7b2ff9f4c2a1b58843f7bcd2d7ff875e0d5c4ecab6`
+- Snapshot SHA-256: `dc00cb193b4cc25bbdf41b004c5fead170509d96639567aba6f6ffa27b401d65`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 163 documented production operations across 124 paths, 68 component schemas, and 37 webhook event payloads.
+- API surface: 164 documented production operations across 125 paths, 69 component schemas, and 37 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
 Every request must use HTTPS with TLS 1.2 or higher. TLS 1.0 and 1.1 are rejected during the handshake, so they fail as a connection error (`NetworkException`), never as an HTTP status.
 
-Requests are rate-limited per minute: per user when authenticated, per IP address otherwise, with tighter limits on a few sensitive routes (payments, coupons, MFA, OAuth). Limited responses carry `X-Rate-Limit-Limit`, `X-Rate-Limit-Remaining`, and `X-Rate-Limit-Reset` (seconds until the window resets); past the limit the API answers `429 Too Many Requests` with `Retry-After` (seconds). The SDK does not retry; `ApiException` exposes `RateLimitLimit`, `RateLimitRemaining`, `RateLimitReset`, and `RetryAfter`.
+Requests are rate-limited per minute: per user for authenticated requests, per signer request with an additional shared IP limit on signer routes, and per IP address otherwise, with tighter limits on a few sensitive routes (payments, coupons, MFA, OAuth). Limited responses carry `X-Rate-Limit-Limit`, `X-Rate-Limit-Remaining`, and `X-Rate-Limit-Reset` (seconds until the window resets); past the limit the API answers `429 Too Many Requests` with `Retry-After` (seconds). The SDK does not retry; `ApiException` exposes `RateLimitLimit`, `RateLimitRemaining`, `RateLimitReset`, and `RetryAfter`.
 
-The four OAuth routes are the deliberate exception to the envelope: they implement the RFC 6749 §5.1/§5.2, OpenID Connect §5.3.2, and RFC 9728 body contracts as flat JSON objects, because no standard OAuth client library would look for `access_token` or `error` nested inside a `data` key. `/.well-known/oauth-protected-resource` is additionally served at the API host root, outside the `/v1` base path, per RFC 8615.
+OAuth token, userinfo and discovery endpoints use flat JSON. Revocation can acknowledge success with a REST envelope containing an empty array or an empty body. OAuth errors carry `error` and `error_description`. The protected-resource metadata route is at the host root outside `/v1`.
 
 ## Official integration guidance
 
@@ -952,7 +952,7 @@ Deleting the workspace cancels its pending documents, envelopes' included, and b
 
 ### Teams
 
-Which members of a workspace see which documents and envelopes. One filed under a team is seen by its members (for a `sender` team, each by its sender only), by owners and by the member who created it; one with no team is seen by everyone in the workspace, as before. A document or envelope a member does not see answers `404` to them, and lists leave it out (with its assignments, scheduled sends and contract terms). Owners manage teams, and decide which API keys and OAuth grants see every team. On the plans that include Teams; others answer `403` with code `PlanRestricted` to creating or changing a team, adding members and filing under one, and a workspace that loses the feature keeps its teams enforced, for its owners to unwind.
+Which members of a workspace see which documents, envelopes and templates. One filed under a team is seen by its members (for a `sender` team, each by its sender only), by owners and by the member who created it; one with no team is seen by everyone in the workspace, as before. A document, envelope or template a member does not see answers `404` to them, and lists leave it out (with its assignments, scheduled sends and contract terms). A template filed under a team is seen by all its members, whatever the team's visibility, and a document sent from it goes under that team. Owners manage teams, and decide which API keys and OAuth grants see every team. On the plans that include Teams; others answer `403` with code `PlanRestricted` to creating or changing a team, adding members and filing under one, and a workspace that loses the feature keeps its teams enforced, for its owners to unwind.
 
 ### Contracts
 
@@ -1258,6 +1258,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | AccountResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync(DocumentStatsParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/stats — retrieve the account's document KPI series. |
 | AccountResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/logo — download the account logo image binary. Throws 404 when no logo is set. |
 | AccountResource | `UploadLogoAsync` | `Task UploadLogoAsync(Stream imageStream, string fileName, string contentType = "image/png", string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/logo — upload or replace the account logo image (multipart file field). |
+| AccountResource | `UploadLogoWithResultAsync` | `Task<AccountLogo> UploadLogoWithResultAsync(Stream imageStream, string fileName, string contentType = "image/png", string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/logo — upload a multipart file and return its media type, version and update time. The stream remains open. |
 | AccountResource | `DeleteLogoAsync` | `Task DeleteLogoAsync(string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/logo — remove the account logo image. |
 | AccountResource | `GetWithSigningFeaturesAsync` | `Task<Account> GetWithSigningFeaturesAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}?expand=signing_features — read the workspace and the signing features its plan allows. |
 | AccountResource | `GetUsageAsync` | `Task<AccountUsage> GetUsageAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/usage — read plan and allowance balances, without prices or payments. Third-party OAuth applications receive 403. |
@@ -1384,7 +1385,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `GetIdentityVerificationAsync` | `Task<IdentityVerificationStatus> GetIdentityVerificationAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/identity-verification?signer-access-code={code} — get the current biometric verification state, backfilling a pending provider decision. Sends no workspace credential. |
 | SigningResource | `StartIdentityVerificationAsync` | `Task<IdentityVerificationSession> StartIdentityVerificationAsync(string signerAccessCode, bool consent, CancellationToken cancellationToken = default)` | POST /signers/identity-verification?signer-access-code={code} — record explicit biometric-processing consent and open a hosted capture session. Sends no workspace credential. |
 | SigningResource | `GetAsync` | `Task<DocumentDetails> GetAsync(string signerAccessCode, bool? hasAcceptedTerms = null, CancellationToken cancellationToken = default)` | GET /sign — signer-facing endpoint: load the document and assignment data for the current signer access code. |
-| SigningResource | `GetWithOptionsAsync` | `Task<DocumentDetails> GetWithOptionsAsync(string signerAccessCode, SigningDocumentParams parameters, CancellationToken cancellationToken = default)` | GET /sign — load a signer's document with optional envelope expansion or navigation. |
+| SigningResource | `GetWithOptionsAsync` | `Task<DocumentDetails> GetWithOptionsAsync(string signerAccessCode, SigningDocumentParams parameters, CancellationToken cancellationToken = default)` | GET /sign — load a signer's document with optional scroll requirement, envelope expansion or navigation. |
 | SigningResource | `GetCurrentDocumentWithEnvelopeAsync` | `Task<DocumentDetails> GetCurrentDocumentWithEnvelopeAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signerId}/document?expand=envelope — read the current document and its envelope before certificate or identity-check data confirmation. |
 | SigningResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/theme — read the sender's branding before verification or after document deletion. Logo URLs require the signer access code. |
 | SigningResource | `DownloadLogoAsync` | `Task<byte[]> DownloadLogoAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | GET /sign/logo — download the sender's logo before verification or after document deletion. |
@@ -1393,8 +1394,10 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `ResendCertifiedCopyAsync` | `Task<CertifiedCopyStatus> ResendCertifiedCopyAsync(string token, CancellationToken cancellationToken = default)` | POST /signers/downloads/{token}/resend — request a new certified-copy link from an expired link, subject to the same channel and resend limits. Copy receivers return 409. |
 | SigningResource | `DownloadOriginalAsync` | `Task<byte[]> DownloadOriginalAsync(string signerId, string documentId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signerId}/documents/{documentId}/download/original — download an original document with its signer access code. Closed codes return 410; certified artifacts use sent-link tokens instead. |
 | SigningResource | `SignAsync` | `Task SignAsync(string documentId, string assignmentId, string signerAccessCode, IReadOnlyList<SignAssignmentValue> values, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId}?signer-access-code={code} — sign by submitting the signer's item values. The body uses camelCase keys (itemId, fieldId, pageId, value), which SignAssignmentValue applies automatically. |
+| SigningResource | `SignWithScrollAsync` | `Task SignWithScrollAsync(string documentId, string assignmentId, string signerAccessCode, IReadOnlyList<SignAssignmentValue> values, bool scrolledToEnd, CancellationToken cancellationToken = default)` | POST /documents/{documentId}/assignments/{assignmentId} — sign the document. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration. |
 | SigningResource | `StartCertificateAsync` | `Task<CertificateStartResult> StartCertificateAsync(string signerAccessCode, CancellationToken cancellationToken = default)` | POST /signers/certificate/start?signer-access-code={code} — start an ICP-Brasil digital-certificate signature and return the Web PKI token to sign. This route is required for assignments whose verification method is DigitalCertificate. It is not included in the published OpenAPI document. |
 | SigningResource | `CompleteCertificateAsync` | `Task<CertificateCompleteResult> CompleteCertificateAsync(string signerAccessCode, string token, CancellationToken cancellationToken = default)` | POST /signers/certificate/complete?signer-access-code={code} — complete an ICP-Brasil digital-certificate signature using the signed Web PKI token returned by StartCertificateAsync. It is not included in the published OpenAPI document. |
+| SigningResource | `CompleteCertificateWithScrollAsync` | `Task<CertificateCompleteResult> CompleteCertificateWithScrollAsync(string signerAccessCode, string token, bool scrolledToEnd, CancellationToken cancellationToken = default)` | POST /signers/certificate/complete — complete the signed Web PKI token. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration. |
 | SigningResource | `DeclineAsync` | `Task DeclineAsync(string documentId, string assignmentId, string signerAccessCode, string declineReason, CancellationToken cancellationToken = default)` | PUT /documents/{documentId}/assignments/{assignmentId}/reject?signer-access-code={code} — signer-facing endpoint: decline an assignment with a reason. |
 | SigningResource | `GetCurrentDocumentAsync` | `Task<DocumentDetails> GetCurrentDocumentAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/document?signer-access-code={code} — fetch the signer's current document. |
 | SigningResource | `ListDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents?signer-access-code={code} — list the signer's documents whose signing step has been reached, authenticating with the signer access code only. |
@@ -1402,6 +1405,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `SearchDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search?signer-access-code={code} — search the signer's documents by name, returning a compact representation. Use ListDocumentsAsync when you need the full document shape or pagination. |
 | SigningResource | `SearchDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsWorkspaceAsync(string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search — search a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
 | SigningResource | `SignMultipleAsync` | `Task SignMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple?signer-access-code={code} — sign multiple virtual-method documents in one request. |
+| SigningResource | `SignMultipleWithScrollAsync` | `Task SignMultipleWithScrollAsync(string signerAccessCode, IReadOnlyList<string> documentIds, bool scrolledToEnd, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple — sign multiple virtual documents. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration. |
 | SigningResource | `DeclineMultipleAsync` | `Task DeclineMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, string declineReason, CancellationToken cancellationToken = default)` | PUT /signers/documents/decline-multiple?signer-access-code={code} — decline multiple documents at once with a single reason. |
 | SigningResource | `DownloadPublicAsync` | `Task<byte[]> DownloadPublicAsync(string signerId, string documentId, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** The API answers 302 without a signer access code. Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. GET /signers/{signer_id}/documents/{document_id}/download/{artifact_name} — legacy link without a signer code. The API answers 302 to the expired-link page, surfaced as an API exception, and the route serves only original. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
 | SigningResource | `DownloadAsync` | `Task<byte[]> DownloadAsync(string signerId, string documentId, string? signerAccessCode = null, string artifactName = DocumentArtifactNames.Certificated, CancellationToken cancellationToken = default)` | **Obsolete:** Use DownloadOriginalAsync with a signer access code, or DownloadCertifiedCopyAsync with a sent-link token. Legacy download overload. A supplied signer code authorizes only the original artifact; without a code, production returns a 302 expired-link response. Use DownloadOriginalAsync or DownloadCertifiedCopyAsync. |
@@ -1419,19 +1423,20 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | TeamResource | `ListAsync` | `Task<IReadOnlyList<Team>> ListAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/teams — list teams by name. Requires teams:read for OAuth. |
 | TeamResource | `CreateAsync` | `Task<Team> CreateAsync(TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/teams — create a named team. Requires Teams, ownership and teams:write for OAuth. |
 | TeamResource | `UpdateAsync` | `Task<Team> UpdateAsync(string teamId, TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/teams/{teamId} — change the name or visibility. Requires Teams, ownership and teams:write for OAuth. |
-| TeamResource | `DeleteAsync` | `Task<DeleteTeamResult> DeleteAsync(string teamId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId} — delete an empty team. Returns 409 if it still holds documents or envelopes. Owners only, teams:write for OAuth. |
+| TeamResource | `DeleteAsync` | `Task<DeleteTeamResult> DeleteAsync(string teamId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId} — delete an empty team. Returns 409 if it still holds documents, envelopes or templates. Owners only, teams:write for OAuth. |
 | TeamResource | `MoveAndDeleteAsync` | `Task<DeleteTeamResult> MoveAndDeleteAsync(string teamId, string? destinationTeamId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId}?team_id=… — move all contents and delete the team in one call. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth. |
-| TeamResource | `MoveAsync` | `Task<TeamMoveResult> MoveAsync(string teamId, string? destinationTeamId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/teams/{teamId}/move — move all documents and envelopes without changing scheduled sends. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth. |
+| TeamResource | `MoveAsync` | `Task<TeamMoveResult> MoveAsync(string teamId, string? destinationTeamId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/teams/{teamId}/move — move all documents, envelopes and templates without changing scheduled sends. A null destination makes them visible workspace-wide. Owners only, teams:write for OAuth. |
 | TeamResource | `AddMembersAsync` | `Task<AddTeamMembersResult> AddMembersAsync(string teamId, IReadOnlyList<string> userIds, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{accountId}/teams/{teamId}/members — add workspace members. Requires Teams, ownership and teams:write for OAuth. OAuth receives no credential details. |
 | TeamResource | `RemoveMemberAsync` | `Task<Team> RemoveMemberAsync(string teamId, string userId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{accountId}/teams/{teamId}/members/{userId} — remove a member and return the team. Owners only, teams:write for OAuth. |
 | TeamResource | `GetCredentialReachAsync` | `Task<TeamCredentialReach> GetCredentialReachAsync(string userId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{accountId}/members/{userId}/credentials — read a member's credential visibility. Owners only, unavailable to OAuth apps. |
 | TeamResource | `UpdateCredentialReachAsync` | `Task<TeamCredentialReach> UpdateCredentialReachAsync(string userId, UpdateTeamCredentialReachRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/members/{userId}/credentials — update visibility of existing credentials. Widening requires Teams. Owners only, unavailable to OAuth apps. |
 | TemplateResource | `CreateAsync` | `Task<TemplateDetails> CreateAsync(Stream fileStream, string fileName, string? name = null, string? accountId = null, CancellationToken cancellationToken = default)` | POST /accounts/{account_id}/templates — create a reusable template from a PDF. The API derives the template name from the multipart file name, so name replaces that name and receives a .pdf suffix when needed. The returned template can remain in an upload or processing status until its pages are ready. For seekable streams, the 25MB cap is checked against the bytes remaining from the current position; the API enforces its upload limit for every stream. |
-| TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace with optional search, page, and per-page filters. |
+| TemplateResource | `ListAsync` | `Task<PaginatedResult<TemplateListItem>> ListAsync(IDictionary<string, string?>? queryParams = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates — list templates in a workspace by search, status, tags, sort and pagination. |
 | TemplateResource | `GetAsync` | `Task<TemplateDetails> GetAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id} — fetch template details including roles, pages, and field placements. |
 | TemplateResource | `UpdateAsync` | `Task<TemplateDetails> UpdateAsync(string templateId, UpdateTemplateRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id}/templates/{template_id} — update a template's display name, uploaded file name, and/or default invitation message. Properties left null are omitted. |
 | TemplateResource | `DeleteAsync` | `Task DeleteAsync(string templateId, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id}/templates/{template_id} — permanently delete a reusable template. |
 | TemplateResource | `DownloadPageAsync` | `Task<byte[]> DownloadPageAsync(string templateId, string pageId, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/templates/{template_id}/pages/{page_id}/download — download a rendered template page as JPEG bytes. |
+| TemplateResource | `SetTeamAsync` | `Task<TemplateDetails> SetTeamAsync(string templateId, string? teamId, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{accountId}/templates/{templateId}/team — file a template under a team. Owners may pass null for workspace-wide access. Existing documents stay in place. Requires templates:write for OAuth. |
 | UserResource | `GetSelfAsync` | `Task<UserProfile> GetSelfAsync(CancellationToken cancellationToken = default)` | GET /users/self — retrieve the authenticated user's profile. Not available to OAuth access tokens (403); an OAuth application reads the user's identity with GetUserInfoAsync. |
 | UserResource | `GetNotificationPreferencesAsync` | `Task<NotificationPreferences> GetNotificationPreferencesAsync(CancellationToken cancellationToken = default)` | GET /users/self/notification-preferences — retrieve document, signer, template, and contract email notification preferences. Not available to third-party OAuth applications (403), whatever their scopes. |
 | UserResource | `UpdateNotificationPreferencesAsync` | `Task<NotificationPreferences> UpdateNotificationPreferencesAsync(UpdateNotificationPreferencesRequest request, CancellationToken cancellationToken = default)` | PUT /users/self/notification-preferences — merge selected email notification preferences and return the full updated map. Not available to third-party OAuth applications (403), whatever their scopes. |
@@ -1471,7 +1476,7 @@ Every constructed client exposes `OAuth`, `Accounts`, `Teams`, `Users`, `Documen
 ### Team filing and assignment inputs
 
 `UploadToTeamAsync` adds a multipart `team_id` field. Template creation uses JSON `team_id`.
-For document, envelope and team moves, a null destination sends `{"team_id":null}` and makes
+For template, document, envelope and team moves, a null destination sends `{"team_id":null}` and makes
 the contents visible workspace-wide. `Teams.DeleteAsync` omits the query and refuses nonempty
 teams. `MoveAndDeleteAsync` sends `?team_id={destination}` or `?team_id=` for a null destination.
 
@@ -1480,6 +1485,32 @@ Both `CreateAssignmentRequest` and `CreateDocumentFromTemplateOptions` map `Expi
 `display_settings` and the API can infer signers from field owners. Estimates and scheduled sends
 require explicit signers. An email `signing_urls` entry opens an invitation recovery page.
 WhatsApp-only and embedded signers have a null URL.
+
+`Templates.SetTeamAsync` returns `TemplateDetails`. All team members see filed templates.
+New documents inherit the template team. An explicit `team_id` must match that team.
+`TeamMoveResult.Templates` counts templates transferred with a team’s documents and envelopes.
+
+To request two capacities from one contact, use the same exact ID twice and set distinct
+`SignerRef.SignAs` values. Include both entries in estimates. Verification, notification,
+signing step and embedding settings must agree. In collect requests assign each of the
+contact's fields a matching `AssignmentEntryField.SignAs` and cover both capacities.
+`TemplateSigner.SignAs` applies per role and `EnvelopeSignerRequest.SignAs` across documents.
+
+### Signing page scroll confirmation
+
+`RequireScrollToEnd` sets `require_scroll_to_end` when creating or scheduling an assignment.
+Read it with `Signing.GetWithOptionsAsync` and `ExpandRequireScrollToEnd`. If required,
+wait for the signer to scroll to the end. Passing true to the corresponding `WithScrollAsync`
+method adds `scrolled_to_end=true` to the query. The batch declaration covers every listed
+document. Missing declarations for required documents return `400 ScrollToEndRequired`.
+
+### Workspace memberships and branding
+
+`Users.GetSelfAsync` returns `UserProfile` with `Accounts` from the same response. A direct
+profile has an empty list. `Account.RequireMfa` controls member logins to Assinafy apps.
+Owners can change it with `UpdateAccountRequest.RequireMfa`. Enabling it requires the owner
+to have MFA enabled. `UploadLogoWithResultAsync` returns `AccountLogo` with the stored
+`mime_type`, `version` and `updated_at` from the same multipart upload.
 
 ### Field values and availability
 
@@ -1491,7 +1522,7 @@ validation calls the `value` key is required, including when its value is null.
 
 ### SDK errors
 
-A supplied `HttpClient` must keep `Authorization`, `X-Api-Key`, and `Cookie` out of its default headers. Requests reject these inherited credentials with `ValidationException`; configure credentials through `AssinafyClientOptions`.
+A supplied `HttpClient` must keep `Authorization`, `X-Api-Key`, `Cookie` and `Idempotency-Key` out of its default headers. Requests reject these inherited credentials with `ValidationException`; configure credentials through `AssinafyClientOptions`.
 
 - Malformed credentials and SDK-validated request values throw `ValidationException` before transport; `Code` carries a stable machine-readable code when documented, and required .NET arguments use `ArgumentNullException` or `ArgumentException`.
 - A request body that cannot be encoded as JSON throws `SerializationException` before transport.
@@ -1511,6 +1542,7 @@ new UploadAndRequestSignaturesOptions
     AccountId = accountId,                    // optional account override
     TeamId = teamId,                          // optional filing at upload
     MaxTotalCredits = 0,                      // enforce a zero-credit ceiling
+    RequireScrollToEnd = true,                // require a declaration before signing
     WaitForReady = true,                      // default true
     Method = AssignmentMethods.Collect,       // virtual without entries
     Message = "Please sign",                 // optional
@@ -1616,6 +1648,7 @@ Success: `200` with a standard JSON envelope whose `data` is `TemplateDetails`. 
   "data": {
     "resource": "template",
     "id": "template-id",
+    "team_id": null,
     "name": "Sales agreement.pdf",
     "document_name": null,
     "message": "Please review and sign",
@@ -1673,6 +1706,7 @@ Success: `200` with the full `TemplateDetails` envelope shown above plus `data.d
   "data": {
     "resource": "template",
     "id": "template-id",
+    "team_id": null,
     "name": "Sales agreement.pdf",
     "document_name": null,
     "message": "Please review and sign",
@@ -1753,6 +1787,9 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 
 ### POST /v1/signers/certificate/complete
 
+`CompleteCertificateWithScrollAsync` sends the same body and adds `&scrolled_to_end=true`
+when the signing page declares that the signer has reached the end of the document.
+
 Authentication: signer access code. Configured bearer and API-key credentials are not sent.
 
 Request body: required `application/json`. `SigningResource.CompleteCertificateAsync` sends the browser-signed token:
@@ -1776,14 +1813,14 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 
 | Tag | Method | Path | Request body | Responses | Security |
 |---|---|---|---|---|---|
-| Accounts | GET | `/v1/accounts/{accountId}` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
-| Accounts | PUT | `/v1/accounts/{accountId}` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | GET | `/v1/accounts/{accountId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Accounts | PUT | `/v1/accounts/{accountId}` | application/json | 200, 400, 403, 409, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | DELETE | `/v1/accounts/{accountId}` | application/json | 200, 400, 404, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/theme` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | GET | `/v1/accounts/{accountId}/usage` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/logo` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
-| Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
-| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | POST | `/v1/accounts` | application/json | 200, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
@@ -1918,7 +1955,8 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Teams | DELETE | `/v1/accounts/{accountId}/teams/{teamId}/members/{userId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Teams | GET | `/v1/accounts/{accountId}/members/{userId}/credentials` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Teams | PUT | `/v1/accounts/{accountId}/members/{userId}/credentials` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
-| Templates | GET | `/v1/accounts/{accountId}/templates` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Templates | GET | `/v1/accounts/{accountId}/templates` | none | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
+| Teams | PUT | `/v1/accounts/{accountId}/templates/{templateId}/team` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents` | application/json | 200, 400, 404, 409, 403, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Documents | POST | `/v1/accounts/{accountId}/templates/{templateId}/documents/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Users | GET | `/v1/users/self` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth |
@@ -1991,14 +2029,14 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "403": {
+      "$ref": "#/components/responses/Forbidden"
+    },
     "404": {
       "$ref": "#/components/responses/NotFound"
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
-    },
-    "403": {
-      "$ref": "#/components/responses/Forbidden"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -2053,6 +2091,11 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "Account"
               ],
               "example": "Account"
+            },
+            "require_mfa": {
+              "description": "Whether the workspace requires two-factor authentication of its members' logins in the dashboard and in Assinafy's own apps; `false` until an owner turns it on. While it is on, a member who has not turned it on is refused the workspace there until they do. API keys and other applications' OAuth tokens are not affected. Turning it on needs two-factor authentication on the requesting owner's own account (`409` `OwnerMfaRequired`). Turning it off asks nothing more of the owner, but the workspace refuses an owner's login without two-factor authentication: turn it off with two-factor authentication on, or with an API key.",
+              "type": "boolean",
+              "example": true
             }
           },
           "type": "object"
@@ -2087,11 +2130,48 @@ All schemas, parameters, examples, security requirements, and response codes are
     "400": {
       "$ref": "#/components/responses/ValidationError"
     },
-    "401": {
-      "$ref": "#/components/responses/Unauthorized"
-    },
     "403": {
       "$ref": "#/components/responses/Forbidden"
+    },
+    "409": {
+      "description": "`require_mfa` turned on by an owner without two-factor authentication on their own account (`OwnerMfaRequired`): nothing was changed. Turn it on in the dashboard first.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 409
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "OwnerMfaRequired"
+                    ],
+                    "example": "OwnerMfaRequired"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          },
+          "example": {
+            "status": 409,
+            "data": null,
+            "message": "Turn on two-factor authentication for yourself before requiring it of the workspace members.",
+            "code": "OwnerMfaRequired"
+          }
+        }
+      }
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -2417,13 +2497,57 @@ All schemas, parameters, examples, security requirements, and response codes are
       "content": {
         "application/json": {
           "schema": {
-            "$ref": "#/components/schemas/Envelope"
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "required": [
+                      "mime_type",
+                      "version",
+                      "updated_at"
+                    ],
+                    "properties": {
+                      "mime_type": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "example": "image/png"
+                      },
+                      "version": {
+                        "description": "The stored file's version.",
+                        "type": "integer",
+                        "example": 1797361154
+                      },
+                      "updated_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "example": "2026-12-15T18:59:14Z"
+                      }
+                    },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         }
       }
     },
     "400": {
       "$ref": "#/components/responses/ValidationError"
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The workspace does not exist."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -2467,10 +2591,30 @@ All schemas, parameters, examples, security requirements, and response codes are
       "content": {
         "application/json": {
           "schema": {
-            "$ref": "#/components/schemas/Envelope"
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "description": "Always empty.",
+                    "type": "array",
+                    "items": [],
+                    "maxItems": 0
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         }
       }
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The workspace does not exist."
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -2936,7 +3080,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                 ],
                 "properties": {
                   "id": {
-                    "description": "The contact's id. A contact listed twice answers `400`, also when the second id differs only in letter case or a trailing space.",
+                    "description": "The contact's id. A contact listed twice answers `400`, also when the second id differs only in letter case or a trailing space. One exception: a contact who signs in two capacities (a partner signing for two companies) is listed twice, once per capacity: under their id written exactly as the contact's id, each entry with its own `sign_as` given (one of the codes, the two different) and the same `verification_method`, `notification_methods`, `step` and `embedded` (`400` otherwise), and no other entry naming them. They are invited, charged and verified once and sign once: that signature fills both capacities. The answer's `signers` lists them once and, with `virtual`, its `items` has one item for each capacity; the certificate page shows a row for each, and **Get signer capacities** reads each back. With `collect`, each of their fields names its capacity with `sign_as`. Any other repetition answers as above.",
                     "type": "string",
                     "example": "615605f50e968054a5b7c9b8"
                   },
@@ -2977,7 +3121,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": 1
                   },
                   "sign_as": {
-                    "description": "The capacity the signer signs in (\"assinar como\"): a party, a witness, a guarantor… `Sign`, plain signing, when left out or `null`. Any other value prints on the signer's row of the certificate page as the sender's statement (for `Witness`, \"Indicado pelo remetente como testemunha\"); neither the invitation nor the signing page shows it. Fixed once the assignment is created and read back with **Get signer capacities**; no other answer or webhook carries it. Matched exactly; anything else, or two values for one signer, answers `400`.",
+                    "description": "The capacity the signer signs in (\"assinar como\"): a party, a witness, a guarantor… `Sign`, plain signing, when left out or `null`. Any other value prints on the signer's row of the certificate page as the sender's statement (for `Witness`, \"Indicado pelo remetente como testemunha\"); neither the invitation nor the signing page shows it. Fixed once the assignment is created and read back with **Get signer capacities**; no other answer or webhook carries it. Matched exactly; anything else, or two values for one signer, answers `400`, unless the signer is listed twice, once per value, as `id` says.",
                     "type": [
                       "string",
                       "null"
@@ -3015,7 +3159,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "entries": {
-              "description": "Required for `collect`: field placements per page, at least one field in all (`400` otherwise). In `collect`, every signer listed in `signers` must appear once and own at least one field here; otherwise `400`.",
+              "description": "Required for `collect`: field placements per page, at least one field in all (`400` otherwise). In `collect`, every signer listed in `signers` must appear once (a contact listed twice, once per capacity, as `signers[].id` says) and own at least one field here; otherwise `400`.",
               "type": "array",
               "items": {
                 "required": [
@@ -3043,6 +3187,36 @@ All schemas, parameters, examples, security requirements, and response codes are
                         },
                         "display_settings": {
                           "$ref": "#/components/schemas/DisplaySettings"
+                        },
+                        "sign_as": {
+                          "description": "For a contact listed in `signers` twice, once per capacity, the capacity this field is for: required on each of their fields, one of the two `sign_as` they are listed with, and each of those capacities needs at least one field (`400` otherwise). Ignored for any other signer.",
+                          "type": "string",
+                          "enum": [
+                            "Sign",
+                            "Approve",
+                            "Acknowledge",
+                            "Party",
+                            "Witness",
+                            "Intervening",
+                            "Receipt",
+                            "IssuerEndorserGuarantor",
+                            "IssuerEndorserGuarantorSurety",
+                            "Surety",
+                            "PartySurety",
+                            "JointDebtor",
+                            "PartyJointDebtor",
+                            "ContractingParty",
+                            "ContractedParty",
+                            "Landlord",
+                            "Tenant",
+                            "Buyer",
+                            "Seller",
+                            "AttorneyInFact",
+                            "LegalRepresentative",
+                            "Employer",
+                            "Employee"
+                          ],
+                          "example": "LegalRepresentative"
                         }
                       },
                       "type": "object"
@@ -3090,6 +3264,14 @@ All schemas, parameters, examples, security requirements, and response codes are
               ],
               "example": "weekly"
             },
+            "require_scroll_to_end": {
+              "description": "`true`: each signer must scroll the document to its end on the signing page before signing. The page holds its signing action until then and signs with `?scrolled_to_end=true`, its statement that the signer did; every signing route, signing several documents at once and with a digital certificate included, refuses this document's signature without it, with `400` and code `ScrollToEndRequired`. The signer's row of the certificate page reads \"O signatário declarou ter percorrido o documento até o fim\": the page's statement, not a proof. `false`, `null` or left out, signing as before; anything but a JSON boolean (text such as `\"true\"` included) answers `400`. Set on creation only; the signing page reads it with `GET /v1/sign?expand=require_scroll_to_end`.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "example": false
+            },
             "max_total_credits": {
               "description": "Optional ceiling on what this request may spend (`null` or left out, none): refused with `409` and code `CreditCeilingExceeded`, nothing charged, when its `total_credits` is above this. Send the `total_credits` of the last estimate. A value that is not a number of credits, zero or more, answers `400`; numeric text counts, as a form-encoded body sends it.",
               "type": [
@@ -3114,6 +3296,12 @@ All schemas, parameters, examples, security requirements, and response codes are
           },
           "collect": {
             "$ref": "#/components/examples/AssignmentCreateCollect"
+          },
+          "virtual_two_capacities": {
+            "$ref": "#/components/examples/AssignmentCreateVirtualTwoCapacities"
+          },
+          "collect_two_capacities": {
+            "$ref": "#/components/examples/AssignmentCreateCollectTwoCapacities"
           }
         }
       }
@@ -3153,7 +3341,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, the document is not ready or already has one, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `At least one signer is required.`)."
+      "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, `require_scroll_to_end` is not a JSON boolean, the document is not ready or already has one, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `At least one signer is required.`)."
     },
     "409": {
       "$ref": "#/components/responses/CreditCeilingExceeded"
@@ -3328,7 +3516,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Estimate assignment cost",
-  "description": "Estimate the cost of creating an assignment without creating it, returning a cost breakdown and the current account balances. Signer IDs are not required — only the verification/notification method affects cost. Each assignment consumes 1 document from the plan allowance; if exhausted, an extra document is charged from credits (`needs_extra_document` = true). `blocking_reason` may be `PendingPayment`, `InsufficientDocuments` or `InsufficientCredits`.\n\n### Pricing\n\nPer-unit costs (in credits) used to build the estimate:\n\n| Item | Cost |\n|------|------|\n| Extra document | 1 credit |\n| Email notification | 0 credits |\n| WhatsApp notification | depends on the plan, see the table below |\n| Digital certificate signature (per signer) | 0.45 credits |\n| Identity document verification (per signer) | depends on the plan, see the table below |\n\nWhatsApp notification, per plan:\n\n| Plan | Price per signer |\n|------|------------------|\n| Pro | 0.4 credits |\n| Other plans and enterprise contracts | 0.45 credits |\n\nIdentity document verification, per plan:\n\n| Plan | Price per signer |\n|------|------------------|\n| Free | 1.5 credits |\n| Standard | 1 credit |\n| Pro | 0.5 credits |\n| Other plans and enterprise contracts | 0.25 credits |\n\n`Email` and `Whatsapp` verification are not priced separately — their only line in the `breakdown` is their notification. A `Whatsapp`-verified signer therefore shows up as a WhatsApp notification, because that channel is mandatory for that verification method. A `DigitalCertificate` signer adds the digital-certificate signature cost **on top of** its notification cost; it appears in the `breakdown` under the `SignatureDigitalCertificate` code. An `IdDocumentFaceMatchBasic` signer likewise adds your plan's verification price on top of its notification, under the `VerificationIdDocumentFaceMatchBasic` code.",
+  "description": "Estimate the cost of creating an assignment without creating it, returning a cost breakdown and the current account balances. Signer IDs are not required — only the verification/notification method affects cost, except that a contact listed twice, once per capacity, is priced once when both entries give their `id` (see `signers[].id`). Each assignment consumes 1 document from the plan allowance; if exhausted, an extra document is charged from credits (`needs_extra_document` = true). `blocking_reason` may be `PendingPayment`, `InsufficientDocuments` or `InsufficientCredits`.\n\n### Pricing\n\nPer-unit costs (in credits) used to build the estimate:\n\n| Item | Cost |\n|------|------|\n| Extra document | 1 credit |\n| Email notification | 0 credits |\n| WhatsApp notification | depends on the plan, see the table below |\n| Digital certificate signature (per signer) | 0.45 credits |\n| Identity document verification (per signer) | depends on the plan, see the table below |\n\nWhatsApp notification, per plan:\n\n| Plan | Price per signer |\n|------|------------------|\n| Pro | 0.4 credits |\n| Other plans and enterprise contracts | 0.45 credits |\n\nIdentity document verification, per plan:\n\n| Plan | Price per signer |\n|------|------------------|\n| Free | 1.5 credits |\n| Standard | 1 credit |\n| Pro | 0.5 credits |\n| Other plans and enterprise contracts | 0.25 credits |\n\n`Email` and `Whatsapp` verification are not priced separately — their only line in the `breakdown` is their notification. A `Whatsapp`-verified signer therefore shows up as a WhatsApp notification, because that channel is mandatory for that verification method. A `DigitalCertificate` signer adds the digital-certificate signature cost **on top of** its notification cost; it appears in the `breakdown` under the `SignatureDigitalCertificate` code. An `IdDocumentFaceMatchBasic` signer likewise adds your plan's verification price on top of its notification, under the `VerificationIdDocumentFaceMatchBasic` code.",
   "operationId": "f3910833e526a79d16f6437ad6a8d215",
   "parameters": [
     {
@@ -3367,7 +3555,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": "Whatsapp"
                   },
                   "sign_as": {
-                    "description": "Checked as **Create assignment** checks it (`400` for anything else); `null` reads as `Sign`; it doesn't change the price.",
+                    "description": "Checked as **Create assignment** checks it (`400` for anything else); `null` or left out reads as `Sign`. It changes the price only for a contact listed twice: two entries that each give their `sign_as` (`Sign` and `Witness`, say) are one contact in two capacities, priced once (see `id`), while an entry that leaves it out beside one that gives it prices two signers.",
                     "type": [
                       "string",
                       "null"
@@ -3398,6 +3586,22 @@ All schemas, parameters, examples, security requirements, and response codes are
                       "Employee",
                       null
                     ]
+                  },
+                  "step": {
+                    "description": "The signing order, as on **Create assignment**: a `DigitalCertificate` signer must be alone in its step (`400` otherwise). It doesn't change the price.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "example": 1
+                  },
+                  "embedded": {
+                    "description": "Embedded signing, as on **Create assignment**: refused without the Embed plan feature (`403 PlanRestricted`) or with a verification method it doesn't support (`400`, as **Create assignment** lists them). It doesn't change the price.",
+                    "type": "boolean",
+                    "example": false
+                  },
+                  "id": {
+                    "description": "Optional here. A contact listed twice, once per capacity, as **Create assignment** takes them (the contact's id written exactly as it is, each entry with its own `sign_as`), is priced once, as it is charged once. Their two entries must then give the same `verification_method` and `notification_methods`, and the same `step` and `embedded`, read as **Create assignment** reads them (`400` otherwise). With `collect`, each of their fields must then name one of their two capacities, and each capacity needs a field, as **Create assignment** requires (`400` otherwise, also for a field whose `signer_id` is neither text nor a number); no other signer's fields are checked, as before.",
+                    "type": "string",
+                    "example": "615605f50e968054a5b7c9b8"
                   },
                   "notification_methods": {
                     "description": "The notification channel to price — exactly one per signer, subject to the same pairing rules as **Create assignment**. `Whatsapp` costs 0.45 credits per signer. Omit it to have it inferred from `verification_method`.",
@@ -3453,7 +3657,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it, and the document must be able to take one (e.g. `At least one signer is required.`)."
+      "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it (and, for a contact listed twice, once per capacity, of their fields with `collect`), and the document must be able to take one (e.g. `At least one signer is required.`)."
     },
     "403": {
       "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
@@ -4345,7 +4549,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Get signer capacities",
-  "description": "The capacity each signer of the document's assignment signs in, as the sender gave it with `sign_as` on **Create assignment**: `Sign` for a signer given none. In the order **Get document** lists the assignment's signers; an empty list for a document not sent yet. Reachable with the `documents:read` OAuth scope.",
+  "description": "The capacity each signer of the document's assignment signs in, as the sender gave it with `sign_as` on **Create assignment** or **Create document from template**, or on **Create envelope** for every document of the envelope: `Sign` for a signer given none. In the order **Get document** lists the assignment's signers; an empty list for a document not sent yet. A contact listed twice, once per capacity, has an entry for each, one after the other, in the order of their items: as `signers` listed them for `virtual`, as their first fields came in `entries` for `collect`. Reachable with the `documents:read` OAuth scope.",
   "operationId": "6daa15d8655f99845cf17c23d20a9aea",
   "parameters": [
     {
@@ -8189,7 +8393,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Create envelope",
-  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit). A refused request creates and charges nothing; `errors` names every field at fault.",
+  "description": "Send several documents to the same signers at once. Each document gets its own assignment and keeps its own status, certificate and downloads; one invitation goes to each signer, through the methods sent for them, for all the documents they are on, from the first of them. A send that fails is recorded on that signer's request (`notification_history`) and doesn't undo the envelope: `200` means the envelope was created, not that every invitation was delivered. The envelope is charged as one document, whatever its documents, each signer's notifications and identity check once for the whole envelope, and each digital-certificate signature on every document it is made on. Every document must be uploaded and processed (`metadata_ready`) with no assignment, and every listed signer must be on at least one document. Each document is signed on its virtual page or, with `collect`, on the fields placed on its pages, as on an assignment; a digital-certificate signer signs only virtual documents, alone on each. A signer's `sign_as` is the capacity they sign every document of the envelope in, as on an assignment: `Sign`, plain signing, when left out or `null`; any other value prints on their row of each document's certificate page and is read back per document with **Get signer capacities**. Needs the Envelopes feature on the workspace's plan (`403` with code `PlanRestricted` otherwise). Free workspaces can use up to three distinct signers across the envelope by default (`403 FreePlanSignerLimit` when the workspace exceeds its limit). A refused request creates and charges nothing; `errors` names every field at fault.",
   "operationId": "6c4e72a133c3f93240b24df1f910912a",
   "parameters": [
     {
@@ -8241,7 +8445,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `reminder` (other than `daily`, `weekly` or `null`); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+      "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `reminder` (other than `daily`, `weekly` or `null`); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `signers[i].sign_as` (not one of the codes, matched exactly as on an assignment); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
       "content": {
         "application/json": {
           "schema": {
@@ -9338,7 +9542,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Add document to envelope",
-  "description": "Add a document to an open envelope for some of its signers. The document is checked as on creation: a `metadata_ready` document of the workspace with no assignment, signed on its virtual page or, with `collect`, on the fields placed in `entries`, with its own `expires_at` and `copy_receiver_ids`. An envelope holds up to 20 documents, and 60 over its life, ones taken out included: past that, adding answers `400` and sends nothing. It charges only its digital-certificate signatures, the envelope having paid for its document and its signers' notifications and identity checks when it was sent, and goes last in the envelope's order; a signer whose identity check the envelope approved is verified on it too. Each chosen signer is sent the envelope's invitation again, through the methods and with the link of their first invitation, now listing the new document, even once the document that invitation was sent from is taken out; the other signers hear nothing. The signers are the envelope's own: no one new joins once it was sent. Needs the Envelopes feature on the workspace's plan, as creating does. A refused request creates and charges nothing; `errors` names every field at fault.",
+  "description": "Add a document to an open envelope for some of its signers. The document is checked as on creation: a `metadata_ready` document of the workspace with no assignment, signed on its virtual page or, with `collect`, on the fields placed in `entries`, with its own `expires_at` and `copy_receiver_ids`. An envelope holds up to 20 documents, and 60 over its life, ones taken out included: past that, adding answers `400` and sends nothing. It charges only its digital-certificate signatures, the envelope having paid for its document and its signers' notifications and identity checks when it was sent, and goes last in the envelope's order; a signer whose identity check the envelope approved is verified on it too, and each signer signs it in the capacity (`sign_as`) the envelope gave them. Each chosen signer is sent the envelope's invitation again, through the methods and with the link of their first invitation, now listing the new document, even once the document that invitation was sent from is taken out; the other signers hear nothing. The signers are the envelope's own: no one new joins once it was sent. Needs the Envelopes feature on the workspace's plan, as creating does. A refused request creates and charges nothing; `errors` names every field at fault.",
   "operationId": "80c4aa75bd8a80dadd208a999429b3aa",
   "parameters": [
     {
@@ -10094,7 +10298,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Fields"
   ],
   "summary": "Update field",
-  "description": "Update a field definition: only the keys sent change. A standard field cannot be updated; any other pre-defined field (`is_pre_defined`) changes only `is_active`. A field placed on a document or template cannot become or stop being a `checkbox` or a `choice`.",
+  "description": "Update a field definition: only the keys sent change. A standard field cannot be updated; any other pre-defined field (`is_pre_defined`) changes only `is_active` and `is_required`. A field placed on a document or template cannot become or stop being a `checkbox` or a `choice`.",
   "operationId": "815e25604c39fceca60c2fb160bac50b",
   "parameters": [
     {
@@ -11204,7 +11408,30 @@ All schemas, parameters, examples, security requirements, and response codes are
   },
   "responses": {
     "200": {
-      "description": "Revoked"
+      "description": "Revoked",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "description": "Always empty.",
+                    "type": "array",
+                    "items": [],
+                    "maxItems": 0
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "401": {
       "description": "`invalid_client` — the only case that is not reported as success. Every token outcome (revoked, already revoked, unknown, malformed) always returns 200; only failed client authentication returns 401.",
@@ -11899,6 +12126,14 @@ All schemas, parameters, examples, security requirements, and response codes are
                 "type": "object"
               }
             },
+            "require_scroll_to_end": {
+              "description": "As in **Create assignment**: a JSON boolean, or `null` or left out for none; anything else answers `400` now, when scheduling.",
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "example": false
+            },
             "expires_at": {
               "description": "As in **Create assignment**, an absolute time (ISO 8601 or a Unix time), or null for none; at least two hours after `send_at`, since the request must still have an hour left when it is made.",
               "oneOf": [
@@ -11946,7 +12181,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; a `reminder` other than `daily`, `weekly` or `null`; or the request refused as **Estimate assignment cost** refuses it.",
+      "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; a `reminder` other than `daily`, `weekly` or `null`; a `require_scroll_to_end` other than `true`, `false` or `null`; or the request refused as **Estimate assignment cost** refuses it.",
       "content": {
         "application/json": {
           "schema": {
@@ -13679,7 +13914,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "name": "expand",
       "in": "query",
-      "description": "`envelope` adds the envelope the code belongs to, its id and name, also once the code is closed and when the code's own document was taken out (the code still reaches the rest); `null` for a link outside an envelope or whose envelope was deleted. Without it the document reads as it always has.",
+      "description": "`envelope` adds the envelope the code belongs to, its id and name, also once the code is closed and when the code's own document was taken out (the code still reaches the rest); `null` for a link outside an envelope or whose envelope was deleted. `require_scroll_to_end` adds whether the document was sent asking the signer to scroll it to its end before signing (not once the code is closed). Without them the document reads as it always has.",
       "required": false,
       "style": "form",
       "explode": false,
@@ -13688,7 +13923,8 @@ All schemas, parameters, examples, security requirements, and response codes are
         "items": {
           "type": "string",
           "enum": [
-            "envelope"
+            "envelope",
+            "require_scroll_to_end"
           ]
         }
       }
@@ -13867,6 +14103,9 @@ All schemas, parameters, examples, security requirements, and response codes are
       "schema": {
         "type": "string"
       }
+    },
+    {
+      "$ref": "#/components/parameters/ScrolledToEnd"
     }
   ],
   "requestBody": {
@@ -13950,7 +14189,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "Signer data must be confirmed before signing (virtual assignments; `SignerDataUnconfirmed`), the signer's code was not verified (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not accepted the terms (`TermsNotAccepted`), the signer has no stored `signature` or `initial` image (collect assignments; `SignatureMissing`, `InitialsMissing`), the signer must sign with a digital certificate through the digital certificate endpoints (`DigitalCertificateRequired`), an entry names a page, field or item that is not one of this signer's, an entry's `value` its field refuses (the message says why), the entries leave out a field the signer must give (named in the message), or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
+      "description": "Signer data must be confirmed before signing (virtual assignments; `SignerDataUnconfirmed`), the signer's code was not verified (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not accepted the terms (`TermsNotAccepted`), the signer has no stored `signature` or `initial` image (collect assignments; `SignatureMissing`, `InitialsMissing`), the signer must sign with a digital certificate through the digital certificate endpoints (`DigitalCertificateRequired`), an entry names a page, field or item that is not one of this signer's, an entry's `value` its field refuses (the message says why), the entries leave out a field the signer must give (named in the message), the document was sent with `require_scroll_to_end` and the request has no `scrolled_to_end=true` (`ScrollToEndRequired`), or the signer's step has not started yet (sequential signing). Nothing is signed when an entry is refused.",
       "content": {
         "application/json": {
           "schema": {
@@ -13979,7 +14218,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                       "IdentityVerificationRequired",
                       "TermsNotAccepted",
                       "SignatureMissing",
-                      "InitialsMissing"
+                      "InitialsMissing",
+                      "ScrollToEndRequired"
                     ],
                     "example": "SignerDataUnconfirmed"
                   }
@@ -14223,8 +14463,13 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Signing"
   ],
   "summary": "Sign multiple documents",
-  "description": "Sign several documents in one request, for a signer with multiple pending documents. Each document must be prepared for the **virtual** signature method. A listed document the signer already signed is left as it is. Uses the signer access code.",
+  "description": "Sign several documents in one request, for a signer with multiple pending documents. Each document must be prepared for the **virtual** signature method. A listed document the signer already signed is left as it is. `scrolled_to_end=true` states it for every listed document. Uses the signer access code.",
   "operationId": "0405395468bdf19f3385f46548182885",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/ScrolledToEnd"
+    }
+  ],
   "requestBody": {
     "required": true,
     "content": {
@@ -14281,7 +14526,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "A listed document is not a virtual document of this signer, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; the signer must first confirm their data (`SignerDataUnconfirmed`); the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`); a digital-certificate signer has not accepted the terms (`TermsNotAccepted`); or the signer signs with a digital certificate (`DigitalCertificateRequired`).",
+      "description": "A listed document is not a virtual document of this signer, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; the signer must first confirm their data (`SignerDataUnconfirmed`); the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`); a digital-certificate signer has not accepted the terms (`TermsNotAccepted`); the signer signs with a digital certificate (`DigitalCertificateRequired`); or a listed document was sent with `require_scroll_to_end` and the request has no `scrolled_to_end=true` (`ScrollToEndRequired`, checked for every listed document before any is signed; the message names it and says to sign it from its own link, and one the signer already signed is left as it is). Nothing is signed.",
       "content": {
         "application/json": {
           "schema": {
@@ -14308,7 +14553,8 @@ All schemas, parameters, examples, security requirements, and response codes are
                       "EmailVerificationRequired",
                       "WhatsappVerificationRequired",
                       "IdentityVerificationRequired",
-                      "TermsNotAccepted"
+                      "TermsNotAccepted",
+                      "ScrollToEndRequired"
                     ],
                     "example": "SignerDataUnconfirmed"
                   }
@@ -15970,7 +16216,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "Expired or unknown link, or a document not certified yet: redirected to the expired-link page."
     },
     "404": {
-      "description": "The certified PDF is not in storage.",
+      "description": "The certified PDF is not in storage, or an `artifactName` query parameter names another artifact than `certificated` or `pades` (`Artifact is not available.`): the link gives only the certified copy.",
       "content": {
         "application/json": {
           "schema": {
@@ -16746,7 +16992,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Teams"
   ],
   "summary": "List teams",
-  "description": "The workspace's teams, by name. A document or envelope filed under a team is seen by its members (or only by its sender, as the team is set up) and by owners. Requires the `teams:read` OAuth scope.",
+  "description": "The workspace's teams, by name. A document or envelope filed under a team is seen by its members (or only by its sender, as the team is set up) and by owners; a template filed under a team by all its members, whatever the team's visibility, and by owners. Requires the `teams:read` OAuth scope.",
   "operationId": "21989a0c1feca3010bd1ec1cee14df6f",
   "parameters": [
     {
@@ -17015,7 +17261,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Teams"
   ],
   "summary": "Delete team",
-  "description": "Owners only. A team that still has documents or envelopes answers 409: move them first, or give `team_id` to move them in the same call. Requires the `teams:write` OAuth scope.",
+  "description": "Owners only. A team that still has documents, envelopes or templates answers 409: move them first, or give `team_id` to move them in the same call. Requires the `teams:write` OAuth scope.",
   "operationId": "17624ee6a343a53b0f3092f9764fb8d5",
   "parameters": [
     {
@@ -17082,7 +17328,32 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/NotFound"
     },
     "409": {
-      "description": "The team still has documents or envelopes, and no `team_id` was given."
+      "description": "The team still has documents, envelopes or templates, and no `team_id` was given.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 409
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "This team still has documents, envelopes or templates: move them first."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
     },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
@@ -17115,7 +17386,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Teams"
   ],
   "summary": "Move everything a team holds",
-  "description": "Owners only. Files every document and envelope of the team under another team (`team_id`), or under none (`null`, never an empty string), where the whole workspace sees them. Moving into a team needs the plan's Teams; taking them out does not. Scheduled sends of the moved documents still go at their time. Requires the `teams:write` OAuth scope.",
+  "description": "Owners only. Files every document, envelope and template of the team under another team (`team_id`), or under none (`null`, never an empty string), where the whole workspace sees them. Moving into a team needs the plan's Teams; taking them out does not. Scheduled sends of the moved documents still go at their time. Requires the `teams:write` OAuth scope.",
   "operationId": "f7036e4554cf6da820e303f7566b5811",
   "parameters": [
     {
@@ -17173,6 +17444,10 @@ All schemas, parameters, examples, security requirements, and response codes are
                       "envelopes": {
                         "type": "integer",
                         "example": 2
+                      },
+                      "templates": {
+                        "type": "integer",
+                        "example": 3
                       }
                     },
                     "type": "object"
@@ -17594,7 +17869,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Templates"
   ],
   "summary": "List templates",
-  "description": "List the templates of a workspace.\n\nThe `status` field of a template is one of:\n\n| Status | Description |\n|--------|-------------|\n| `uploading` | The template is being uploaded. |\n| `uploaded` | The template has been uploaded. |\n| `processing` | The template is being processed. |\n| `ready` | The template is ready to use. |\n| `failed` | The template processing has failed. |",
+  "description": "List the templates of a workspace.\n\nThe `status` field of a template is one of:\n\n| Status | Description |\n|--------|-------------|\n| `New` | The template is created, before its file is stored. |\n| `Uploading` | The template is being uploaded. |\n| `Uploaded` | The template has been uploaded. |\n| `Processing` | The template is being processed. |\n| `Ready` | The template is ready to use. |\n| `Failed` | The template processing has failed. |\n\nIn a workspace with teams, a template filed under a team the member does not belong to is left out unless they created it (a team's templates are seen by all its members, whatever its visibility), as are documents out of their sight.",
   "operationId": "2047ea16e15daf13b32fb3dbe7d16962",
   "parameters": [
     {
@@ -17602,6 +17877,32 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     {
       "$ref": "#/components/parameters/Search"
+    },
+    {
+      "name": "status",
+      "in": "query",
+      "description": "Comma-separated statuses, as `status` spells them (the first letter's case is free), e.g. `Ready`; a status that does not exist answers `400`. A number is read as the status's number: `1` `Uploading`, `2` `Uploaded`, `3` `Processing`, `4` `Ready`, `5` `Failed` (another number matches none), and `0` `New` within a list (`0,4`); `0` alone, like an empty value, filters nothing.",
+      "schema": {
+        "type": "string",
+        "example": "Ready"
+      }
+    },
+    {
+      "name": "tags",
+      "in": "query",
+      "description": "Comma-separated tag IDs; returns the templates having ALL listed tags, none when one is not a tag of the workspace.",
+      "schema": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "sort",
+      "in": "query",
+      "description": "`name` or `updated_at`, ascending; prefix with `-` for descending (`-updated_at`, the default). Other values are ignored.",
+      "schema": {
+        "type": "string",
+        "example": "-updated_at"
+      }
     },
     {
       "$ref": "#/components/parameters/Page"
@@ -17637,6 +17938,34 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "400": {
+      "description": "A `status` that does not exist.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 400
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "common\\\\resources\\\\TemplateStatus: the code 'Archived' does not exist."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
@@ -17657,6 +17986,110 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "oauth2": [
         "templates:read"
+      ]
+    }
+  ]
+}
+```
+
+### PUT /v1/accounts/{accountId}/templates/{templateId}/team
+
+```json
+{
+  "tags": [
+    "Teams"
+  ],
+  "summary": "Move a template to a team",
+  "description": "Files the template under a team (`team_id`), or under none (`null` or an empty string, owners only). An owner moves any template; its creator moves it into a team they belong to. Documents sent from it afterwards go under its new team; those already sent stay where they are. Requires the `templates:write` OAuth scope.",
+  "operationId": "5e624fa0649e15a0198b4fe2337672b0",
+  "parameters": [
+    {
+      "$ref": "#/components/parameters/AccountId"
+    },
+    {
+      "name": "templateId",
+      "in": "path",
+      "description": "The template ID.",
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "requestBody": {
+    "required": true,
+    "content": {
+      "application/json": {
+        "schema": {
+          "required": [
+            "team_id"
+          ],
+          "properties": {
+            "team_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      }
+    }
+  },
+  "responses": {
+    "200": {
+      "description": "The template",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Envelope"
+              },
+              {
+                "properties": {
+                  "data": {
+                    "$ref": "#/components/schemas/Template"
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "400": {
+      "$ref": "#/components/responses/ValidationError",
+      "description": "`team_id` missing, not text, naming no team of the workspace, or a team the creator does not belong to (in `errors`)."
+    },
+    "403": {
+      "$ref": "#/components/responses/Forbidden",
+      "description": "Not an owner nor the template's creator, or its creator taking it out of its team; `team_id` names a team and the plan does not include Teams (`PlanRestricted`); or a role (a `read_only` member), a deactivated membership or an OAuth scope refuses it."
+    },
+    "404": {
+      "$ref": "#/components/responses/NotFound",
+      "description": "The template is not in the workspace, or is filed under a team the member does not see (`Template not found.`)."
+    },
+    "401": {
+      "$ref": "#/components/responses/Unauthorized"
+    },
+    "500": {
+      "$ref": "#/components/responses/ServerError"
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    },
+    {
+      "apiKeyAuth": []
+    },
+    {
+      "oauth2": [
+        "templates:write"
       ]
     }
   ]
@@ -17769,13 +18202,47 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "description": "Positive integer that controls signing order. Signers sharing the same step sign in parallel; a step activates only after every signer in the previous step has signed. If supplied for any role it must be supplied for all, forming a contiguous sequence starting at 1. Copy receivers ignore this field.",
                     "type": "integer",
                     "example": 1
+                  },
+                  "sign_as": {
+                    "description": "The capacity this role's signer signs in, as **Create assignment** takes it: `Sign`, plain signing, when left out or `null`; any other value prints on the signer's row of the certificate page as the sender's statement, and is read back with **Get signer capacities** once the assignment is created. Matched exactly; anything else answers `400` before any document is made, and so does an `id` sent with it that is empty or neither text nor a number. Copy receivers ignore this field.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "Sign",
+                      "Approve",
+                      "Acknowledge",
+                      "Party",
+                      "Witness",
+                      "Intervening",
+                      "Receipt",
+                      "IssuerEndorserGuarantor",
+                      "IssuerEndorserGuarantorSurety",
+                      "Surety",
+                      "PartySurety",
+                      "JointDebtor",
+                      "PartyJointDebtor",
+                      "ContractingParty",
+                      "ContractedParty",
+                      "Landlord",
+                      "Tenant",
+                      "Buyer",
+                      "Seller",
+                      "AttorneyInFact",
+                      "LegalRepresentative",
+                      "Employer",
+                      "Employee",
+                      null
+                    ],
+                    "example": "Witness"
                   }
                 },
                 "type": "object"
               }
             },
             "editor_fields": {
-              "description": "Values for the fields placed on the template's `Editor` role, baked into the generated document. The `Editor` role takes no `signers` entry: it is filled only through this list. Every field placed on it needs an entry with a non-empty `value` (`400` otherwise); when it has no fields, send nothing. A CPF field's value written in digits must be a valid CPF (`400` naming the field); other text is stamped as given. In `signers`, every `Signer` role needs an entry (`400` otherwise), and a `CopyReceiver` role takes an entry only for someone who should receive the certified document; a copy receiver's `verification_method`, `notification_methods` and `step` are ignored.",
+              "description": "Values for the fields placed on the template's `Editor` role, baked into the generated document. The `Editor` role takes no `signers` entry: it is filled only through this list. Every field placed on it needs an entry with a non-empty `value` (`400` otherwise); when it has no fields, send nothing. A CPF field's value written in digits must be a valid CPF (`400` naming the field); other text is stamped as given. In `signers`, every `Signer` role needs an entry (`400` otherwise), and a `CopyReceiver` role takes an entry only for someone who should receive the certified document; a copy receiver's `verification_method`, `notification_methods`, `step` and `sign_as` are ignored.",
               "type": "array",
               "items": {
                 "required": [
@@ -17830,7 +18297,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "team_id": {
-              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out, `null` or an empty string, no team: everyone in the workspace sees it, as before.",
+              "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out, `null` or an empty string, no team: everyone in the workspace sees it, as before. A template filed under a team files every document sent from it under that team instead, one the sender must belong to (owners: any): leave `team_id` out or name that team; another team answers `400`.",
               "type": [
                 "string",
                 "null"
@@ -17873,13 +18340,13 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "The roles, signers, methods or editor fields sent cannot make a document, `team_id` names no team of the workspace or one the member does not belong to, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `Signer id or email is required.`). A field refused by name, such as an attribute it doesn't take, `tags` or `team_id`, comes with `errors`; a refused signer, role or editor field (`Invalid email.`, `Name is required.`) carries `message` only, and a refused CPF is named in `message`."
+      "description": "The roles, signers, methods or editor fields sent cannot make a document, `team_id` names no team of the workspace, one the member does not belong to, or another team than the template's (`A document from a template filed under a team goes under that team.`), the template's team is not one the member belongs to, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `Signer id or email is required.`). A field refused by name, such as an attribute it doesn't take, `tags` or `team_id`, comes with `errors`; a refused signer, role or editor field (`Invalid email.`, `Name is required.`) carries `message` only, and a refused CPF is named in `message`. A `Signer` role's `sign_as` that isn't one of the codes answers `sign_as must be one of: …`, and an `id` sent with it that is empty or neither text nor a number `Signer ID must be a string.`; a copy receiver's `sign_as` is ignored."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
     },
     "409": {
-      "description": "The request costs more than `max_total_credits` (`CreditCeilingExceeded`), or another request with this `Idempotency-Key` is still running (`IdempotencyKeyInUse`).",
+      "description": "The request costs more than `max_total_credits` (`CreditCeilingExceeded`), or another request with this `Idempotency-Key` is still running (`IdempotencyKeyInUse`). With no `code`: the `Idempotency-Key` already made a document the member does not see (`This Idempotency-Key was already used for another request.`), or the template moved to another team while the document was being made (`The template moved to another team meanwhile: try again.`), and nothing is sent.",
       "content": {
         "application/json": {
           "schema": {
@@ -17920,7 +18387,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "403": {
-      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or Teams for a `team_id` sent (`PlanRestricted`), or an OAuth app's token lacks `templates:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
+      "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent, or Teams for a `team_id` sent (`PlanRestricted`), as for any document sent from a template filed under a team, or an OAuth app's token lacks `templates:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
       "content": {
         "application/json": {
           "schema": {
@@ -17988,7 +18455,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Documents"
   ],
   "summary": "Estimate document-from-template cost",
-  "description": "Estimate the cost of creating a document from a template without creating it. Contact information is not required — only the role_id and optionally a verification or notification method are needed. Each document always consumes 1 document from the plan's monthly allowance; if exhausted, the ExtraDocument cost is charged from credits (needs_extra_document = true). blocking_reason may be PendingPayment, InsufficientDocuments, or InsufficientCredits.",
+  "description": "Estimate the cost of creating a document from a template without creating it. Contact information is not required — only the role_id and optionally a verification or notification method are needed. Each document always consumes 1 document from the plan's monthly allowance; if exhausted, the ExtraDocument cost is charged from credits (needs_extra_document = true). blocking_reason may be PendingPayment, InsufficientDocuments, or InsufficientCredits. Teams are not checked here: once the workspace's plan lacks Teams, sending from a template filed under a team answers `403` (`PlanRestricted`).",
   "operationId": "b92d0dffdb91c9f7f476f033339ccc31",
   "parameters": [
     {
@@ -18046,6 +18513,39 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": [
                       "Whatsapp"
                     ]
+                  },
+                  "sign_as": {
+                    "description": "Checked as **Create document from template** checks it (`400` for anything else); `null` reads as `Sign`; it doesn't change the price.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "Sign",
+                      "Approve",
+                      "Acknowledge",
+                      "Party",
+                      "Witness",
+                      "Intervening",
+                      "Receipt",
+                      "IssuerEndorserGuarantor",
+                      "IssuerEndorserGuarantorSurety",
+                      "Surety",
+                      "PartySurety",
+                      "JointDebtor",
+                      "PartyJointDebtor",
+                      "ContractingParty",
+                      "ContractedParty",
+                      "Landlord",
+                      "Tenant",
+                      "Buyer",
+                      "Seller",
+                      "AttorneyInFact",
+                      "LegalRepresentative",
+                      "Employer",
+                      "Employee",
+                      null
+                    ]
                   }
                 },
                 "type": "object"
@@ -18082,7 +18582,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The roles, signers or methods sent cannot make a document (the same rules as creating it).",
+      "description": "The roles, signers or methods sent cannot make a document (the same rules as creating it), such as a `Signer` role's `sign_as` that isn't one of the codes (`sign_as must be one of: …`); a copy receiver's `sign_as` is ignored.",
       "content": {
         "application/json": {
           "schema": {
@@ -18148,7 +18648,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "404": {
-      "description": "The template is not in the workspace, or the workspace does not exist.",
+      "description": "The template is not in the workspace, or is filed under a team the member does not see, or the workspace does not exist.",
       "content": {
         "application/json": {
           "schema": {
@@ -18210,7 +18710,7 @@ All schemas, parameters, examples, security requirements, and response codes are
   "operationId": "072ee2a4df4601447e3e35ab26f528fa",
   "responses": {
     "200": {
-      "description": "The current user",
+      "description": "The current user and their workspaces",
       "content": {
         "application/json": {
           "schema": {
@@ -18222,7 +18722,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               {
                 "properties": {
                   "data": {
-                    "$ref": "#/components/schemas/AuthUser"
+                    "$ref": "#/components/schemas/UserWithAccounts"
                   }
                 },
                 "type": "object"
@@ -19971,6 +20471,11 @@ All schemas, parameters, examples, security requirements, and response codes are
       ],
       "example": "User"
     },
+    "require_mfa": {
+      "description": "Whether the workspace requires two-factor authentication of its members' logins in the dashboard and in Assinafy's own apps (an owner's setting: `PUT /v1/accounts/{accountId}`). API keys and other applications' OAuth tokens are not affected.",
+      "type": "boolean",
+      "example": false
+    },
     "roles": {
       "type": "array",
       "items": {
@@ -19988,6 +20493,26 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "string",
       "format": "date-time",
       "example": "2023-03-03T11:51:34Z"
+    }
+  },
+  "type": "object"
+}
+```
+
+### Schema: UserWithAccounts
+
+```json
+{
+  "description": "The user and the workspaces they belong to, as their login lists them.",
+  "properties": {
+    "user": {
+      "$ref": "#/components/schemas/AuthUser"
+    },
+    "accounts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/AuthAccount"
+      }
     }
   },
   "type": "object"
@@ -20458,6 +20983,11 @@ All schemas, parameters, examples, security requirements, and response codes are
           "type": "boolean",
           "example": false
         },
+        "require_scroll_to_end": {
+          "description": "Only on `GET /v1/sign` with `?expand=require_scroll_to_end`, while the code is open: whether the document was sent with `require_scroll_to_end`. When `true`, the page holds the signing action until the signer has scrolled the document to its end, then signs with `?scrolled_to_end=true`.",
+          "type": "boolean",
+          "example": false
+        },
         "certified_copy": {
           "description": "Whether the signer can ask for the certified copy again (`POST /v1/sign/certified-copy`).",
           "required": [
@@ -20540,6 +21070,11 @@ All schemas, parameters, examples, security requirements, and response codes are
         "Account"
       ],
       "example": "User"
+    },
+    "require_mfa": {
+      "description": "Whether the workspace requires two-factor authentication of its members' logins in the dashboard and in Assinafy's own apps (an owner's setting: `PUT /v1/accounts/{accountId}`). API keys and other applications' OAuth tokens are not affected.",
+      "type": "boolean",
+      "example": false
     },
     "roles": {
       "type": "array",
@@ -20691,7 +21226,7 @@ All schemas, parameters, examples, security requirements, and response codes are
 
 ```json
 {
-  "description": "A team of a workspace, for workspaces whose plan includes Teams (others answer creating or changing a team, adding members, and a `team_id` sent, `403` with code `PlanRestricted`; a workspace that loses the feature keeps its teams, still read, unwound and enforced). Its documents and envelopes are seen by its members, or only by their sender, as `visibility` says; owners see every team's.",
+  "description": "A team of a workspace, for workspaces whose plan includes Teams (others answer creating or changing a team, adding members, and a `team_id` sent, `403` with code `PlanRestricted`; a workspace that loses the feature keeps its teams, still read, unwound and enforced). Its documents and envelopes are seen by its members, or only by their sender, as `visibility` says; its templates by all its members, whatever `visibility` says; owners see every team's.",
   "properties": {
     "resource": {
       "description": "Present in single-resource responses.",
@@ -20820,11 +21355,11 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "integer"
     },
     "templates_count": {
-      "description": "Only when `expand` asks for it: how many templates carry the tag.",
+      "description": "Only when `expand` asks for it: how many templates carry the tag, of those the member sees (in a workspace with teams, a template filed under a team counts only for its members, the member who created it, owners and credentials that see every team).",
       "type": "integer"
     },
     "default_for_templates_count": {
-      "description": "Only when `expand` asks for it: how many templates give the tag to the documents they create.",
+      "description": "Only when `expand` asks for it: how many templates give the tag to the documents they create, of those the member sees, as `templates_count` counts them.",
       "type": "integer"
     }
   },
@@ -21743,6 +22278,40 @@ All schemas, parameters, examples, security requirements, and response codes are
             "description": "As on an assignment: the signer signs inside your app, through an embed session, on every document of the envelope, the ones added later too. Their `signing_urls` entry has no link (`url` is `null`). An embed session minted on any of their documents still waiting for them lists the documents of the envelope they still have to sign, and the code their invitation carries verifies them there.",
             "type": "boolean",
             "default": false
+          },
+          "sign_as": {
+            "description": "As on an assignment: the capacity the signer signs in, here on every document of the envelope they are on, the ones added later too. `Sign`, plain signing, when left out or `null`; any other value prints on their row of each document's certificate page and is read back per document with **Get signer capacities**. Matched exactly; anything else answers `400` naming `signers[i].sign_as`. The estimate checks it and prices nothing for it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Sign",
+              "Approve",
+              "Acknowledge",
+              "Party",
+              "Witness",
+              "Intervening",
+              "Receipt",
+              "IssuerEndorserGuarantor",
+              "IssuerEndorserGuarantorSurety",
+              "Surety",
+              "PartySurety",
+              "JointDebtor",
+              "PartyJointDebtor",
+              "ContractingParty",
+              "ContractedParty",
+              "Landlord",
+              "Tenant",
+              "Buyer",
+              "Seller",
+              "AttorneyInFact",
+              "LegalRepresentative",
+              "Employer",
+              "Employee",
+              null
+            ],
+            "example": "Witness"
           }
         },
         "type": "object"
@@ -22330,6 +22899,14 @@ All schemas, parameters, examples, security requirements, and response codes are
       "type": "string",
       "example": "fa88b732db84d01427d4cdd1092"
     },
+    "team_id": {
+      "description": "The team the template is filed under, all of whose members see it whatever the team's visibility (a `sender` team limits only its documents and envelopes), and under which the documents sent from it go; `null` when everyone in the workspace sees it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "example": null
+    },
     "name": {
       "type": "string",
       "example": "template.pdf"
@@ -22349,9 +22926,17 @@ All schemas, parameters, examples, security requirements, and response codes are
       ]
     },
     "status": {
-      "description": "One of uploading, uploaded, processing, ready, failed.",
+      "description": "As the list's `status` filter takes it: `Uploading` and `Uploaded` while the file is stored, `Processing` while its pages are read, then `Ready`, or `Failed`.",
       "type": "string",
-      "example": "ready"
+      "enum": [
+        "New",
+        "Uploading",
+        "Uploaded",
+        "Processing",
+        "Ready",
+        "Failed"
+      ],
+      "example": "Ready"
     },
     "pages": {
       "type": "array",
@@ -22374,6 +22959,14 @@ All schemas, parameters, examples, security requirements, and response codes are
           },
           "name": {
             "type": "string"
+          },
+          "color": {
+            "description": "6-char hex without leading #.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ff8800"
           }
         },
         "type": "object"
@@ -22389,6 +22982,14 @@ All schemas, parameters, examples, security requirements, and response codes are
           },
           "name": {
             "type": "string"
+          },
+          "color": {
+            "description": "6-char hex without leading #.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ff8800"
           }
         },
         "type": "object"
@@ -22396,11 +22997,13 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "created_at": {
       "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "example": "2026-05-14T12:00:00Z"
     },
     "updated_at": {
       "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "example": "2026-05-14T12:00:00Z"
     }
   },
   "type": "object"
@@ -29772,6 +30375,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             },
             "object": {
               "id": "66b2f1a7d8e9f0a1b2c3d4e5",
+              "team_id": null,
               "name": "Contrato padrão",
               "document_name": "Contrato padrão.pdf",
               "message": null,
@@ -29881,6 +30485,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             },
             "object": {
               "id": "66b2f1a7d8e9f0a1b2c3d4e5",
+              "team_id": null,
               "name": "Contrato padrão",
               "document_name": "Contrato padrão.pdf",
               "message": null,
@@ -30003,6 +30608,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
             },
             "object": {
               "id": "66b2f1a7d8e9f0a1b2c3d4e5",
+              "team_id": null,
               "name": "Contrato padrão",
               "document_name": "Contrato padrão.pdf",
               "message": null,
@@ -33346,13 +33952,27 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
 }
 ```
 
+### parameters: ScrolledToEnd
+
+```json
+{
+  "name": "scrolled_to_end",
+  "in": "query",
+  "description": "`true`, `1` or `yes`, in any letter case: the signing page states, with the signature, that the signer scrolled the document to its end; any other value is no statement. A document sent with `require_scroll_to_end` (**Create assignment**) is signed only with it: without it the signature answers `400` with code `ScrollToEndRequired` and nothing is signed. On such a document, its time is kept on the signer's request and the signer's row of the certificate page reads \"O signatário declarou ter percorrido o documento até o fim\"; on any other it is ignored. It is the page's statement, not a proof: any client can send it.",
+  "schema": {
+    "type": "boolean",
+    "example": true
+  }
+}
+```
+
 ### parameters: SignedRender
 
 ```json
 {
   "name": "artifact",
   "in": "query",
-  "description": "`certificated`: the page, or the thumbnail, as it is in the signed document, with its signatures and stamps. Only for a certificated document, and only for the workspace's members and apps: `404` when the document isn't certificated or the caller uses a signer's access code. The first request for a page renders it with the pages around it, ten at a time, so it takes longer than the next ones; a request that finds the document's pages being rendered waits up to 30 seconds, then answers `503` with `Retry-After` if they still aren't ready; it answers `503` at once when the API is already rendering as many pages as it allows. Sent with `Cache-Control: no-store`. The certificate pages at the end of the signed file have no page ID and no render, and the visible seal of a document signed with a digital certificate is only in its `pades` file. Any other value is ignored.",
+  "description": "`certificated`: the page, or the thumbnail, as it is in the signed document, with its signatures and stamps. Only for a certificated document, and only for the workspace's members and apps: `404` when the document isn't certificated or the caller uses a signer's access code. The first request for a page renders it with the pages around it, ten at a time, and the first for the thumbnail renders the first page alone, so it takes longer than the next ones; a request that finds the document's pages being rendered waits up to 30 seconds, then answers `503` with `Retry-After` if they still aren't ready; it answers `503` at once when the API is already rendering as many pages as it allows. Sent with `Cache-Control: no-store`. The certificate pages at the end of the signed file have no page ID and no render, and the visible seal of a document signed with a digital certificate is only in its `pades` file. Any other value is ignored.",
   "schema": {
     "type": "string"
   }
@@ -33518,6 +34138,87 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
               "fontFamily": "Arial",
               "fontSize": 18,
               "backgroundColor": "rgb(195, 230, 203)"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### examples: AssignmentCreateVirtualTwoCapacities
+
+```json
+{
+  "summary": "Create without input, one contact signing in two capacities (method: virtual)",
+  "value": {
+    "method": "virtual",
+    "signers": [
+      {
+        "id": "615605f50e968054a5b7c9b8",
+        "sign_as": "LegalRepresentative"
+      },
+      {
+        "id": "615605f50e968054a5b7c9b8",
+        "sign_as": "AttorneyInFact"
+      },
+      {
+        "id": "615605f50e968054a5b7c9b9",
+        "sign_as": "Witness"
+      }
+    ]
+  }
+}
+```
+
+### examples: AssignmentCreateCollectTwoCapacities
+
+```json
+{
+  "summary": "Create with input fields, one contact signing in two capacities (method: collect)",
+  "value": {
+    "method": "collect",
+    "signers": [
+      {
+        "id": "61521202f665dffcef5f6b24",
+        "sign_as": "LegalRepresentative"
+      },
+      {
+        "id": "61521202f665dffcef5f6b24",
+        "sign_as": "AttorneyInFact"
+      }
+    ],
+    "entries": [
+      {
+        "page_id": "615213ed81b071f4293b2fc2",
+        "fields": [
+          {
+            "signer_id": "61521202f665dffcef5f6b24",
+            "field_id": "6152120297080d55bdd13197",
+            "sign_as": "LegalRepresentative",
+            "display_settings": {
+              "left": 69,
+              "top": 282,
+              "width": 421,
+              "height": 45.86,
+              "fontFamily": "Arial",
+              "fontSize": 18,
+              "backgroundColor": "rgb(185, 218, 255)"
+            }
+          },
+          {
+            "signer_id": "61521202f665dffcef5f6b24",
+            "field_id": "6152120297080d55bdd13197",
+            "sign_as": "AttorneyInFact",
+            "display_settings": {
+              "left": 639,
+              "top": 285,
+              "width": 421,
+              "height": 45.86,
+              "fontFamily": "Arial",
+              "fontSize": 18,
+              "backgroundColor": "rgb(185, 218, 255)"
             }
           }
         ]
@@ -33897,6 +34598,7 @@ Deliveries are HTTP POST bodies, not REST envelopes. Verify the Standard Webhook
           "primary_color": null,
           "secondary_color": null,
           "notification_sender_type": "User",
+          "require_mfa": false,
           "roles": [
             "owner"
           ],

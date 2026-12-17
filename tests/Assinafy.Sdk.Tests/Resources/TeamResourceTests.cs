@@ -22,14 +22,16 @@ public sealed class TeamResourceTests
         _handler.AddJsonResponse(HttpMethod.Get, path, FakeHttpMessageHandler.ApiOk(new[] { team }));
         _handler.AddJsonResponse(HttpMethod.Post, path, FakeHttpMessageHandler.ApiOk(team));
         _handler.AddJsonResponse(HttpMethod.Put, path + "/legal", FakeHttpMessageHandler.ApiOk(team));
-        _handler.AddJsonResponse(HttpMethod.Put, path + "/legal/move", FakeHttpMessageHandler.ApiOk(new { documents = 2, envelopes = 1 }));
+        _handler.AddJsonResponse(HttpMethod.Put, path + "/legal/move", FakeHttpMessageHandler.ApiOk(new { documents = 2, envelopes = 1, templates = 3 }));
 
         (await client.Teams.ListAsync()).Single().MemberIds.Should().Equal("owner");
         var created = await client.Teams.CreateAsync(new() { Name = "Legal" });
         created.Id.Should().Be("legal");
         created.Resource.Should().Be("team");
         (await client.Teams.UpdateAsync("legal", new() { Visibility = "sender" })).Visibility.Should().Be("sender");
-        (await client.Teams.MoveAsync("legal", null)).Documents.Should().Be(2);
+        var moved = await client.Teams.MoveAsync("legal", null);
+        moved.Documents.Should().Be(2);
+        moved.Templates.Should().Be(3);
         (await client.Teams.MoveAsync("legal", "other")).Envelopes.Should().Be(1);
 
         _handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(path, path, path + "/legal",
@@ -123,5 +125,19 @@ public sealed class TeamResourceTests
         await Assert.ThrowsAsync<ValidationException>(() => client.Teams.UpdateAsync("team", new() { Visibility = "public" }));
         await Assert.ThrowsAsync<ValidationException>(() => client.Teams.RemoveMemberAsync("team", ".."));
         _handler.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("legal", """{"team_id":"legal"}""")]
+    [InlineData(null, """{"team_id":null}""")]
+    public async Task TemplateTeam_PreservesExplicitNullAndRejectsWhitespace(string? team, string body)
+    {
+        using var client = Client();
+        const string path = "/v1/accounts/acc/templates/t%2F1/team";
+        _handler.AddJsonResponse(HttpMethod.Put, path, FakeHttpMessageHandler.ApiOk(new { id = "t/1", team_id = team }));
+        (await client.Templates.SetTeamAsync("t/1", team)).TeamId.Should().Be(team);
+        await Assert.ThrowsAsync<ValidationException>(() => client.Templates.SetTeamAsync("t/1", " "));
+        _handler.Requests.Single().RequestUri!.PathAndQuery.Should().Be(path);
+        _handler.RequestBodies.Single().Should().Be(body);
     }
 }

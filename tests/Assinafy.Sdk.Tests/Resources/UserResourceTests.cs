@@ -60,6 +60,8 @@ public sealed class UserResourceTests
     [Theory]
     [InlineData("[]")]
     [InlineData("{}")]
+    [InlineData("""{"user":null}""")]
+    [InlineData("""{"user":{"id":"a"},"accounts":{}}""")]
     [InlineData("""{"id":{}}""")]
     public async Task GetSelf_RejectsInvalidUserData(string data)
     {
@@ -85,18 +87,19 @@ public sealed class UserResourceTests
     }
 
     [Fact]
-    public async Task GetSelf_DeserializesSandboxLegacyUserEnvelopeData()
+    public async Task GetSelf_DeserializesMembershipsWithLoginPolicy()
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Get, "/users/self",
             FakeHttpMessageHandler.ApiOk(new
             {
                 user = User("legacy-user"),
-                accounts = new[] { new { id = "acc", name = "Workspace" } },
+                accounts = new[] { new { id = "acc", name = "Workspace", require_mfa = true } },
             }));
 
         var result = await CreateResource(handler).GetSelfAsync();
 
+        result.Accounts.Single().RequireMfa.Should().BeTrue();
         result.Id.Should().Be("legacy-user");
         result.Name.Should().Be("API User");
     }

@@ -92,6 +92,10 @@ public sealed record TemplatePage : PageBase
 /// </summary>
 public record TemplateListItem
 {
+    /// <summary>Filing team, inherited by future documents. Every team member sees the template. Null for workspace-wide templates.</summary>
+    [JsonPropertyName("team_id")]
+    public string? TeamId { get; init; }
+
     /// <summary>Resource type discriminator; <c>template</c> for templates.</summary>
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
@@ -112,7 +116,7 @@ public record TemplateListItem
     [JsonPropertyName("message")]
     public string? Message { get; init; }
 
-    /// <summary>Processing status — one of <c>uploading</c>, <c>uploaded</c>, <c>processing</c>, <c>ready</c>, or <c>failed</c>.</summary>
+    /// <summary>Processing status: New, Uploading, Uploaded, Processing, Ready or Failed.</summary>
     [JsonPropertyName("status")]
     public string Status { get; init; } = string.Empty;
 
