@@ -2,7 +2,7 @@
     "openapi": "3.1.0",
     "info": {
         "title": "Assinafy API Reference",
-        "description": "The **Assinafy API** is RESTful and gives access to documents, users, workspaces and signers, authenticated with an API key or an access token.\n\n## REST API\n\nHTTP verbs are used according to the request type:\n\n- `GET` to retrieve data;\n- `POST` to create;\n- `PUT` to update;\n- `DELETE` to remove.\n\n### Content type\n\nThe default request and response format is JSON.\n\n### Language\n\nMessages (`message`, and the `message` of each entry in `errors`) are written in the language of the `Accept-Language` header: `pt-BR` or `en`. Regional variants match their language (`en-US` is `en`, `pt` is `pt-BR`), and the first supported language in the header wins. Without a header naming one of them, a request is answered in the language its user chose (`language`, set with `PUT /v1/users/self`), or for the signing page the signer's, and otherwise in Brazilian Portuguese. Field names, codes and values are never translated, so read `code`, not `message`.\n\nE-mails and app push alerts follow the language their recipient chose (the user's or the signer's `language`), not the header of the request that sent them, and are in Brazilian Portuguese until the recipient chooses one. WhatsApp messages are always in Brazilian Portuguese.\n\n### HTTPS and TLS\n\nAll requests must use HTTPS with **TLS 1.2 or higher**. Connections using TLS 1.0 or 1.1 are rejected during the handshake, before any HTTP response is sent, so they fail with a connection error rather than an HTTP status code. If your client reports errors such as `unsupported protocol` or `Could not create SSL/TLS secure channel`, update its runtime or HTTP library, or enable TLS 1.2 explicitly (older Java and .NET Framework versions may need this).\n\n### Response envelope\n\nEvery response is wrapped as `{ status, message, data }`. `status` mirrors the HTTP status code (`200` means success); `data` holds the payload on success and is `null` on error.\n\n### Caching\n\nAnswers carry personal data, so they are sent with `Cache-Control: no-store`, downloaded files included: keep no copy in an HTTP cache. Two exceptions: a document's page images and thumbnail are `private` for a day by default, with an `ETag` (the signed render is `no-store`), and the signing page's logo is `private` for an hour.\n\n### Authentication\n\nMost endpoints require authentication. There are two options: a fixed **API key** (`X-Api-Key` header) or an **access token** (`Authorization: Bearer ...`). See the Authentication section for details. Applications that act in *other people's* workspaces use OAuth instead — see **OAuth Integration Guide**.\n\n## Searching, paginating and sorting\n\nList endpoints accept these query parameters:\n\n| Parameter | Description |\n|-----------|-------------|\n| `search`  | Search term. |\n| `page`    | Page number. |\n| `per-page`| Records per page. Most lists answer 20 a page by default and at most 50 (a larger value answers 50); a list whose own `per-page` parameter says otherwise follows it. |\n| `sort`    | Sort order, e.g. `name` or `-created_at`. |\n\n…and return pagination metadata in response headers: `X-Pagination-Current-Page`, `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Per-Page`.\n\n## Rate limits\n\nRequests are limited per minute: per user when authenticated, a user's API key counted apart from their sessions unless an administrator set the user a limit of their own; on a signing route, per signer request with a signer's access code, the codes sent from one IP address also sharing a looser limit; and per IP address otherwise. A few sensitive endpoints (payments, coupons, MFA, OAuth) have tighter limits of their own. Every limited response carries:\n\n| Header | Description |\n|--------|-------------|\n| `X-Rate-Limit-Limit` | Requests allowed in the current window. |\n| `X-Rate-Limit-Remaining` | Requests left in the current window. |\n| `X-Rate-Limit-Reset` | Seconds until the window resets. |\n\nPast the limit the API answers `429 Too Many Requests` with a `Retry-After` header (seconds). Wait that long before retrying.\n\n## Test and production environments\n\nDuring development use the **sandbox**:<br/>API: https://sandbox.assinafy.com.br/v1 · APP: https://app-sandbox.assinafy.com.br\n\nWhen ready, switch to **production**:<br/>API: https://api.assinafy.com.br/v1 · APP: https://app.assinafy.com.br\n\n## Error codes\n\nThe error code is returned in the `status` attribute.\n\n| Code | Type |\n|------|------|\n| 400 | Bad Request |\n| 401 | Unauthorized |\n| 403 | Forbidden |\n| 404 | Not Found |\n| 415 | Unsupported Media Type |\n| 429 | Too Many Requests |\n| 500 | Internal Server Error |\n\n### Reading a refusal\n\n`message` is written for people and may change. Most `400`s about a field (a model's validation, a missing or an unknown field) also list it in `errors`, each entry with `field`, `code` and `message`, a dot marking a nested field (`address.line1`) and brackets an item of a list (`user_ids[0]`); `code` is `Required`, `UnknownField` or `Invalid`, and the contract endpoints have codes of their own. An entry about the request as a whole has `field` `null`.\n\nA `400`, `403`, `409` or `429` a client can act on carries `code`:\n\n| Status | Code | What to do |\n|---|---|---|\n| 400 | `SignerDataUnconfirmed` | The signer must first confirm their data (`PUT /v1/documents/{documentId}/signers/confirm-data`), then retry. |\n| 400 | `DigitalCertificateRequired` | The signer signs with a digital certificate, not through this route: send them to the signing page. |\n| 400 | `EmailVerificationRequired` | The signer has not verified the e-mail code yet. |\n| 400 | `WhatsappVerificationRequired` | The signer has not verified the WhatsApp code yet. |\n| 400 | `IdentityVerificationRequired` | The signer's identity check is not approved yet. |\n| 400 | `TermsNotAccepted` | The signer must accept the terms of use (`PUT /v1/signers/accept-terms`) first. |\n| 400 | `SignatureImageInvalid` | The signature image is not a PNG or JPEG file: upload another. |\n| 400 | `SignatureImageBlank` | The signature image is blank: upload another. |\n| 400 | `SignatureMissing` | A document with positioned fields needs the signer's signature image first: have them create it, then retry. |\n| 400 | `InitialsMissing` | A document with positioned fields needs the signer's initials image first: have them create it, then retry. |\n| 400 | `ScrollToEndRequired` | The document was sent with `require_scroll_to_end`: the signer signs it on the signing page, which sends `scrolled_to_end=true` once they scrolled it to its end. |\n| 400 | `InsufficientDocuments` | The workspace has no document left in its plan, nor the credits to pay for one: offer more documents or credits, don't retry. |\n| 400 | `InsufficientCredits` | The workspace lacks the credits this costs (notifications, a verification, a resend): offer more credits, don't retry. |\n| 400 | `InvalidEmail` | The e-mail address can't receive messages; the message may suggest a correction. Ask for another address. |\n| 403 | `PlanRestricted` | The workspace's plan doesn't include this: offer the upgrade, don't retry. |\n| 403 | `InactiveWorkspaceMember` | The user is no longer an active member of this workspace: list their workspaces again (`GET /v1/accounts`). |\n| 403 | `FreePlanSignerLimit` | A document or envelope of a free workspace names more signers than its plan allows: send it to fewer, or offer the upgrade; don't retry as is. |\n| 403 | `UserInactive` | The user was deactivated: signing in is refused. |\n| 403 | `InsufficientScope` | The token lacks a scope; `WWW-Authenticate` names it, or `message` where the action checks the scope itself (listing scheduled sends asks for `documents:write` too, userinfo for `openid`). A scope the application's permissions leave out must be added there first, and `account:write` is never granted. Ask for consent again. |\n| 409 | `DocumentNotReady` | The document can't take this now: still being prepared (retry with backoff), held for an identity review, or being certificated. Read its status. |\n| 409 | `DocumentClosed` | The document closed (declined, cancelled, expired, failed or certificated) and won't open again; when cancelling it or taking it out of an envelope, also once every signer has signed it. Don't retry. |\n| 409 | `DocumentAssigned` | Deleting with `unassigned_only` found an assignment on the document: nothing was deleted. |\n| 409 | `EnvelopeOpen` | Deleting the envelope, or a document of it, while it still has open documents: cancel the envelope first. |\n| 409 | `EnvelopeClosed` | Every document of the envelope is signed, declined, cancelled, expired or failed: it takes no more documents or reminders. Don't retry. |\n| 409 | `CreditCeilingExceeded` | The request costs more than its `max_total_credits`: nothing was charged. Estimate again before retrying. |\n| 409 | `IdempotencyKeyInUse` | Another request with this `Idempotency-Key` is still running: retry in a moment. |\n| 409 | `TagInUse` | Detach the tag first, or send `force=true`. |\n| 409 | `SubscriptionChanged` | Read the subscription again before retrying. |\n| 409 | `CouponInUse` | Another purchase is using the coupon, which has a usage limit, right now: try again in a moment. |\n| 409 | `ContractChanged` | Read the contract again before retrying. |\n| 409 | `OwnerMfaRequired` | Requiring two-factor authentication of a workspace's members needs it on the owner's own account first: turn it on, then retry. |\n| 409 | `PaymentPending` | The card payment is still being processed: don't pay again. The credits are added once the card issuer confirms it; read the credit history later. |\n| 429 | `FreePlanEmailLimit` | The free plan's daily signer e-mail limit has no room for these invitations now: retry after the `Retry-After` seconds, or offer the upgrade. |\n\nA route may document other codes of its own. A refusal without `code` carries `message`, and `errors` only on a `400` about a field as above; a route may refuse a field in `message` alone. The admin API answers in its own shape, without these fields.\n\n## Client libraries and tools\n\nOfficial SDKs for nine languages, a CLI, an MCP server and an n8n node are listed under **SDKs & Tools**. To work from the spec directly — Postman, Insomnia or your own generated client — see **OpenAPI & API Clients**.",
+        "description": "The **Assinafy API** is RESTful and gives access to documents, users, workspaces and signers, authenticated with an API key or an access token.\n\n## REST API\n\nHTTP verbs are used according to the request type:\n\n- `GET` to retrieve data;\n- `POST` to create;\n- `PUT` to update;\n- `DELETE` to remove.\n\n### Content type\n\nThe default request and response format is JSON.\n\n### Language\n\nMessages (`message`, and the `message` of each entry in `errors`) are written in the language of the `Accept-Language` header: `pt-BR` or `en`. Regional variants match their language (`en-US` is `en`, `pt` is `pt-BR`), and the first supported language in the header wins. Without a header naming one of them, a request is answered in the language its user chose (`language`, set with `PUT /v1/users/self`), or for the signing page the signer's, and otherwise in Brazilian Portuguese. Field names, codes and values are never translated, so read `code`, not `message`.\n\nE-mails and app push alerts follow the language their recipient chose (the user's or the signer's `language`), not the header of the request that sent them, and are in Brazilian Portuguese until the recipient chooses one. WhatsApp messages are always in Brazilian Portuguese.\n\n### HTTPS and TLS\n\nAll requests must use HTTPS with **TLS 1.2 or higher**. Connections using TLS 1.0 or 1.1 are rejected during the handshake, before any HTTP response is sent, so they fail with a connection error rather than an HTTP status code. If your client reports errors such as `unsupported protocol` or `Could not create SSL/TLS secure channel`, update its runtime or HTTP library, or enable TLS 1.2 explicitly (older Java and .NET Framework versions may need this).\n\n### Response envelope\n\nEvery response is wrapped as `{ status, message, data }`. `status` mirrors the HTTP status code (`200` means success); `data` holds the payload on success and is `null` on error.\n\n### Caching\n\nAnswers carry personal data, so they are sent with `Cache-Control: no-store`, downloaded files included: keep no copy in an HTTP cache. Two exceptions: a document's page images and thumbnail are `private` for a day by default, with an `ETag` (the signed render is `no-store`), and the signing page's logo is `private` for an hour.\n\n### Authentication\n\nMost endpoints require authentication. There are two options: a fixed **API key** (`X-Api-Key` header) or an **access token** (`Authorization: Bearer ...`). See the Authentication section for details. Applications that act in *other people's* workspaces use OAuth instead — see **OAuth Integration Guide**.\n\n## Searching, paginating and sorting\n\nList endpoints accept these query parameters:\n\n| Parameter | Description |\n|-----------|-------------|\n| `search`  | Search term. |\n| `page`    | Page number. |\n| `per-page`| Records per page. Most lists answer 20 a page by default and at most 50 (a larger value answers 50); a list whose own `per-page` parameter says otherwise follows it. |\n| `sort`    | Sort order, e.g. `name` or `-created_at`. |\n\n…and return pagination metadata in response headers: `X-Pagination-Current-Page`, `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Per-Page`.\n\n## Rate limits\n\nRequests are limited per minute: per user when authenticated, a user's API key counted apart from their sessions unless an administrator set the user a limit of their own; on a signing route, per signer request with a signer's access code, the codes sent from one IP address also sharing a looser limit; and per IP address otherwise. A few sensitive endpoints (payments, coupons, MFA, OAuth) have tighter limits of their own. Every limited response carries:\n\n| Header | Description |\n|--------|-------------|\n| `X-Rate-Limit-Limit` | Requests allowed in the current window. |\n| `X-Rate-Limit-Remaining` | Requests left in the current window. |\n| `X-Rate-Limit-Reset` | Seconds until the window resets. |\n\nPast the limit the API answers `429 Too Many Requests` with a `Retry-After` header (seconds). Wait that long before retrying.\n\n## Test and production environments\n\nDuring development use the **sandbox**:<br/>API: https://sandbox.assinafy.com.br/v1 · APP: https://app-sandbox.assinafy.com.br\n\nWhen ready, switch to **production**:<br/>API: https://api.assinafy.com.br/v1 · APP: https://app.assinafy.com.br\n\n## Error codes\n\nThe error code is returned in the `status` attribute.\n\n| Code | Type |\n|------|------|\n| 400 | Bad Request |\n| 401 | Unauthorized |\n| 403 | Forbidden |\n| 404 | Not Found |\n| 415 | Unsupported Media Type |\n| 429 | Too Many Requests |\n| 500 | Internal Server Error |\n\n### Reading a refusal\n\n`message` is written for people and may change. Most `400`s about a field (a model's validation, a missing or an unknown field) also list it in `errors`, each entry with `field`, `code` and `message`, a dot marking a nested field (`address.line1`) and brackets an item of a list (`user_ids[0]`); `code` is `Required`, `UnknownField` or `Invalid`, and the contract endpoints have codes of their own. An entry about the request as a whole has `field` `null`.\n\nA `400`, `403`, `409` or `429` a client can act on carries `code`:\n\n| Status | Code | What to do |\n|---|---|---|\n| 400 | `SignerDataUnconfirmed` | The signer must first confirm their data (`PUT /v1/documents/{documentId}/signers/confirm-data`), then retry. |\n| 400 | `DigitalCertificateRequired` | The signer signs with a digital certificate, not through this route: send them to the signing page. |\n| 400 | `EmailVerificationRequired` | The signer has not verified the e-mail code yet. |\n| 400 | `WhatsappVerificationRequired` | The signer has not verified the WhatsApp code yet. |\n| 400 | `IdentityVerificationRequired` | The signer's identity check is not approved yet. |\n| 400 | `TermsNotAccepted` | The signer must accept the terms of use (`PUT /v1/signers/accept-terms`) first. |\n| 400 | `SignatureImageInvalid` | The signature image is not a PNG or JPEG file: upload another. |\n| 400 | `SignatureImageBlank` | The signature image is blank: upload another. |\n| 400 | `SignatureMissing` | A document with positioned fields needs the signer's signature image first: have them create it, then retry. |\n| 400 | `InitialsMissing` | A document with positioned fields needs the signer's initials image first: have them create it, then retry. |\n| 400 | `ScrollToEndRequired` | The document was sent with `require_scroll_to_end`: the signer signs it on the signing page, which sends `scrolled_to_end=true` once they scrolled it to its end. |\n| 400 | `InsufficientDocuments` | The workspace has no document left in its plan, nor the credits to pay for one: offer more documents or credits, don't retry. |\n| 400 | `InsufficientCredits` | The workspace lacks the credits this costs (notifications, a verification, a resend; a send past the plan's documents also pays its extra document from them): offer more credits, don't retry. |\n| 400 | `InvalidEmail` | The e-mail address can't receive messages; the message may suggest a correction. Ask for another address. |\n| 403 | `PlanRestricted` | The workspace's plan doesn't include this: offer the upgrade, don't retry. |\n| 403 | `InactiveWorkspaceMember` | The user is no longer an active member of this workspace: list their workspaces again (`GET /v1/accounts`). |\n| 403 | `FreePlanSignerLimit` | A document or envelope of a free workspace names more signers than its plan allows: send it to fewer, or offer the upgrade; don't retry as is. |\n| 403 | `UserInactive` | The user was deactivated: signing in is refused. |\n| 403 | `InsufficientScope` | The token lacks a scope; `WWW-Authenticate` names it, or `message` where the action checks the scope itself (listing scheduled sends asks for `documents:write` too, userinfo for `openid`). A scope the application's permissions leave out must be added there first, and `account:write` is never granted. Ask for consent again. |\n| 409 | `DocumentNotReady` | The document can't take this now: still being prepared (retry with backoff), held for an identity review, or being certificated. Read its status. |\n| 409 | `DocumentClosed` | The document closed (declined, cancelled, expired, failed or certificated) and won't open again; when cancelling it or taking it out of an envelope, also once every signer has signed it. Don't retry. |\n| 409 | `DocumentAssigned` | Deleting with `unassigned_only` found an assignment on the document: nothing was deleted. |\n| 409 | `EnvelopeOpen` | Deleting the envelope, or a document of it, while it still has open documents: cancel the envelope first. |\n| 409 | `EnvelopeClosed` | Every document of the envelope is signed, declined, cancelled, expired or failed: it takes no more documents or reminders. Don't retry. |\n| 409 | `CreditCeilingExceeded` | The request costs more than its `max_total_credits`: nothing was charged. Estimate again before retrying. |\n| 409 | `IdempotencyKeyInUse` | Another request with this `Idempotency-Key` is still running: retry in a moment. |\n| 409 | `TagInUse` | Detach the tag first, or send `force=true`. |\n| 409 | `SubscriptionChanged` | Read the subscription again before retrying. |\n| 409 | `CouponInUse` | Another purchase is using the coupon, which has a usage limit, right now: try again in a moment. |\n| 409 | `ContractChanged` | Read the contract again before retrying. |\n| 409 | `OwnerMfaRequired` | Requiring two-factor authentication of a workspace's members needs it on the owner's own account first: turn it on, then retry. |\n| 409 | `PaymentPending` | The card payment is still being processed: don't pay again. The credits are added once the card issuer confirms it; read the credit history later. |\n| 429 | `FreePlanEmailLimit` | The free plan's daily signer e-mail limit has no room for these invitations now: retry after the `Retry-After` seconds, or offer the upgrade. |\n\nA route may document other codes of its own. A refusal without `code` carries `message`, and `errors` only on a `400` about a field as above; a route may refuse a field in `message` alone. The admin API answers in its own shape, without these fields.\n\n## Client libraries and tools\n\nOfficial SDKs for nine languages, a CLI, an MCP server and an n8n node are listed under **SDKs & Tools**. To work from the spec directly — Postman, Insomnia or your own generated client — see **OpenAPI & API Clients**.",
         "version": "1.0.0"
     },
     "servers": [
@@ -200,6 +200,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -336,6 +339,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -1048,6 +1054,34 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "allow_handoff": {
+                                        "description": "Paid plans only. A verified Email or Whatsapp signer can transfer once, without further approval. The original channels and invitation prices apply.",
+                                        "type": "boolean",
+                                        "default": false
+                                    },
+                                    "approvers": {
+                                        "description": "Paid plans only. Distinct workspace contacts who review before the first signing step. Everyone must approve. A rejection stops the document. At least one signer remains required.",
+                                        "type": "array",
+                                        "items": {
+                                            "required": [
+                                                "id"
+                                            ],
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "verification_method": {
+                                                    "type": "string",
+                                                    "default": "Email",
+                                                    "enum": [
+                                                        "Email",
+                                                        "Whatsapp"
+                                                    ]
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
                                     "method": {
                                         "description": "`virtual` (the default) signs without input fields; `collect` places input fields on pages. Signers with `DigitalCertificate` verification need `virtual` (`collect` returns `400`).",
                                         "type": "string",
@@ -1231,7 +1265,7 @@
                                         ]
                                     },
                                     "copy_receiver_ids": {
-                                        "description": "IDs of the workspace's signers who receive a copy of the signed document. An empty or unknown ID answers `400`.",
+                                        "description": "IDs of the workspace contacts selected to receive a copy of the signed document. A copy recipient without an email address is accepted by ID but receives no copy by email. An empty or unknown ID answers `400`.",
                                         "type": "array",
                                         "items": {
                                             "type": "string"
@@ -1327,7 +1361,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/BadRequest",
-                        "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, `require_scroll_to_end` is not a JSON boolean, the document is not ready or already has one, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `At least one signer is required.`)."
+                        "description": "The body cannot make an assignment: a signer, copy receiver, method, step, page, field, expiration or reminder is missing or invalid, `message` is not text (`Message must be a string.`), a `page_id` or `field_id` is a list or an object (`The field_id must be a single value.`), a `display_settings` is text that holds no JSON object (`Give display_settings as an object.`), `require_scroll_to_end` is not a JSON boolean, the document is not ready or already has one, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `At least one signer is required.`)."
                     },
                     "409": {
                         "$ref": "#/components/responses/CreditCeilingExceeded"
@@ -1512,8 +1546,36 @@
                         "application/json": {
                             "schema": {
                                 "properties": {
+                                    "allow_handoff": {
+                                        "description": "Paid plans only. A verified Email or Whatsapp signer can transfer once, without further approval. The original channels and invitation prices apply.",
+                                        "type": "boolean",
+                                        "default": false
+                                    },
+                                    "approvers": {
+                                        "description": "Paid plans only. Distinct workspace contacts who review before the first signing step. Everyone must approve. A rejection stops the document. At least one signer remains required.",
+                                        "type": "array",
+                                        "items": {
+                                            "required": [
+                                                "id"
+                                            ],
+                                            "properties": {
+                                                "id": {
+                                                    "type": "string"
+                                                },
+                                                "verification_method": {
+                                                    "type": "string",
+                                                    "default": "Email",
+                                                    "enum": [
+                                                        "Email",
+                                                        "Whatsapp"
+                                                    ]
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
                                     "method": {
-                                        "description": "Send the method you will create the assignment with. With `collect`, a `DigitalCertificate` signer returns `400`, because certificate signing works only on `virtual` assignments.",
+                                        "description": "Send the method you will create the assignment with. Defaults to `virtual`, as on Create assignment. With `collect`, a `DigitalCertificate` signer returns `400`, because certificate signing works only on `virtual` assignments.",
                                         "type": "string",
                                         "enum": [
                                             "virtual",
@@ -1640,7 +1702,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/BadRequest",
-                        "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it (and, for a contact listed twice, once per capacity, of their fields with `collect`), and the document must be able to take one (e.g. `At least one signer is required.`)."
+                        "description": "The body cannot make an assignment: the same checks of signers, methods and steps as creating it (and, for a contact listed twice, once per capacity, of their fields with `collect`), with `collect` each field's `display_settings` text as creating it checks it (`Give display_settings as an object.`), and the document must be able to take one (e.g. `At least one signer is required.`)."
                     },
                     "403": {
                         "description": "The free workspace exceeds its signer limit (`FreePlanSignerLimit`), the plan lacks a verification or notification method sent (`PlanRestricted`), or an OAuth app's token lacks `documents:write` (`InsufficientScope`); also a deactivated membership (`InactiveWorkspaceMember`) or a role.",
@@ -3006,6 +3068,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -3144,6 +3209,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -3320,6 +3388,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -4013,7 +4084,7 @@
                         }
                     },
                     "400": {
-                        "description": "`envelope_id` refused as sent: not text, an entry of `errors`.",
+                        "description": "A filter refused as sent, an entry of `errors`: `envelope_id` not text, or another filter sent as a list or an object (such as `search[]=`: `Search must be a string.`).",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4160,6 +4231,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -4190,6 +4264,17 @@
                 "parameters": [
                     {
                         "$ref": "#/components/parameters/AccountId"
+                    },
+                    {
+                        "name": "expand",
+                        "in": "query",
+                        "description": "`awaiting_certification` adds whether each document only waits to be certificated. Other values are ignored.",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "awaiting_certification"
+                            ]
+                        }
                     },
                     {
                         "$ref": "#/components/parameters/Search"
@@ -4253,7 +4338,7 @@
                         }
                     },
                     "400": {
-                        "description": "`envelope_id` refused as sent: not text, an entry of `errors`.",
+                        "description": "A filter refused as sent, an entry of `errors`: `envelope_id` not text, or another filter sent as a list or an object (such as `search[]=`: `Search must be a string.`).",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4455,7 +4540,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/SignerStepPending",
-                        "description": "The signer's step has not started yet (sequential signing)."
+                        "description": "The signer's step has not started yet (sequential signing), or a certificate or identity-check signer has not yet passed what this document asks before it is read, whether the access code is this document's or, outside an envelope, another document's of theirs: confirmed their data (`SignerDataUnconfirmed`), accepted the terms (`TermsNotAccepted`) or passed the identity check (`IdentityVerificationRequired`)."
                     },
                     "410": {
                         "$ref": "#/components/responses/SignerAccessClosed",
@@ -4901,7 +4986,8 @@
                         }
                     },
                     "404": {
-                        "$ref": "#/components/responses/NotFound"
+                        "$ref": "#/components/responses/NotFound",
+                        "description": "The document does not exist, the artifact is not available, or its file is not in storage."
                     },
                     "410": {
                         "$ref": "#/components/responses/SignerAccessClosed",
@@ -4909,7 +4995,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/SignerStepPending",
-                        "description": "The signer's step has not started yet (sequential signing)."
+                        "description": "The signer's step has not started yet (sequential signing), or a certificate or identity-check signer has not yet passed what this document asks before it is read, whether the access code is this document's or, outside an envelope, another document's of theirs: confirmed their data (`SignerDataUnconfirmed`), accepted the terms (`TermsNotAccepted`) or passed the identity check (`IdentityVerificationRequired`)."
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
@@ -4942,7 +5028,7 @@
                     "Documents"
                 ],
                 "summary": "Verify a signed document",
-                "description": "Verify a document by its signature hash (found on a signed document) and return its certification details. Always returns `200`: when the hash is not found or the document is not signed, `is_valid` is `false`, the other fields are `null`, and `message` explains why. Public endpoint.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fdocuments%2F%7BdocumentSignatureHash%7D%2Fverify) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentSignatureHash%257D%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentSignatureHash%257D%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Verify a document by its signature hash (found on a signed document) and return its certification details. Always returns `200`: when the hash is not found or the document is not signed, `is_valid` is `false`, the other fields are `null`, and `message` explains why. A document its workspace's retention period erased still verifies: `is_valid` is `true` with its signing dates and counts, `erased_at` says when it was erased and `message` says so; nothing else of it remains. Public endpoint.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fdocuments%2F%7BdocumentSignatureHash%7D%2Fverify) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentSignatureHash%257D%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentSignatureHash%257D%252Fverify%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "1785911435e8ea338aed4c7ecf0b008c",
                 "parameters": [
                     {
@@ -5073,6 +5159,458 @@
                         "oauth2": [
                             "documents:write"
                         ]
+                    }
+                ]
+            }
+        },
+        "/v1/accounts/{accountId}/document-retention": {
+            "get": {
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Get the document retention period",
+                "description": "How long the workspace keeps its finished documents before hiding and then erasing them. Owners only, on a plan with its own retention period (Pro or Enterprise, monthly or annual) or an Enterprise contract. `null`, as every workspace starts, keeps them.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fdocument-retention) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "65fc9aecd58cfa13862829269542498f",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AccountId"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The setting",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/DocumentRetentionSetting"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; the workspace's plan doesn't include its own retention period (`PlanRestricted`); or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ]
+            },
+            "put": {
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Set the document retention period",
+                "description": "Owners only, on a plan with its own retention period (Pro or Enterprise, monthly or annual) or an Enterprise contract. Sets how long the workspace keeps its finished documents: signed, declined, cancelled or expired. The period runs from the day a document finished, and the document is hidden on the day after the period's last day; a month or a year that lands on a day its month lacks ends on that month's last day (finished on 2026-08-31, six months end on 2027-02-28: hidden on 2027-03-01). It is hidden with the same soft delete `DELETE /v1/documents/{documentId}` uses, a signed one too, although that route refuses a signed document to a member. For a document signed by everyone, that day its signers invited by e-mail get one e-mail per address, at the address of their signing, with the day it will be erased and a link to their signed copy until then, and to its A1-certified version when it has one; the signers of a declined, cancelled or expired document get none. Thirty days after it is hidden it is erased: its files are removed from storage, and its signers' field values, addresses, recorded places, identity-check data and the messages sent to them; Assinafy's internal backups expire later. Until then an owner can restore it (`PUT /v1/accounts/{accountId}/document-retention/hidden/{documentId}/restore`). A record stays that verification by hash reads: the document is authentic, when it was signed and when it was erased. Seven days before the hiding, every active owner of the workspace not scheduled for deletion gets one e-mail listing the documents, the day they are hidden and the day they are erased; a document is hidden only after that e-mail went out to at least one of them, seven days after it. A workspace gets at most one such e-mail a day, naming up to 100 documents; more are announced on the next days, each seven days before it is hidden. The period applies to documents already finished too: those past it are announced, and hidden seven days later. Never hidden for retention: a document still out for signature or held for an identity review, a draft, one whose certification is underway or failed, one of an envelope that is still open, one under contract tracking (a contract, or an amendment, renewal or termination of one), and one an owner kept (`PUT /v1/documents/{documentId}/retention/keep`). `null` turns it off. Changing it, or turning it off, withdraws the hidings already announced: under the new period each document due is announced again, seven days ahead. Off by default. Once the workspace leaves its plan (a downgrade, or the plan ending) or falls into arrears on it (an unpaid renewal; on a contract, a charge declined, expired, overdue, disputed, refunded or canceled), retention stops at once: nothing more is announced, hidden or erased, the hidings announced are withdrawn, and these routes refuse, but for the hidden documents and restoring one, until it is back on such a plan, paid. The period stays as set, and its return announces each document due again, seven days ahead. A document already hidden stays hidden and restorable meanwhile, and is erased once the plan is back, on its day or at once if that day has passed; while on the plan, it is erased on its day whatever the period does meanwhile, unless an owner restores it.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fdocument-retention) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "7ba07009167e7139501cb04fb8e09d09",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AccountId"
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DocumentRetentionSetting"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The setting",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/DocumentRetentionSetting"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "`period` missing, or not one of the periods nor `null`.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ErrorEnvelope"
+                                        }
+                                    ]
+                                },
+                                "example": {
+                                    "status": 400,
+                                    "message": "The period must be one of P3M, P6M, P12M, P24M, P60M, or null."
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; the workspace's plan doesn't include its own retention period (`PlanRestricted`); or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ]
+            }
+        },
+        "/v1/documents/{documentId}/retention": {
+            "get": {
+                "tags": [
+                    "Documents"
+                ],
+                "summary": "Get a document's retention",
+                "description": "Owners only, on a plan with its own retention period (Pro or Enterprise, monthly or annual) or an Enterprise contract. Whether the document's hiding under the workspace's retention period is announced, and for which day, and whether an owner kept it. See **Set the document retention period**.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fretention) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fretention%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fretention%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "ed15db9de88aa378b0effa1623f986b2",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/DocumentId"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The document's retention",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/DocumentRetention"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; the workspace's plan doesn't include its own retention period (`PlanRestricted`); or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "description": "The document is not in the workspace.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ErrorEnvelope"
+                                        }
+                                    ]
+                                },
+                                "example": {
+                                    "status": 404,
+                                    "message": "Document not found."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ]
+            }
+        },
+        "/v1/documents/{documentId}/retention/keep": {
+            "put": {
+                "tags": [
+                    "Documents"
+                ],
+                "summary": "Keep a document",
+                "description": "Owners only, on a plan with its own retention period (Pro or Enterprise, monthly or annual) or an Enterprise contract. The document is never hidden or erased for the workspace's retention period, whatever the period, and a hiding announced for it is cancelled. Any document of the workspace can be kept; keeping one already kept changes nothing.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fretention%2Fkeep) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fretention%252Fkeep%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fretention%252Fkeep%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "7b9f6739631e1513f7ef55046c9476c5",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/DocumentId"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The document's retention",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/DocumentRetention"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; the workspace's plan doesn't include its own retention period (`PlanRestricted`); or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "description": "The document is not in the workspace.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ErrorEnvelope"
+                                        }
+                                    ]
+                                },
+                                "example": {
+                                    "status": 404,
+                                    "message": "Document not found."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ]
+            }
+        },
+        "/v1/accounts/{accountId}/document-retention/hidden": {
+            "get": {
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "List documents hidden by retention",
+                "description": "Owners only, whatever the plan or the setting: a document the retention period hid goes on to its erasure, which waits while the workspace is not on a plan with its own retention period. The documents it hid whose erasure has not started, the most recently hidden first, each with the day it was hidden and the day it is erased; until then an owner can restore one. They appear in no other list. Paged: 20 per page by default, up to 100 (`per-page`); the `X-Pagination-Total-Count`, `X-Pagination-Page-Count`, `X-Pagination-Current-Page` and `X-Pagination-Per-Page` headers describe the full list.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fdocument-retention%2Fhidden) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%252Fhidden%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%252Fhidden%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "138fe387d94a986f5e1abf8913892fc1",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AccountId"
+                    },
+                    {
+                        "$ref": "#/components/parameters/Page"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PerPage"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The hidden documents",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "$ref": "#/components/schemas/HiddenDocument"
+                                                    }
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ]
+            }
+        },
+        "/v1/accounts/{accountId}/document-retention/hidden/{documentId}/restore": {
+            "put": {
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Restore a document hidden by retention",
+                "description": "Owners only, whatever the plan or the setting. Brings back a document the retention period hid, before its erasure starts, exactly as the hiding left it, in its team, and keeps it: no run hides it again; its signers not told of the hiding yet are not told. Restoring a document that is not hidden changes nothing. Once its erasure started it can't be restored (`410`). A document a member deleted is not restored here (`404`).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fdocument-retention%2Fhidden%2F%7BdocumentId%7D%2Frestore) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%252Fhidden%252F%257BdocumentId%257D%252Frestore%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fdocument-retention%252Fhidden%252F%257BdocumentId%257D%252Frestore%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "7cb5ca14632b0bf6ec8eda9d776d3ba4",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/AccountId"
+                    },
+                    {
+                        "$ref": "#/components/parameters/DocumentId"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The document's retention",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/Envelope"
+                                        },
+                                        {
+                                            "properties": {
+                                                "data": {
+                                                    "$ref": "#/components/schemas/DocumentRetention"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden",
+                        "description": "Not an owner; or an OAuth application token, a deactivated membership or a role refuses it."
+                    },
+                    "404": {
+                        "description": "The document is not in the workspace, or a member deleted it.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ErrorEnvelope"
+                                        }
+                                    ]
+                                },
+                                "example": {
+                                    "status": 404,
+                                    "message": "Document not found."
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/DocumentErased"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
                     }
                 ]
             }
@@ -5221,6 +5759,10 @@
                             }
                         }
                     },
+                    "400": {
+                        "$ref": "#/components/responses/ValidationError",
+                        "description": "A tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space), in `errors` naming `name`; nothing is attached."
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound",
                         "description": "The document is not found: not in the workspace, or of a team the member does not see."
@@ -5315,6 +5857,10 @@
                                 }
                             }
                         }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/ValidationError",
+                        "description": "A tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space), in `errors` naming `name`; nothing is attached."
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound",
@@ -5682,6 +6228,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -5759,6 +6308,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -6274,7 +6826,7 @@
                         }
                     },
                     "400": {
-                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `reminder` (other than `daily`, `weekly` or `null`); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `signers[i].sign_as` (not one of the codes, matched exactly as on an assignment); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document, a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, a balance too low for the envelope, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors` (a list refused as a whole is not read item by item), an item of a list named by its index (`documents[1].signer_ids`): `name`; `message` (not text); `reminder` (other than `daily`, `weekly` or `null`); `signers` and `documents` (missing, empty, not a list, or more than 20 signers or 20 documents; `documents` also when its documents hold more than 2,000 fields between them, a virtual document's being one per signer, or more than 100 copy receivers); `signers[i].id` (missing, listed twice, not a signer of the workspace, or on no document); `signers[i].verification_method` (not a code); `signers[i].notification_methods` (not a list of codes); `signers[i].step` (sent at all); `signers[i].sign_as` (not one of the codes, matched exactly as on an assignment); `documents[i].id` (missing, listed twice, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `documents[i].method` (other than `virtual` or `collect`); `documents[i].entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `documents[i].entries[j].fields[k].display_settings` (text that holds no JSON object); `documents[i].expires_at` (not text, a number or null); `documents[i].signer_ids` (missing, not a list of ids, a signer not listed once in `signers`, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer). A page or field the assignment doesn't find on a `collect` document (or a `page_id` or `field_id` that is a list or an object), a method code the platform doesn't know, a verification and notification that don't pair, a signer without the e-mail or WhatsApp number their method needs, an `embedded` other than `true`, `false`, `1` or `0` (`null` reads as left out, as on an assignment) or set for a signer verified other than by Email or WhatsApp, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment; a balance too low for the envelope also with its `code`, `InsufficientDocuments` or `InsufficientCredits`.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6966,7 +7518,8 @@
                         "$ref": "#/components/responses/DocumentsReadForbidden"
                     },
                     "404": {
-                        "$ref": "#/components/responses/NotFound"
+                        "$ref": "#/components/responses/NotFound",
+                        "description": "The envelope does not exist, none of its documents has the artifact, or a file it bundles is not in storage."
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
@@ -7398,7 +7951,7 @@
                         }
                     },
                     "400": {
-                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors`: `id` (missing, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `method` (other than `virtual` or `collect`); `entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `signer_ids` (missing, not a list of ids, listed twice, not a signer of the envelope's documents, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer); `expires_at` (not text, a number or null); a null `field` when the envelope already has 20 documents or has had 60 in all, ones taken out included, or would hold more than 2,000 fields (a virtual document's being one per signer) or more than 100 copy receivers with this one. A page or field the assignment doesn't find on a `collect` document, a balance too low, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
+                        "description": "Refused as sent; nothing was created or charged. Each field at fault is an entry of `errors`: `id` (missing, or a document that can't take the assignment: not found, not `metadata_ready`, or already assigned); `method` (other than `virtual` or `collect`); `entries` (missing for `collect`, or not a list of pages with fields naming their `signer_id`); `entries[j].fields[k].display_settings` (text that holds no JSON object); `signer_ids` (missing, not a list of ids, listed twice, not a signer of the envelope's documents, for `collect` not exactly the signers on its fields, or a digital-certificate signer on a `collect` document or with another signer); `expires_at` (not text, a number or null); a null `field` when the envelope already has 20 documents or has had 60 in all, ones taken out included, or would hold more than 2,000 fields (a virtual document's being one per signer) or more than 100 copy receivers with this one. A page or field the assignment doesn't find on a `collect` document (or a `page_id` or `field_id` that is a list or an object), a balance too low, an `expires_at` or `copy_receiver_ids` the assignment refuses, and a document another request assigned or put back into processing meanwhile answer `400` with `message` only, as on an assignment.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7939,7 +8492,7 @@
                         }
                     },
                     "400": {
-                        "description": "A body that isn't an object; a standard type (`signature`, `initial`, `signatureDate`); or, in `errors`, `name` or `type` missing (`Required`), an unknown type, a `name` or `regex` over 255 characters, an invalid `regex`, a `choice` without valid `choices`, or a non-null `display` other than `menu` or `radio` on a `choice` (`Invalid`).",
+                        "description": "A body that isn't an object; a standard type (`signature`, `initial`, `signatureDate`); or, in `errors`, `name` or `type` missing (`Required`), an unknown type, a `name` or `regex` that is not text or is over 255 characters, an invalid `regex`, a `choice` without valid `choices`, or a non-null `display` other than `menu` or `radio` on a `choice` (`Invalid`).",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -8784,6 +9337,9 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -8861,6 +9417,9 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -8881,7 +9440,7 @@
                     "Users"
                 ],
                 "summary": "Get my notification preferences",
-                "description": "Which owner-facing document notifications the authenticated user receives by e-mail. All thirteen keys are always returned; everything defaults to `true`. Account and security e-mail (welcome, password reset, invitations, account deletion) is not configurable and never appears here. Not available to third-party OAuth applications (`403`), whatever their scopes: these are the user's personal settings. Assinafy's own apps can reach it.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fusers%2Fself%2Fnotification-preferences) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fnotification-preferences%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fnotification-preferences%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Which owner-facing e-mails the authenticated user receives: about documents, and the usage notices of the Free workspaces they own. All fifteen keys are always returned; everything defaults to `true`. Account and security e-mail (welcome, password reset, invitations, account deletion) is not configurable and never appears here. Not available to third-party OAuth applications (`403`), whatever their scopes: these are the user's personal settings. Assinafy's own apps can reach it.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fusers%2Fself%2Fnotification-preferences) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fnotification-preferences%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fusers%252Fself%252Fnotification-preferences%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "d51841b1f067607aec5746058815cd28",
                 "responses": {
                     "200": {
@@ -9301,7 +9860,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/SignerStepPending",
-                        "description": "The signer's step has not started yet (sequential signing)."
+                        "description": "The signer's step has not started yet (sequential signing), or a certificate or identity-check signer has not yet passed what this document asks before it is read, whether the access code is this document's or, outside an envelope, another document's of theirs: confirmed their data (`SignerDataUnconfirmed`), accepted the terms (`TermsNotAccepted`) or passed the identity check (`IdentityVerificationRequired`)."
                     },
                     "410": {
                         "$ref": "#/components/responses/SignerAccessClosed",
@@ -9384,7 +9943,7 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/SignerStepPending",
-                        "description": "The signer's step has not started yet (sequential signing)."
+                        "description": "The signer's step has not started yet (sequential signing), or a certificate or identity-check signer has not yet passed what this document asks before it is read, whether the access code is this document's or, outside an envelope, another document's of theirs: confirmed their data (`SignerDataUnconfirmed`), accepted the terms (`TermsNotAccepted`) or passed the identity check (`IdentityVerificationRequired`)."
                     },
                     "410": {
                         "$ref": "#/components/responses/SignerAccessClosed",
@@ -9889,7 +10448,7 @@
                         }
                     },
                     "400": {
-                        "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; a `reminder` other than `daily`, `weekly` or `null`; a `require_scroll_to_end` other than `true`, `false` or `null`; or the request refused as **Estimate assignment cost** refuses it.",
+                        "description": "`send_at` missing, unreadable, less than an hour or more than 90 days ahead; an `expires_at` less than two hours after it; the document already has an assignment, or a scheduled send pending or being sent; a `reminder` other than `daily`, `weekly` or `null`; a `require_scroll_to_end` other than `true`, `false` or `null`; a `message` that is not text, in `errors`; or the request refused as **Estimate assignment cost** refuses it.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -10678,11 +11237,18 @@
                             }
                         }
                     },
+                    "400": {
+                        "$ref": "#/components/responses/ValidationError",
+                        "description": "A filter sent as a list or an object (such as `search[]=`), in `errors` (`Search must be a string.`)."
+                    },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -10780,6 +11346,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -11025,6 +11594,25 @@
                                             "type": "object"
                                         }
                                     ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The contact is on a document of the workspace, one its retention policy hid and an owner can still restore included. The latest live one is named, unless it is of a team the member does not see (`a document of another team`); with only hidden ones, none is (`a hidden document`).",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ErrorEnvelope"
+                                        }
+                                    ]
+                                },
+                                "example": {
+                                    "status": 400,
+                                    "data": null,
+                                    "message": "Signer is associated to an active document (Contract.pdf)."
                                 }
                             }
                         }
@@ -12320,7 +12908,7 @@
                         }
                     },
                     "400": {
-                        "description": "A listed document is not this signer's, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; or the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`). Nothing is declined.",
+                        "description": "A listed document is not this signer's, is not pending signature, waits for an earlier signing step, or, for the code of a document of an envelope, is not part of that envelope; or the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or, outside an envelope, a listed document other than the code's own, whose signer has a certificate or identity check, has not passed that document's own check yet (that document's `SignerDataUnconfirmed`, `TermsNotAccepted` or `IdentityVerificationRequired`, as its own code gets). Nothing is declined.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13141,7 +13729,21 @@
                                                 "data": {
                                                     "type": "array",
                                                     "items": {
-                                                        "$ref": "#/components/schemas/Document"
+                                                        "allOf": [
+                                                            {
+                                                                "$ref": "#/components/schemas/Document"
+                                                            },
+                                                            {
+                                                                "properties": {
+                                                                    "is_readable": {
+                                                                        "description": "With a signer access code only: whether the check this document asks of its signer before it is read lets this code read it now. For a digital-certificate signer, their data confirmed and the terms accepted. For an identity-check signer, the check approved or submitted and waiting for the workspace's review (`true` while in review; it says nothing of approval). True when the document's signer has neither check, and for the documents of the code's envelope, which the code's check covers. While false, reading the document (its data, files, pages and thumbnail) answers `400`, and the signer opens it from its own link. It says nothing of the other refusals: a closed document or a signing step not started yet still answer as they do.",
+                                                                        "type": "boolean",
+                                                                        "example": true
+                                                                    }
+                                                                },
+                                                                "type": "object"
+                                                            }
+                                                        ]
                                                     }
                                                 }
                                             },
@@ -13209,7 +13811,7 @@
                         }
                     },
                     "400": {
-                        "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, an entry of `errors`.",
+                        "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, or another filter is sent as a list or an object (such as `search[]=`), an entry of `errors`.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13380,7 +13982,7 @@
                         }
                     },
                     "400": {
-                        "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, an entry of `errors`.",
+                        "description": "With a signer access code, the signer's step has not started yet (sequential signing), the signer's code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not yet confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`); or `envelope_id` is not text, or another filter is sent as a list or an object (such as `search[]=`), an entry of `errors`.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13512,7 +14114,7 @@
                         }
                     },
                     "404": {
-                        "description": "The signer or the document is not the code's, or the code doesn't reach the document.",
+                        "description": "The signer or the document is not the code's, the code doesn't reach the document, or its file is not in storage.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13541,11 +14143,11 @@
                     },
                     "410": {
                         "$ref": "#/components/responses/SignerAccessClosed",
-                        "description": "The signer finished (for a document of an envelope, every document of it they are on) more than 30 minutes ago; the code no longer opens the document."
+                        "description": "The signer finished (for a document of an envelope, every document of it they are on) more than 30 minutes ago; the code no longer opens the document. Without an access code: the document was erased under its workspace's retention period."
                     },
                     "400": {
                         "$ref": "#/components/responses/SignerStepPending",
-                        "description": "The signer's step has not started yet (sequential signing)."
+                        "description": "The signer's step has not started yet (sequential signing), or a certificate or identity-check signer has not yet passed what this document asks before it is read, whether the access code is this document's or, outside an envelope, another document's of theirs: confirmed their data (`SignerDataUnconfirmed`), accepted the terms (`TermsNotAccepted`) or passed the identity check (`IdentityVerificationRequired`)."
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
@@ -13771,6 +14373,9 @@
                             }
                         }
                     },
+                    "410": {
+                        "$ref": "#/components/responses/DocumentErased"
+                    },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     }
@@ -13788,7 +14393,7 @@
                     "Signing"
                 ],
                 "summary": "Download the certified copy from a sent link",
-                "description": "The link in the completion and re-send messages. Valid 7 days in the completion message and 30 minutes when re-sent. Add `/pades` for the PAdES version on documents that have one. An expired or unknown link is redirected (`302`) to the expired-link page; for a known link the redirect carries `?token=`, with which the page can ask for a new one (`POST /v1/signers/downloads/{token}/resend`).\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fsigners%2Fdownloads%2F%7Btoken%7D) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fdownloads%252F%257Btoken%257D%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fdownloads%252F%257Btoken%257D%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "The link in the completion and re-send messages. Valid 7 days in the completion message, 30 minutes when re-sent, and until the document is erased in the message its signers get when its workspace's retention period hides it. Add `/pades` for the PAdES version on documents that have one. An expired or unknown link is redirected (`302`) to the expired-link page; for a known link the redirect carries `?token=`, with which the page can ask for a new one (`POST /v1/signers/downloads/{token}/resend`). A link of a document its workspace's retention period erased answers `410`, expired or not.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fsigners%2Fdownloads%2F%7Btoken%7D) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fdownloads%252F%257Btoken%257D%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fdownloads%252F%257Btoken%257D%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "aba9158e307f63db528c0c53ac416eb2",
                 "parameters": [
                     {
@@ -13850,6 +14455,9 @@
                             }
                         }
                     },
+                    "410": {
+                        "$ref": "#/components/responses/DocumentErased"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -13893,7 +14501,7 @@
                         "description": "Expired or unknown link, or a document not certified yet: redirected to the expired-link page."
                     },
                     "404": {
-                        "description": "The document has no PAdES version.",
+                        "description": "The document has no PAdES version, or its file is not in storage.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -13924,6 +14532,9 @@
                                 }
                             }
                         }
+                    },
+                    "410": {
+                        "$ref": "#/components/responses/DocumentErased"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -14003,6 +14614,9 @@
                     "409": {
                         "description": "Nothing can be sent from here (copy receiver, no recorded contact, or the document is not certified): ask the sender."
                     },
+                    "410": {
+                        "$ref": "#/components/responses/DocumentErased"
+                    },
                     "429": {
                         "description": "E-mail: asked again within 2 minutes or more than 10 times in 24 hours. WhatsApp: already re-sent once."
                     },
@@ -14011,6 +14625,276 @@
                     }
                 },
                 "security": []
+            }
+        },
+        "/v1/signers/workflow": {
+            "get": {
+                "tags": [
+                    "Signing"
+                ],
+                "summary": "Read the verified participant's role and hand-off scope",
+                "operationId": "104646a0bee1e6a993311ba080f81272",
+                "responses": {
+                    "410": {
+                        "$ref": "#/components/responses/SignerAccessClosed"
+                    },
+                    "200": {
+                        "description": "Role signer or approver. A null handoff means transfer is unavailable."
+                    },
+                    "401": {
+                        "description": "Missing or revoked signing code."
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "signerAccessCode": []
+                    }
+                ],
+                "description": "[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fsigners%2Fworkflow) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fworkflow%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fsigners%252Fworkflow%20and%20help%20me%20integrate%20this%20endpoint.)"
+            }
+        },
+        "/v1/signers/handoff": {
+            "post": {
+                "tags": [
+                    "Signing"
+                ],
+                "summary": "Transfer the pending documents to a new recipient once",
+                "operationId": "142c675d94b4cf3b92e263d7769a24e8",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "document_ids",
+                                    "full_name",
+                                    "reason"
+                                ],
+                                "properties": {
+                                    "document_ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "full_name": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "email": {
+                                        "type": "string"
+                                    },
+                                    "whatsapp_phone_number": {
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "410": {
+                        "$ref": "#/components/responses/SignerAccessClosed"
+                    },
+                    "200": {
+                        "description": "Transferred. The old pending links have expired."
+                    },
+                    "409": {
+                        "description": "The pending document list changed."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "signerAccessCode": []
+                    }
+                ],
+                "description": "[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fsigners%2Fhandoff) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fsigners%252Fhandoff%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fsigners%252Fhandoff%20and%20help%20me%20integrate%20this%20endpoint.)"
+            }
+        },
+        "/v1/signers/approve": {
+            "post": {
+                "tags": [
+                    "Signing"
+                ],
+                "summary": "Approve the current document without signing",
+                "description": "For verified approvers only. To reject, use the existing assignment rejection with decline_reason.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fsigners%2Fapprove) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fsigners%252Fapprove%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fsigners%252Fapprove%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "operationId": "3a13e5e18235fedf1df60772307057bf",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "scrolled_to_end": {
+                                        "type": "boolean"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "410": {
+                        "$ref": "#/components/responses/SignerAccessClosed"
+                    },
+                    "200": {
+                        "description": "The review is recorded."
+                    },
+                    "409": {
+                        "description": "Review is no longer pending."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "signerAccessCode": []
+                    }
+                ]
+            }
+        },
+        "/v1/documents/{documentId}/signers/{signerId}/replacement": {
+            "get": {
+                "tags": [
+                    "Assignments"
+                ],
+                "summary": "Preview a sender replacement and invitation credits",
+                "operationId": "24a7ef771cc3e628471b16ea2c940201",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/DocumentId"
+                    },
+                    {
+                        "name": "signerId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Pending documents in order, required channels and credits."
+                    },
+                    "404": {
+                        "description": "Pending participant not found."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "description": "[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=get&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fsigners%2F%7BsignerId%7D%2Freplacement) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fsigners%252F%257BsignerId%257D%252Freplacement%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dget%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fsigners%252F%257BsignerId%257D%252Freplacement%20and%20help%20me%20integrate%20this%20endpoint.)"
+            },
+            "post": {
+                "tags": [
+                    "Assignments"
+                ],
+                "summary": "Replace a pending signer with a selected workspace contact",
+                "operationId": "1e1d9368a6f0559aa4e54faa327b24d9",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/DocumentId"
+                    },
+                    {
+                        "name": "signerId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "document_ids",
+                                    "signer_id",
+                                    "reason"
+                                ],
+                                "properties": {
+                                    "document_ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "signer_id": {
+                                        "type": "string"
+                                    },
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "max_total_credits": {
+                                        "type": "number"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Replaced. Existing signatures and fields are preserved."
+                    },
+                    "409": {
+                        "description": "The pending document list or recipient changed."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "description": "[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=post&path=%2Fv1%2Fdocuments%2F%7BdocumentId%7D%2Fsigners%2F%7BsignerId%7D%2Freplacement) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fsigners%252F%257BsignerId%257D%252Freplacement%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dpost%26path%3D%252Fv1%252Fdocuments%252F%257BdocumentId%257D%252Fsigners%252F%257BsignerId%257D%252Freplacement%20and%20help%20me%20integrate%20this%20endpoint.)"
             }
         },
         "/v1/accounts/{accountId}/stats": {
@@ -14084,6 +14968,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -14230,11 +15117,18 @@
                             }
                         }
                     },
+                    "400": {
+                        "$ref": "#/components/responses/ValidationError",
+                        "description": "A filter sent as a list or an object (such as `search[]=`), in `errors` (`Search must be a string.`)."
+                    },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -14350,6 +15244,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -14604,6 +15501,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -14695,6 +15595,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -14819,7 +15722,7 @@
                     "Teams"
                 ],
                 "summary": "Delete team",
-                "description": "Owners only. A team that still has documents, envelopes or templates answers 409: move them first, or give `team_id` to move them in the same call. Requires the `teams:write` OAuth scope.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=delete&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fteams%2F%7BteamId%7D) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Owners only. A team that still has documents, envelopes or templates answers 409, documents its workspace's retention period hid and has not erased included (an owner can still restore them): move them first, or give `team_id` to move them in the same call. Requires the `teams:write` OAuth scope.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=delete&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fteams%2F%7BteamId%7D) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Ddelete%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "17624ee6a343a53b0f3092f9764fb8d5",
                 "parameters": [
                     {
@@ -14941,7 +15844,7 @@
                     "Teams"
                 ],
                 "summary": "Move everything a team holds",
-                "description": "Owners only. Files every document, envelope and template of the team under another team (`team_id`), or under none (`null`, never an empty string), where the whole workspace sees them. Moving into a team needs the plan's Teams; taking them out does not. Scheduled sends of the moved documents still go at their time. Requires the `teams:write` OAuth scope.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fteams%2F%7BteamId%7D%2Fmove) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%252Fmove%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%252Fmove%20and%20help%20me%20integrate%20this%20endpoint.)",
+                "description": "Owners only. Files every document, envelope and template of the team, documents its workspace's retention period hid and has not erased included, under another team (`team_id`), or under none (`null`, never an empty string), where the whole workspace sees them. Moving into a team needs the plan's Teams; taking them out does not. Scheduled sends of the moved documents still go at their time. Requires the `teams:write` OAuth scope.\n\n[Copy as Markdown](https://api.assinafy.com.br/v1/docs/markdown?method=put&path=%2Fv1%2Faccounts%2F%7BaccountId%7D%2Fteams%2F%7BteamId%7D%2Fmove) [Open in ChatGPT](https://chatgpt.com/?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%252Fmove%20and%20help%20me%20integrate%20this%20endpoint.) [Open in Claude](https://claude.ai/new?q=Read%20the%20API%20documentation%20at%20https%3A%2F%2Fapi.assinafy.com.br%2Fv1%2Fdocs%2Fmarkdown%3Fmethod%3Dput%26path%3D%252Fv1%252Faccounts%252F%257BaccountId%257D%252Fteams%252F%257BteamId%257D%252Fmove%20and%20help%20me%20integrate%20this%20endpoint.)",
                 "operationId": "f7036e4554cf6da820e303f7566b5811",
                 "parameters": [
                     {
@@ -15477,7 +16380,7 @@
                         }
                     },
                     "400": {
-                        "description": "A `status` that does not exist.",
+                        "description": "A `status` that does not exist; or a filter sent as a list or an object (such as `search[]=`), in `errors` (`Search must be a string.`).",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -15509,6 +16412,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -15685,7 +16591,7 @@
                                                     "example": "fa8c14f32d732271e071998246e"
                                                 },
                                                 "id": {
-                                                    "description": "An existing signer's ID. Send either `id` or `email`; `id` wins when both are sent, and an unknown `id` returns `400`.",
+                                                    "description": "An existing signer's ID. Send either `id` or `email`; `id` wins when both are sent, and an unknown `id` returns `400`. A copy recipient without an email address is accepted by ID but receives no copy by email.",
                                                     "type": "string",
                                                     "example": "fa8c140cb49b79f940aab95fddd"
                                                 },
@@ -15700,7 +16606,7 @@
                                                     "example": "Maria Silva"
                                                 },
                                                 "whatsapp_phone_number": {
-                                                    "description": "WhatsApp number for a signer created from `email`.",
+                                                    "description": "WhatsApp number for a signer created from `email`. A signer reused from `email` keeps its own number, not this one: one without a number, on WhatsApp, answers `400` (`WhatsApp phone number is required for WhatsApp notification.`).",
                                                     "type": "string",
                                                     "example": "+5548999999999"
                                                 },
@@ -15872,10 +16778,11 @@
                     },
                     "400": {
                         "$ref": "#/components/responses/BadRequest",
-                        "description": "The roles, signers, methods or editor fields sent cannot make a document, `team_id` names no team of the workspace, one the member does not belong to, or another team than the template's (`A document from a template filed under a team goes under that team.`), the template's team is not one the member belongs to, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `Signer id or email is required.`). A field refused by name, such as an attribute it doesn't take, `tags` or `team_id`, comes with `errors`; a refused signer, role or editor field (`Invalid email.`, `Name is required.`) carries `message` only, and a refused CPF is named in `message`. A `Signer` role's `sign_as` that isn't one of the codes answers `sign_as must be one of: …`, and an `id` sent with it that is empty or neither text nor a number `Signer ID must be a string.`; a copy receiver's `sign_as` is ignored."
+                        "description": "The roles, signers, methods or editor fields sent cannot make a document, `team_id` names no team of the workspace, one the member does not belong to, or another team than the template's (`A document from a template filed under a team goes under that team.`), the template's team is not one the member belongs to, or the workspace lacks the documents (`InsufficientDocuments`) or credits (`InsufficientCredits`) it needs (e.g. `Signer id or email is required.`). A field refused by name, such as an attribute it doesn't take, a `name` or `message` that is not text, a signer's `name` or `whatsapp_phone_number` sent with an `email` that is not text (a list or an object), `tags` or `team_id`, comes with `errors`; a refused signer, role or editor field (`Invalid email.`, `Name is required.`) carries `message` only, and a refused CPF is named in `message`. A `Signer` role's `sign_as` that isn't one of the codes answers `sign_as must be one of: …`, and an `id` sent with it that is empty or neither text nor a number `Signer ID must be a string.`, as any `id` that is a list or an object; a copy receiver's `sign_as` is ignored. One signer on two roles answers `The same signer cannot be assigned to more than one role.`, named by `id` or by an `email` a signer holds; an `email` no signer holds yet answers it when sent on two `Signer` roles (letter case aside), unless they are its two capacities: two different `sign_as`, after every other check. The one exception: a signer may also be the copy receiver. On a template with placed signer fields, whose fields carry no `sign_as`, that `email` is refused on two `Signer` roles whatever their `sign_as`."
                     },
                     "404": {
-                        "$ref": "#/components/responses/NotFound"
+                        "$ref": "#/components/responses/NotFound",
+                        "description": "The template or another resource the request names does not exist, or the template's file is not in storage."
                     },
                     "409": {
                         "description": "The request costs more than `max_total_credits` (`CreditCeilingExceeded`), or another request with this `Idempotency-Key` is still running (`IdempotencyKeyInUse`). With no `code`: the `Idempotency-Key` already made a document the member does not see (`This Idempotency-Key was already used for another request.`), or the template moved to another team while the document was being made (`The template moved to another team meanwhile: try again.`), and nothing is sent.",
@@ -16321,6 +17228,9 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -16430,6 +17340,9 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -16491,6 +17404,9 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -16671,8 +17587,15 @@
                         "$ref": "#/components/responses/Forbidden",
                         "description": "A workspace with teams, for a member who does not see every team; or a role refuses it."
                     },
+                    "400": {
+                        "$ref": "#/components/responses/ValidationError",
+                        "description": "`endpoint_id`, `event` or `delivered` sent as a list or an object (such as `event[]=`), in `errors` (`Event must be a string.`); `from` or `to` sent as a list or an object (`From must be an integer.`)."
+                    },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -16829,6 +17752,9 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
+                    },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
                     }
@@ -16962,6 +17888,9 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/WorkspaceNotFound"
                     },
                     "500": {
                         "$ref": "#/components/responses/ServerError"
@@ -17775,7 +18704,8 @@
                     "code": {
                         "description": "On the refusals a client can act on: see Reading a refusal, and the route's own description.",
                         "type": "string",
-                        "example": "PlanRestricted"
+                        "example": "PlanRestricted",
+                        "x-only_where_declared": true
                     },
                     "errors": {
                         "description": "On a `400` about a field (a model's validation, a missing or an unknown field): one entry per field in error, or one with `field` `null` about the request as a whole; `message` stays the first entry's. See Reading a refusal.",
@@ -17807,7 +18737,8 @@
                                 }
                             },
                             "type": "object"
-                        }
+                        },
+                        "x-only_where_declared": true
                     }
                 },
                 "type": "object"
@@ -18086,7 +19017,7 @@
                 "type": "object"
             },
             "DisplaySettings": {
-                "description": "A field placement rectangle on a document page. Geometry values are pixels in Assinafy's 150-DPI page image, measured from the upper-left corner. Clients must keep the rectangle within the selected page's width and height; the API does not clamp out-of-bounds values.",
+                "description": "A field placement rectangle on a document page. Geometry values are pixels in Assinafy's 150-DPI page image, measured from the upper-left corner. Clients must keep the rectangle within the selected page's width and height; the API does not clamp out-of-bounds values. Send it as an object: text holding a JSON object is read as that object, and any other text (a list, a number, other text, or an object whose `left`, `top`, `width`, `height` or `fontSize` is too large to stamp: `1e400` as a number or as text, or values whose sum overflows) answers `400` (`Give display_settings as an object.`).",
                 "required": [
                     "left",
                     "top",
@@ -18286,6 +19217,11 @@
                             "$ref": "#/components/schemas/DocumentPage"
                         }
                     },
+                    "awaiting_certification": {
+                        "description": "Only on `GET /v1/accounts/{accountId}/documents/search?expand=awaiting_certification`, not in other document lists or webhooks: whether everyone has signed and the document only waits to be certificated. Its `status` is still `pending_signature` then, and becomes `certificating` when the certification starts.",
+                        "type": "boolean",
+                        "example": false
+                    },
                     "envelope_id": {
                         "description": "Only on `GET /v1/documents/{documentId}?expand=envelope_id` read by the workspace, not in document lists or webhooks, so their payloads keep their shape: the envelope this document is in, or `null` for a document sent on its own, taken out of its envelope, or whose envelope was deleted.",
                         "type": [
@@ -18334,7 +19270,7 @@
                 "type": "object"
             },
             "SigningDocument": {
-                "description": "The document as its signer reads it with the access code: the document with `current_signer`, `is_signer_access_closed` and `certified_copy`. Once the code is closed, only `id`, `name`, `status` and these three, and `envelope` when asked for.",
+                "description": "The document as its signer reads it with the access code: the document with `current_signer`, `is_signer_access_closed` and `certified_copy`. Once the code is closed, only `id`, `name`, `status` and these three, and `envelope` when asked for. A document its workspace's retention period erased reads with an empty `name`.",
                 "required": [
                     "id",
                     "name",
@@ -18406,6 +19342,7 @@
                                 ],
                                 "properties": {
                                     "available": {
+                                        "description": "Whether it can be asked for; never once its workspace's retention period erases the document.",
                                         "type": "boolean",
                                         "example": false
                                     },
@@ -19555,6 +20492,11 @@
                         "minimum": 0,
                         "example": 1.5
                     },
+                    "allow_handoff": {
+                        "description": "Paid plans only. A verified Email or Whatsapp signer can transfer all remaining eligible documents in the envelope once. One invitation is charged at the original channel price.",
+                        "type": "boolean",
+                        "default": false
+                    },
                     "reminder": {
                         "description": "Automatic e-mail reminders, as on an assignment, for the whole envelope: each signer gets one for all their documents of it still to sign, from their invitation, and stopping them stops the envelope's. A document added later takes the envelope's. Left out or `null`, none; anything else answers `400`, and any on the free plan `403` (`PlanRestricted`). The estimate checks it and prices nothing for it.",
                         "type": [
@@ -20337,7 +21279,7 @@
                         "example": 100
                     },
                     "spent": {
-                        "description": "Quantity consumed in the current cycle.",
+                        "description": "Quantity consumed in the current cycle. Credits: documents past the plan's, notifications, digital certificate signatures and identity document verifications.",
                         "type": "number",
                         "example": 0
                     }
@@ -21142,9 +22084,18 @@
                         "example": true
                     },
                     "message": {
-                        "description": "Reason when not valid.",
+                        "description": "Reason when not valid; for a document its workspace's retention erased, that it is authentic, when it was signed and when it was erased.",
                         "type": "string",
                         "example": ""
+                    },
+                    "erased_at": {
+                        "description": "When the workspace's retention period erased the document: its files, names and signers are gone, and only its hashes and dates remain. `null` otherwise.",
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time",
+                        "example": null
                     }
                 },
                 "type": "object"
@@ -21623,7 +22574,7 @@
                 "type": "object"
             },
             "NotificationPreferences": {
-                "description": "Owner-facing document notifications, keyed by notification type. `true` means the e-mail is sent.",
+                "description": "Owner-facing e-mails, keyed by notification type: about documents, and about the plan of the workspaces the user owns. `true` means the e-mail is sent.",
                 "properties": {
                     "DocumentCompleted": {
                         "description": "Every signer has signed and the document is certified.",
@@ -21689,12 +22640,22 @@
                         "description": "A tracked contract was auto-renewed into its next term.",
                         "type": "boolean",
                         "example": true
+                    },
+                    "PlanLimitNear": {
+                        "description": "A Free workspace the user owns used most of its month's documents. Sent once a month, by its sends, to each of its owners.",
+                        "type": "boolean",
+                        "example": true
+                    },
+                    "PlanLimitReached": {
+                        "description": "A Free workspace the user owns spent its month's last document. Sent once a month, by its sends, to each of its owners.",
+                        "type": "boolean",
+                        "example": true
                     }
                 },
                 "type": "object"
             },
             "NotificationPolicyEvents": {
-                "description": "Every e-mail and push alert, keyed by notification type. `false` means the workspace never sends it. New keys may be added.",
+                "description": "Every e-mail and push alert, keyed by notification type, but the plan's usage notices (`PlanLimitNear`, `PlanLimitReached`), which each owner switches for themselves (Get my notification preferences). `false` means the workspace never sends it. New keys may be added.",
                 "properties": {
                     "DocumentCompleted": {
                         "type": "boolean",
@@ -21779,6 +22740,91 @@
                     },
                     "events": {
                         "$ref": "#/components/schemas/NotificationPolicyEvents"
+                    }
+                },
+                "type": "object"
+            },
+            "DocumentRetentionSetting": {
+                "description": "How long the workspace keeps its finished documents before hiding and then erasing them, set by its owners.",
+                "required": [
+                    "period"
+                ],
+                "properties": {
+                    "period": {
+                        "description": "An ISO 8601 period in months: 3, 6, 12, 24 or 60 months; anything else answers `400`. `null`, as every workspace starts, keeps them.",
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "P3M",
+                            "P6M",
+                            "P12M",
+                            "P24M",
+                            "P60M",
+                            null
+                        ],
+                        "example": "P12M"
+                    }
+                },
+                "type": "object"
+            },
+            "HiddenDocument": {
+                "description": "A document the workspace's retention period hid and has not erased yet.",
+                "required": [
+                    "id",
+                    "name",
+                    "hidden_on",
+                    "erases_on"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "63ddb172402799bfc991d10d"
+                    },
+                    "name": {
+                        "description": "Its name; `null` only for a document stored without one.",
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "example": "Contrato.pdf"
+                    },
+                    "hidden_on": {
+                        "description": "The day it was hidden.",
+                        "type": "string",
+                        "format": "date",
+                        "example": "2027-01-08"
+                    },
+                    "erases_on": {
+                        "description": "The day it is erased, thirty days later, while the workspace is on a plan with its own retention period (off it, the erasure waits for the plan); an owner can restore it until then.",
+                        "type": "string",
+                        "format": "date",
+                        "example": "2027-02-07"
+                    }
+                },
+                "type": "object"
+            },
+            "DocumentRetention": {
+                "description": "Where a document stands under its workspace's retention period.",
+                "required": [
+                    "deletes_on",
+                    "kept"
+                ],
+                "properties": {
+                    "deletes_on": {
+                        "description": "The day the document is hidden, as its owners were told by e-mail seven days before; it is erased thirty days later. `null` while no hiding is announced for it.",
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date",
+                        "example": "2027-01-08"
+                    },
+                    "kept": {
+                        "description": "An owner chose to keep it: it is never hidden or erased for retention.",
+                        "type": "boolean",
+                        "example": false
                     }
                 },
                 "type": "object"
@@ -22284,6 +23330,34 @@
                     }
                 }
             },
+            "WorkspaceNotFound": {
+                "description": "The workspace does not exist.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "allOf": [
+                                {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                },
+                                {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 404
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "example": "Account not found."
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
             "SignerStepPending": {
                 "description": "With a signer access code: the signer's step has not started yet (sequential signing).",
                 "content": {
@@ -22303,6 +23377,34 @@
                                         "message": {
                                             "type": "string",
                                             "example": "This signer is in a pending step and has not been notified yet."
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            "DocumentErased": {
+                "description": "The document's workspace retention period erased it: its files no longer exist.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "allOf": [
+                                {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                },
+                                {
+                                    "properties": {
+                                        "status": {
+                                            "type": "integer",
+                                            "example": 410
+                                        },
+                                        "message": {
+                                            "type": "string",
+                                            "example": "This document was erased under the workspace's retention policy: its files no longer exist."
                                         }
                                     },
                                     "type": "object"
@@ -22390,6 +23492,18 @@
                                         }
                                     },
                                     "type": "object"
+                                }
+                            ]
+                        },
+                        "example": {
+                            "status": 400,
+                            "data": null,
+                            "message": "Full Name cannot be blank.",
+                            "errors": [
+                                {
+                                    "field": "full_name",
+                                    "code": "Required",
+                                    "message": "Full Name cannot be blank."
                                 }
                             ]
                         }
@@ -23992,7 +25106,7 @@
         },
         {
             "name": "Webhook Payloads",
-            "description": "This section documents the HTTP request your endpoint receives whenever a subscribed event is triggered, and the shape of the JSON body sent for each event type.\n\n### Delivery contract\n\nWhen an event occurs, we send an HTTP `POST` request to every active webhook endpoint subscribed to that event. Each endpoint is delivered to independently: a slow or failing endpoint does not delay the others, and each has its own failure count.\n\n| Property | Value |\n|----------|-------|\n| Method | `POST` |\n| Content-Type | `application/json` |\n| Connection header | `close` |\n| `webhook-id` header | Message ID, identical on every attempt of the same event to the same endpoint. Use it to deduplicate. |\n| `webhook-timestamp` header | Unix timestamp (seconds) of the attempt. |\n| `webhook-signature` header | Only when signing is enabled on the endpoint. See **Verifying signatures**. |\n| Success criteria | Any `2xx` response |\n| `User-Agent` header | `Assinafy-Webhooks/1.0` |\n| Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |\n| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Sending `url` for an active endpoint, or `is_active: true`, lifts the pause too, and the events it missed are queued oldest first the same way. |\n| Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause. |\n| Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |\n\nYour endpoint must respond within a reasonable time and return a `2xx` status. Non-`2xx` responses, connection errors and timeouts are all failed deliveries and count toward the pause; each delivery entry says whether another attempt follows (`will_retry`).\n\n### Verifying signatures\n\nEnable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that proves it came from us and was not altered or replayed. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.\n\nTo verify by hand:\n\n1. Take the **raw** request body, exactly as received (do not re-serialize the parsed JSON).\n2. Build the signed content `{webhook-id}.{webhook-timestamp}.{body}`.\n3. Base64-decode the part of the secret after the `whsec_` prefix and compute the HMAC-SHA256 of the signed content with it. Base64-encode the result.\n4. `webhook-signature` holds one or more space-separated `v1,<signature>` entries; accept the request if any of them equals your value (use a constant-time comparison).\n5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, to prevent replays.\n\n```php\n$secret = base64_decode(substr($endpointSecret, strlen('whsec_')));\n$signedContent = $headers['webhook-id'] . '.' . $headers['webhook-timestamp'] . '.' . $rawBody;\n$expected = 'v1,' . base64_encode(hash_hmac('sha256', $signedContent, $secret, true));\n\n$valid = false;\nforeach (explode(' ', $headers['webhook-signature']) as $signature) {\n    $valid = $valid || hash_equals($expected, $signature);\n}\n$fresh = abs(time() - (int) $headers['webhook-timestamp']) <= 300;\n```\n\nRotating the secret (**Rotate webhook endpoint signing secret**) takes effect immediately: deliveries sent after the rotation are signed only with the new secret. Rotate with `keep_previous: true` to keep the old one signing for 24 hours: during that time `webhook-signature` carries one signature per secret, space-separated, so a receiver that accepts any matching entry (step 4) keeps verifying while it switches to the new secret. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before.\n\n### Common envelope\n\nEvery webhook body shares the same top-level structure:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `id` | integer | Internal activity ID that produced this event. To deduplicate retries, prefer the `webhook-id` header, which also tells deliveries of the same event to different endpoints apart. |\n| `event` | string | Event type identifier. See the catalog below and the **List webhook event types** endpoint. |\n| `message` | string \\\\| null | Human-readable message describing the event. May contain token placeholders. Can be `null`. |\n| `payload` | object \\\\| null | Event-specific parameters. Keys vary per event — see the catalog. Can be `null`. |\n| `origin` | object \\\\| null | Where the action was triggered from, when available: `{ ip, user-agent }`. |\n| `created_at` | integer | Unix timestamp (seconds) when the event was recorded. |\n| `subject` | object | The entity that performed the action. Polymorphic — see below. |\n| `object` | object | The entity the action was performed on. Polymorphic — see below. |\n| `account_id` | string | The ID of the account that owns this event. Always present. |\n\n### About `subject` and `object`\n\nBoth are **polymorphic**: their shape depends on which entity they represent. We always add a `type` property with the entity class name, one of `User`, `Signer`, `Account`, `Document`, or `Template`, or `ActivityEventSubscription` (a webhook endpoint) in a `webhook_test` delivery. The remaining properties match the same fields the REST API returns for that resource. The `object` is serialized with its extra relationships expanded (e.g. a `Document` includes `assignment` and `pages`); the `subject` carries its base fields only. An `object` deleted before the delivery is sent still arrives with its fields as they were when it was deleted (a document cancelled by deleting it has status `rejected_by_user`), and the relationships deleted with it come back empty (`assignment: null`, `pages: []`); a `subject` deleted before the delivery carries only its `type`. Whenever `subject` or `object` is an `Account`, the `integration` property (which includes dispatch history) is removed before sending.\n\nFor `document_ready`, `document_processing_failed` and `template_processing_failed`, the `subject` is the `Account` itself — these events are emitted by the system when processing finishes, not by a particular user.\n\n### Event catalog\n\nEach event also has its own entry under **Webhooks** with a complete example body.\n\n| Event | Subject | Object | `payload` keys | Description |\n|-------|---------|--------|----------------|-------------|\n| `document_uploaded` | User | Document | — | The user uploaded a new document. |\n| `document_metadata_ready` | User | Document | — | The document was normalized to PDF and its pages are available. |\n| `document_prepared` | User | Document | — | The user prepared a document (fields assigned to signers). |\n| `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` | The user created an assignment for the document. Includes a snapshot of the creator profile. |\n| `document_ready` | Account | Document | — | The document was certificated after every signer signed (and, when a signer's identity was under review, after the account approved it). |\n| `document_processing_failed` | Account | Document | `error_message` | The document could not be processed. |\n| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |\n| `signer_created` | User | Signer | `signer_full_name` | The user created a new signer. |\n| `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` | The signer's email was verified through a code linked to the document. |\n| `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` | The signer's WhatsApp number was verified through a code linked to the document. |\n| `signer_data_confirmed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `verification_method` | The signer confirmed their data before signing. |\n| `signer_viewed_document` | Signer | Document | `signer_full_name` | The signer opened the document for the first time. |\n| `signer_identity_verified` | Signer | Document | `signer_full_name`, `evidence` (when available) | The signer passed identity-document verification, directly or after the account's review. |\n| `signer_identity_verification_failed` | Signer | Document | `signer_full_name`, `reason` | The identity-document verification ended without approval. |\n| `signer_identity_review_required` | Signer | Document | `signer_full_name`, `reason_codes` | The verification awaits the account's review. The signer can still sign; the document is certificated only after the account approves (status `pending_identity_review` once every signer has signed). |\n| `signer_identity_review_approved` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `reason_codes` | A user of the account approved the signer's identity after review. |\n| `signer_identity_review_rejected` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `note` | A user of the account rejected the signer's identity after review. The document is cancelled; `user_rejected_document` follows. |\n| `signer_signed_document` | Signer | Document | `signer_full_name` | The signer signed the document. |\n| `signer_rejected_document` | Signer | Document | `signer_full_name` | The signer refused to sign the document. |\n| `user_rejected_document` | User | Document | `user_name` | The document was cancelled by a user of the account. |\n| `template_created` | User | Template | — | The user created a new template. |\n| `template_processed` | User | Template | — | A template's metadata was processed and is ready for use. |\n| `template_processing_failed` | Account | Template | `error_message` | A template could not be processed. |\n\n`assignment_created` and `document_metadata_ready` have no guaranteed ordering: under the virtual pre-metadata flow, `assignment_created` may fire before `document_metadata_ready`. Treat any unknown field as a forward-compatible addition.",
+            "description": "This section documents the HTTP request your endpoint receives whenever a subscribed event is triggered, and the shape of the JSON body sent for each event type.\n\n### Delivery contract\n\nWhen an event occurs, we send an HTTP `POST` request to every active webhook endpoint subscribed to that event. Each endpoint is delivered to independently: a slow or failing endpoint does not delay the others, and each has its own failure count.\n\n| Property | Value |\n|----------|-------|\n| Method | `POST` |\n| Content-Type | `application/json` |\n| Connection header | `close` |\n| `webhook-id` header | Message ID, identical on every attempt of the same event to the same endpoint. Use it to deduplicate. |\n| `webhook-timestamp` header | Unix timestamp (seconds) of the attempt. |\n| `webhook-signature` header | Only when signing is enabled on the endpoint. See **Verifying signatures**. |\n| Success criteria | Any `2xx` response |\n| `User-Agent` header | `Assinafy-Webhooks/1.0` |\n| Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |\n| Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause and the events it missed are delivered oldest first. Sending `url` for an active endpoint, or `is_active: true`, lifts the pause too, and the events it missed are queued oldest first the same way. An event whose automatic delivery already ended (a final status, the sixth attempt, or a URL that reaches an internal address) is not sent again when a pause lifts while its delivery entries are kept (7 days), even after you correct the URL: send it with **Retry webhook delivery**. Events from before the endpoint first got its URL (for endpoints created before that time was recorded, before the endpoint was created) are never delivered automatically. |\n| Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause. |\n| Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |\n\nYour endpoint must respond within a reasonable time and return a `2xx` status. Non-`2xx` responses, connection errors and timeouts are all failed deliveries and count toward the pause; each delivery entry says whether another attempt follows (`will_retry`).\n\n### Verifying signatures\n\nEnable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that proves it came from us and was not altered or replayed. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.\n\nTo verify by hand:\n\n1. Take the **raw** request body, exactly as received (do not re-serialize the parsed JSON).\n2. Build the signed content `{webhook-id}.{webhook-timestamp}.{body}`.\n3. Base64-decode the part of the secret after the `whsec_` prefix and compute the HMAC-SHA256 of the signed content with it. Base64-encode the result.\n4. `webhook-signature` holds one or more space-separated `v1,<signature>` entries; accept the request if any of them equals your value (use a constant-time comparison).\n5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, to prevent replays.\n\n```php\n$secret = base64_decode(substr($endpointSecret, strlen('whsec_')));\n$signedContent = $headers['webhook-id'] . '.' . $headers['webhook-timestamp'] . '.' . $rawBody;\n$expected = 'v1,' . base64_encode(hash_hmac('sha256', $signedContent, $secret, true));\n\n$valid = false;\nforeach (explode(' ', $headers['webhook-signature']) as $signature) {\n    $valid = $valid || hash_equals($expected, $signature);\n}\n$fresh = abs(time() - (int) $headers['webhook-timestamp']) <= 300;\n```\n\nRotating the secret (**Rotate webhook endpoint signing secret**) takes effect immediately: deliveries sent after the rotation are signed only with the new secret. Rotate with `keep_previous: true` to keep the old one signing for 24 hours: during that time `webhook-signature` carries one signature per secret, space-separated, so a receiver that accepts any matching entry (step 4) keeps verifying while it switches to the new secret. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before.\n\n### Common envelope\n\nEvery webhook body shares the same top-level structure:\n\n| Field | Type | Description |\n|-------|------|-------------|\n| `id` | integer | Internal activity ID that produced this event. To deduplicate retries, prefer the `webhook-id` header, which also tells deliveries of the same event to different endpoints apart. |\n| `event` | string | Event type identifier. See the catalog below and the **List webhook event types** endpoint. |\n| `message` | string \\\\| null | Human-readable message describing the event. May contain token placeholders. Can be `null`. |\n| `payload` | object \\\\| null | Event-specific parameters. Keys vary per event — see the catalog. Can be `null`. |\n| `origin` | object \\\\| null | Where the action was triggered from, when available: `{ ip, user-agent }`. |\n| `created_at` | integer | Unix timestamp (seconds) when the event was recorded. |\n| `subject` | object | The entity that performed the action. Polymorphic — see below. |\n| `object` | object | The entity the action was performed on. Polymorphic — see below. |\n| `account_id` | string | The ID of the account that owns this event. Always present. |\n\n### About `subject` and `object`\n\nBoth are **polymorphic**: their shape depends on which entity they represent. We always add a `type` property with the entity class name, one of `User`, `Signer`, `Account`, `Document`, or `Template`, or `ActivityEventSubscription` (a webhook endpoint) in a `webhook_test` delivery. The remaining properties match the same fields the REST API returns for that resource. The `object` is serialized with its extra relationships expanded (e.g. a `Document` includes `assignment` and `pages`); the `subject` carries its base fields only. An `object` deleted before the delivery is sent still arrives with its fields as they were when it was deleted (a document cancelled by deleting it has status `rejected_by_user`), and the relationships deleted with it come back empty (`assignment: null`, `pages: []`); a `subject` deleted before the delivery carries only its `type`. Whenever `subject` or `object` is an `Account`, the `integration` property (which includes dispatch history) is removed before sending.\n\nFor `document_ready`, `document_processing_failed` and `template_processing_failed`, the `subject` is the `Account` itself — these events are emitted by the system when processing finishes, not by a particular user.\n\n### Event catalog\n\nEach event also has its own entry under **Webhooks** with a complete example body.\n\n| Event | Subject | Object | `payload` keys | Description |\n|-------|---------|--------|----------------|-------------|\n| `document_uploaded` | User | Document | — | The user uploaded a new document. |\n| `document_metadata_ready` | User | Document | — | The document was normalized to PDF and its pages are available. |\n| `document_prepared` | User | Document | — | The user prepared a document (fields assigned to signers). |\n| `assignment_created` | User | Document | `user_name`, `user_email`, `user_telephone` | The user created an assignment for the document. Includes a snapshot of the creator profile. |\n| `document_ready` | Account | Document | — | The document was certificated after every signer signed (and, when a signer's identity was under review, after the account approved it). |\n| `document_processing_failed` | Account | Document | `error_message` | The document could not be processed. |\n| `signature_requested` | User | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `notification_method` (`email` or `whatsapp`) | A signer was invited to sign the document: when the assignment is created, or for a later signing step when that step opens, and again for each reminder sent with `PUT /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend`. One event per notification method that went out, named in `notification_method`. The automatic notice before the deadline, the notice of a new deadline and a send the provider refuses don't send it; a message accepted and later bounced still did. |\n| `signer_created` | User | Signer | `signer_full_name` | The user created a new signer. |\n| `signer_email_verified` | Signer | Document | `signer_full_name`, `signer_email` | The signer's email was verified through a code linked to the document. |\n| `signer_whatsapp_verified` | Signer | Document | `signer_full_name`, `signer_whatsapp_phone_number` | The signer's WhatsApp number was verified through a code linked to the document. |\n| `signer_data_confirmed` | Signer | Document | `signer_full_name`, `signer_email`, `signer_whatsapp_phone_number`, `verification_method` | The signer confirmed their data before signing. |\n| `signer_viewed_document` | Signer | Document | `signer_full_name` | The signer opened the document for the first time. |\n| `signer_identity_verified` | Signer | Document | `signer_full_name`, `evidence` (when available) | The signer passed identity-document verification, directly or after the account's review. |\n| `signer_identity_verification_failed` | Signer | Document | `signer_full_name`, `reason` | The identity-document verification ended without approval. |\n| `signer_identity_review_required` | Signer | Document | `signer_full_name`, `reason_codes` | The verification awaits the account's review. The signer can still sign; the document is certificated only after the account approves (status `pending_identity_review` once every signer has signed). |\n| `signer_identity_review_approved` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `reason_codes` | A user of the account approved the signer's identity after review. |\n| `signer_identity_review_rejected` | Signer | Document | `signer_full_name`, `reviewer_id`, `reviewer_name`, `note` | A user of the account rejected the signer's identity after review. The document is cancelled; `user_rejected_document` follows. |\n| `signer_signed_document` | Signer | Document | `signer_full_name` | The signer signed the document. |\n| `signer_rejected_document` | Signer | Document | `signer_full_name` | The signer refused to sign the document. |\n| `user_rejected_document` | User | Document | `user_name` | The document was cancelled by a user of the account. |\n| `template_created` | User | Template | — | The user created a new template. |\n| `template_processed` | User | Template | — | A template's metadata was processed and is ready for use. |\n| `template_processing_failed` | Account | Template | `error_message` | A template could not be processed. |\n\n`assignment_created` and `document_metadata_ready` have no guaranteed ordering: under the virtual pre-metadata flow, `assignment_created` may fire before `document_metadata_ready`. Treat any unknown field as a forward-compatible addition.",
             "x-content": true
         },
         {
@@ -29585,7 +30699,7 @@
         "document_contract_updated": {
             "post": {
                 "summary": "document_contract_updated",
-                "description": "A user created or changed the contract terms of the document. Read them with `GET /v1/accounts/{accountId}/documents/{documentId}/contract`. Also sent by the hourly run when it hands the contract of an owner who left the workspace to another owner. Also sent whenever the terms change by other means (see the `by_system` example: subject Account, no `user_name`) — right after `document_contract_amended`, `document_contract_renewed`, `document_contract_expired` or `document_contract_terminated` — with the subject of that event (Account on the hourly or queued run, without `user_name`). **Subject:** User, or Account · **Object:** Document · **Payload:** `user_name` (User subject only), `end_date` (the end date after the change; null when none), `changed` (the fields of the contract resource that changed, such as `[\"value\", \"end_date\", \"term\"]`; for terms just created, every field that differs from a contract with no terms).",
+                "description": "A user created or changed the contract terms of the document. Read them with `GET /v1/accounts/{accountId}/documents/{documentId}/contract`. Also sent by the hourly run when it hands the contract of an owner who left the workspace to another owner. Also sent whenever the terms change by other means (see the `by_system` example: subject Account, no `user_name`) — right after `document_contract_amended`, `document_contract_renewed`, `document_contract_expired` or `document_contract_terminated` — with the subject of that event (Account on the hourly or queued run, without `user_name`). **Subject:** User, or Account · **Object:** Document · **Payload:** `user_name` (User subject only), `end_date` (the end date after the change; null when none), `changed` (the fields of the contract resource that changed, such as `[\"value\", \"end_date\", \"term\"]`; for terms just created, every field that differs from a contract with no terms). On edits, optional `changes` gives `from` and `to` for changed lifecycle fields only: status, start and end dates, term, auto-renewal, renewal length and notice days. Creation has no previous values.",
                 "tags": [
                     "Webhook Payloads"
                 ],
@@ -29648,6 +30762,16 @@
                                         "payload": {
                                             "user_name": "Mariana Costa",
                                             "end_date": "2027-10-31",
+                                            "changes": {
+                                                "end_date": {
+                                                    "from": "2026-10-31",
+                                                    "to": "2027-10-31"
+                                                },
+                                                "term": {
+                                                    "from": 1,
+                                                    "to": 2
+                                                }
+                                            },
                                             "changed": [
                                                 "value",
                                                 "end_date",
@@ -29801,6 +30925,16 @@
                                         "message": null,
                                         "payload": {
                                             "end_date": "2027-10-31",
+                                            "changes": {
+                                                "end_date": {
+                                                    "from": "2026-10-31",
+                                                    "to": "2027-10-31"
+                                                },
+                                                "term": {
+                                                    "from": 1,
+                                                    "to": 2
+                                                }
+                                            },
                                             "changed": [
                                                 "end_date",
                                                 "term"
@@ -30361,7 +31495,7 @@
         "document_contract_expired": {
             "post": {
                 "summary": "document_contract_expired",
-                "description": "The contract ended without auto-renew; its status is now `expired`. Sent on the hourly run after the end date passes, Brasília time. **Subject:** Account · **Object:** Document · **Payload:** `end_date`, `changed` (the contract fields that moved: `[\"status\"]`).",
+                "description": "The contract ended without auto-renew; its status is now `expired`. Sent on the hourly run after the end date passes, Brasília time. **Subject:** Account · **Object:** Document · **Payload:** `end_date`, `changed` (the contract fields that moved: `[\"status\"]`). `changes.status` gives `from` and `to`.",
                 "tags": [
                     "Webhook Payloads"
                 ],
@@ -30420,6 +31554,12 @@
                                 "message": null,
                                 "payload": {
                                     "end_date": "2027-10-31",
+                                    "changes": {
+                                        "status": {
+                                            "from": "active",
+                                            "to": "expired"
+                                        }
+                                    },
                                     "changed": [
                                         "status"
                                     ]
@@ -30569,7 +31709,7 @@
         "document_contract_renewed": {
             "post": {
                 "summary": "document_contract_renewed",
-                "description": "The contract started its next term: by auto-renew on the run after it ended (subject Account, see the `by_auto_renew` example) or by a user through the renew endpoint (subject User, `user_name` in the payload). `end_date` is the new one, and the `term` on the contract stepped. **Subject:** Account or User · **Object:** Document · **Payload:** `end_date`, `changed` (the contract fields that moved, such as `[\"end_date\", \"term\"]`); `user_name` when a user renewed.",
+                "description": "The contract started its next term: by auto-renew on the run after it ended (subject Account, see the `by_auto_renew` example) or by a user through the renew endpoint (subject User, `user_name` in the payload). `end_date` is the new one, and the `term` on the contract stepped. **Subject:** Account or User · **Object:** Document · **Payload:** `end_date`, `changed` (the contract fields that moved, such as `[\"end_date\", \"term\"]`); `user_name` when a user renewed. `changes` gives `from` and `to` for the end date, term and any status change.",
                 "tags": [
                     "Webhook Payloads"
                 ],
@@ -30632,6 +31772,16 @@
                                         "payload": {
                                             "user_name": "Mariana Costa",
                                             "end_date": "2028-10-31",
+                                            "changes": {
+                                                "end_date": {
+                                                    "from": "2027-10-31",
+                                                    "to": "2028-10-31"
+                                                },
+                                                "term": {
+                                                    "from": 1,
+                                                    "to": 2
+                                                }
+                                            },
                                             "changed": [
                                                 "end_date",
                                                 "term"
@@ -30784,6 +31934,16 @@
                                         "message": null,
                                         "payload": {
                                             "end_date": "2028-10-31",
+                                            "changes": {
+                                                "end_date": {
+                                                    "from": "2027-10-31",
+                                                    "to": "2028-10-31"
+                                                },
+                                                "term": {
+                                                    "from": 1,
+                                                    "to": 2
+                                                }
+                                            },
                                             "changed": [
                                                 "end_date",
                                                 "term"
@@ -30933,7 +32093,7 @@
         "document_contract_terminated": {
             "post": {
                 "summary": "document_contract_terminated",
-                "description": "A user terminated the contract; its status is now `terminated`. **Subject:** User · **Object:** Document · **Payload:** `user_name`, `reason` (null when none was given), `end_date`, `changed` (the contract fields that moved: `[\"status\"]`).",
+                "description": "A user terminated the contract; its status is now `terminated`. **Subject:** User · **Object:** Document · **Payload:** `user_name`, `reason` (null when none was given), `end_date`, `changed` (the contract fields that moved: `[\"status\"]`). `changes.status` gives `from` and `to`.",
                 "tags": [
                     "Webhook Payloads"
                 ],
@@ -30994,6 +32154,12 @@
                                     "user_name": "Mariana Costa",
                                     "reason": "Fornecedor substituído",
                                     "end_date": "2027-10-31",
+                                    "changes": {
+                                        "status": {
+                                            "from": "active",
+                                            "to": "terminated"
+                                        }
+                                    },
                                     "changed": [
                                         "status"
                                     ]

@@ -25,6 +25,7 @@ public sealed class EnvelopeResourceTests
     private static CreateEnvelopeRequest Request() => new()
     {
         Name = "Agreement",
+        AllowHandoff = true,
         Reminder = ReminderCadences.Daily,
         Signers = [new() { Id = "signer", SignAs = "Party", VerificationMethod = SignerChannels.Email, NotificationMethods = ["Email"], Embedded = true }],
         Documents = [new() { Id = "doc", SignerIds = ["signer"], Method = "virtual", ExpiresAt = "2026-12-31T23:59:59Z", CopyReceiverIds = ["copy"] }],
@@ -53,6 +54,7 @@ public sealed class EnvelopeResourceTests
         sent.Headers.GetValues("X-Api-Key").Should().Equal("example-key");
         http.DefaultRequestHeaders.Contains("Idempotency-Key").Should().BeFalse();
         using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.GetProperty("allow_handoff").GetBoolean().Should().BeTrue();
         body.RootElement.GetProperty("name").GetString().Should().Be("Agreement");
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
         body.RootElement.GetProperty("reminder").GetString().Should().Be("daily");
@@ -86,6 +88,8 @@ public sealed class EnvelopeResourceTests
         handler.Requests.Single().Method.Should().Be(HttpMethod.Post);
         handler.Requests.Single().RequestUri!.AbsolutePath.Should().Be("/v1/accounts/acc/envelopes/estimate-cost");
         handler.Requests.Single().Headers.Contains("Idempotency-Key").Should().BeFalse();
+        using var body = JsonDocument.Parse(handler.RequestBodies.Single());
+        body.RootElement.GetProperty("allow_handoff").GetBoolean().Should().BeTrue();
         estimate.AvailableCreditBalance.Should().BeNull();
         estimate.AvailableDocumentBalance.Should().BeNull();
         estimate.CreditBalance.Should().Be(0);

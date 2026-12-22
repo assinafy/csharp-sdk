@@ -8,6 +8,14 @@ namespace Assinafy.Sdk.Models;
 /// </summary>
 public sealed record NotificationPreferences
 {
+    /// <summary>Monthly email when a Free workspace the user owns nears its document limit.</summary>
+    [JsonPropertyName("PlanLimitNear")]
+    public bool PlanLimitNear { get; init; }
+
+    /// <summary>Monthly email when a Free workspace the user owns uses its last document.</summary>
+    [JsonPropertyName("PlanLimitReached")]
+    public bool PlanLimitReached { get; init; }
+
     /// <summary>Email when every signer has signed and the document is certified.</summary>
     [JsonPropertyName("DocumentCompleted")]
     public bool DocumentCompleted { get; init; }
@@ -67,6 +75,14 @@ public sealed record NotificationPreferences
 /// </summary>
 public sealed class UpdateNotificationPreferencesRequest
 {
+    /// <summary>Monthly email when a Free workspace the user owns nears its document limit.</summary>
+    [JsonPropertyName("PlanLimitNear")]
+    public bool? PlanLimitNear { get; set; }
+
+    /// <summary>Monthly email when a Free workspace the user owns uses its last document.</summary>
+    [JsonPropertyName("PlanLimitReached")]
+    public bool? PlanLimitReached { get; set; }
+
     /// <summary>Enable or disable the document-completed email.</summary>
     [JsonPropertyName("DocumentCompleted")]
     public bool? DocumentCompleted { get; set; }

@@ -47,7 +47,7 @@ public sealed class UserResource : BaseResource
         }
     }
 
-    /// <summary><c>GET /users/self/notification-preferences</c> — retrieve document, signer, template, and contract email notification preferences. Not available to third-party OAuth applications (403), whatever their scopes.</summary>
+    /// <summary><c>GET /users/self/notification-preferences</c> — retrieve document, signer, template, contract and plan usage email preferences. Not available to third-party OAuth applications (403), whatever their scopes.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authenticated user's notification preferences.</returns>
     public Task<NotificationPreferences> GetNotificationPreferencesAsync(
@@ -68,25 +68,14 @@ public sealed class UserResource : BaseResource
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.DocumentCompleted is null &&
-            request.SignerDeclined is null &&
-            request.DocumentCancelled is null &&
-            request.DocumentAboutToExpire is null &&
-            request.DocumentExpired is null &&
-            request.DocumentExpirationReset is null &&
-            request.DocumentProcessingFailed is null &&
-            request.TemplateProcessingFailed is null &&
-            request.SignerWhatsappFailed is null &&
-            request.ContractRenewalNotice is null &&
-            request.ContractExpiring is null &&
-            request.ContractExpired is null &&
-            request.ContractRenewed is null)
+        var body = JsonSerializer.SerializeToNode(request, JsonOptions)!.AsObject();
+        if (body.Count == 0)
             throw new ValidationException("At least one notification preference is required.");
 
         return CallAsync<NotificationPreferences>(
             "users/self/notification-preferences",
             HttpMethod.Put,
-            request,
+            body,
             cancellationToken: cancellationToken);
     }
 

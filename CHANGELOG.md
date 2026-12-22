@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.5.0] - 2026-12-22
+
+### Added
+
+- Request approvals before signing, read the participant's role and approve or hand off pending documents.
+- Preview and replace a pending signer with an optional credit ceiling.
+- Manage document retention, keep individual documents and restore hidden documents before erasure.
+- Read signer access readiness, pending certification and erasure times, and configure plan usage emails.
+
+### Fixed
+
+- The upload helper validates fields returned by `EntriesFactory` before uploading the document.
+
 ## [3.4.0] - 2026-12-17
 
 ### Added

@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.4.0
+dotnet add package Assinafy.Sdk --version 3.5.0
 ```
 
 ## Cliente e credenciais
@@ -46,7 +46,7 @@ Listas paginadas retornam `PaginatedResult<T>`. Todo método aceita `Cancellatio
 1. Autentique a workspace com chave de API ou token OAuth.
 2. Envie PDF, DOC, DOCX ou ODT (até 25 MB/2000 páginas) e aguarde `metadata_ready`; office vira PDF.
 3. Crie ou reutilize signatários (`Signers.FindByEmailAsync`; o e-mail é único) e estime custo/créditos.
-4. Crie o assignment; essa chamada envia os convites.
+4. Crie o assignment. Se houver aprovadores, todos precisam aprovar antes da primeira etapa de assinatura.
 5. O signatário confirma dados e termos, conclui a verificação e assina.
 6. Se houver revisão biométrica, decida-a; a certificação aguarda todas as aprovações.
 7. Receba `document_ready` ou consulte até `certificated`, então baixe o artefato.
@@ -105,7 +105,8 @@ ou `ExpiresAtUnixSeconds` (zero para nenhum vencimento). As mesmas opções est�
 ou `ResetExpirationUnixSecondsAsync`. Envie `null` no primeiro ou zero no segundo para removê-lo.
 Após um erro 503 nessa operação, consulte o prazo salvo antes de tentar outra alteração.
 `UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
-divergentes geram `ValidationException`). Não é transacional: recursos já criados permanecem.
+divergentes geram `ValidationException`). O helper valida os campos de `EntriesFactory` antes do upload.
+Se outra etapa falhar, os recursos já criados permanecem.
 
 Para assinar em duas qualidades, repita o mesmo ID com dois valores explícitos e distintos de
 `SignerRef.SignAs` (por exemplo, `Sign` e `Witness`). Mantenha os mesmos canais, etapa e opção
@@ -113,6 +114,21 @@ Para assinar em duas qualidades, repita o mesmo ID com dois valores explícitos 
 vez. Em `Collect`, atribua cada campo a uma das duas qualidades com `AssignmentEntryField.SignAs`
 e reserve ao menos um campo para cada uma. `TemplateSigner.SignAs` define a qualidade por papel
 e `EnvelopeSignerRequest.SignAs` vale também nos documentos adicionados depois.
+
+### Aprovação, transferência e substituição
+
+Em planos pagos, use `Approvers` com contatos distintos (`AssignmentApprover.Id` e
+`VerificationMethod` igual a `Email` ou `Whatsapp`). Mantenha pelo menos um signatário.
+Envie as mesmas opções na estimativa e na criação. Após a verificação, consulte
+`Signing.GetWorkflowAsync`. Para o papel `approver`, use `Signing.ApproveAsync` após a revisão
+ou `Signing.DeclineAsync` com o motivo. Aprovar não assina o documento.
+
+`AllowHandoff` permite ao signatário verificado por e-mail ou WhatsApp transferir os documentos
+pendentes uma vez, inclusive em envelopes. Se `Handoff` estiver disponível, use `Signing.HandoffAsync`
+com os IDs na ordem recebida, nome, motivo e contato nos canais originais. Os links pendentes
+anteriores expiram. A cobrança segue os canais originais. Para trocar o signatário pela workspace,
+consulte `Assignments.PreviewReplacementAsync` e passe os IDs, o novo contato, o motivo e
+`MaxTotalCredits` a `ReplaceSignerAsync`. Em caso de 409, consulte novamente antes de decidir.
 
 ### Campos para coleta
 
@@ -208,7 +224,8 @@ var valido = WebhookSignature.Verify(
     corpoBruto);
 ```
 
-O corpo é `WebhookEvent`, não o envelope REST. Deduplique pelo `webhook-id`, responda `2xx` rápido e
+Em atualizações, vencimentos, renovações e rescisões de contratos, `payload.changes` informa
+os valores `from` e `to` por campo. O corpo é `WebhookEvent`, não o envelope REST. Deduplique pelo `webhook-id`, responda `2xx` rápido e
 processe de forma idempotente. Há até seis tentativas, aproximadamente dez minutos entre elas; dez
 falhas consecutivas pausam o endpoint. Objetos excluídos mantêm o estado da exclusão e relações
 vazias; sujeitos excluídos trazem apenas `type`. Veja o
@@ -217,9 +234,11 @@ vazias; sujeitos excluídos trazem apenas `type`. Veja o
 ## Envelopes, assinatura incorporada e cópias
 
 `Envelopes` reúne até 20 PDFs: envie/aguarde cada arquivo, estime com `EstimateCostAsync` e crie com
-`CreateAsync`, uma chave de idempotência e `MaxTotalCredits`. Cada documento mantém sua assinatura.
+`CreateAsync`, uma chave de idempotência e `MaxTotalCredits`. Um envelope consome uma unidade
+da franquia mesmo sem custo em créditos. Cada documento mantém seu próprio estado de assinatura.
 Para iframe, registre origem com `Embed.AddOriginAsync`, use `Embedded = true` no signatário e abra a URL
-retornada por `Embed.CreateSessionAsync`; gere outra sessão a cada abertura. Requer o recurso Embed.
+retornada por `Embed.CreateSessionAsync`. Gere a sessão no servidor a cada abertura. Ela vale
+cinco minutos e só pode ser usada uma vez. Nunca registre a URL. Requer o recurso Embed.
 O original exige `Signing.DownloadOriginalAsync` e código; cópias certificadas usam `DownloadCertifiedCopyAsync`
 com o token de 64 caracteres hexadecimais minúsculos da mensagem. Use `pades: true` para PAdES
 (404 se não existir). O acesso normal termina 30 minutos após a conclusão do signatário em todos
@@ -247,12 +266,35 @@ equipe veem o modelo, inclusive em equipes `sender`. Os próximos documentos her
 combine `search`, `status`, `tags`, `sort`, `page` e `per-page`.
 Veja [visibilidade e permissões](README.en.md#teams-and-workspace-identity).
 
+## Retenção e acompanhamento
+
+Em planos elegíveis, o proprietário consulta `Accounts.GetDocumentRetentionAsync` e define o prazo
+com `SetDocumentRetentionAsync` (`P3M`, `P6M`, `P12M`, `P24M` ou `P60M`). O prazo vale também
+para documentos já encerrados. A API avisa os proprietários sete dias antes de ocultá-los.
+Consulte `Documents.GetRetentionAsync` e use `KeepAsync` para preservar um documento.
+Desativar com `null` não recupera os ocultos. Use `Accounts.ListHiddenDocumentsAsync` e
+`RestoreHiddenDocumentAsync` antes da eliminação, prevista para 30 dias após a ocultação.
+Após a eliminação, a cópia retorna 410 e a verificação por hash informa `ErasedAt`.
+
+Em `Documents.SearchWithOptionsAsync`, use `expand=awaiting_certification` para ler
+`AwaitingCertification`. Em `Signing.ListDocumentsAsync`, `IsReadable` indica se o código
+satisfaz os requisitos de verificação. Configure avisos de uso do plano Free em
+`Users.UpdateNotificationPreferencesAsync` com `PlanLimitNear` e `PlanLimitReached`.
+
+## Contratos
+
+Após o upload, use `Contracts.SetAsync` para definir os termos. Isso não inicia a assinatura.
+Leia com `Contracts.GetAsync` e envie o `updated_at` recebido nas alterações. Se receber
+`409 ContractChanged`, leia novamente antes de decidir o que alterar.
+
+Para um aditivo, envie outro documento e use `SetAsync` nele com `parent_document_id`,
+`relation_type` e os termos que mudam. Siga o fluxo de assinatura. A certificação aplica o
+aditivo. Consulte `GetRelatedAsync` e verifique `ApplyError` se ele continuar pendente.
+Para renovar diretamente, passe o `term` atual ou uma nova data final a `RenewAsync`.
+Use `TerminateAsync` para encerrar o contrato. Veja [exemplos](README.en.md#contract-lifecycle-management).
+
 ## Outros recursos e erros
 
-`Templates`, `Tags`, `Fields`, `Contracts`, `Accounts`, `Users` e `Signatures`
-seguem o mesmo padrão tipado. Após o upload, use `Contracts.SetAsync` para definir os termos.
-Isso não inicia a assinatura. Leia com `Contracts.GetAsync` e envie o `updated_at` recebido nas
-alterações. Se receber `409 ContractChanged`, leia novamente antes de decidir o que alterar.
 Use `Tags.ListExpandedAsync("in_use,documents_count,templates_count,default_for_templates_count")`
 para consultar o uso de tags. Os dois primeiros campos exigem acesso a todas as equipes.
 As contagens de modelos incluem apenas os visíveis. `Accounts.UploadLogoWithResultAsync` retorna
@@ -260,7 +302,7 @@ tipo de mídia, versão e data de atualização. `Users.GetSelfAsync` informa `I
 O proprietário pode exigir dois fatores nos aplicativos da Assinafy com `Accounts.UpdateAsync`
 e `RequireMfa = true`. Ative primeiro na própria conta para evitar `409 OwnerMfaRequired`.
 A política não afeta chaves de API nem tokens OAuth de terceiros.
-A matriz de 164 operações, payloads completos, OAuth, webhooks e as
+A matriz de 175 operações, payloads completos, OAuth, webhooks e as
 rotas adicionais de templates/certificado estão em [docs/API.md](docs/API.md).
 
 Todas as falhas do SDK derivam de `AssinafyException`: `ValidationException`, `ApiException`,

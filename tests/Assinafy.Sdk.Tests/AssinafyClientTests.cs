@@ -227,6 +227,8 @@ public sealed class AssinafyClientTests
             WaitForReady = false,
             Reminder = ReminderCadences.Weekly,
             RequireScrollToEnd = true,
+            Approvers = [new() { Id = "reviewer" }],
+            AllowHandoff = false,
             Signers = [new UploadAndRequestSignaturesSigner
             {
                 FullName = "Test Signer", GovernmentId = "52998224725",
@@ -250,6 +252,8 @@ public sealed class AssinafyClientTests
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString()
             .Should().Be("Witness");
         assignmentBody.RootElement.GetProperty("require_scroll_to_end").GetBoolean().Should().BeTrue();
+        assignmentBody.RootElement.GetProperty("allow_handoff").GetBoolean().Should().BeFalse();
+        assignmentBody.RootElement.GetProperty("approvers")[0].GetProperty("id").GetString().Should().Be("reviewer");
         assignmentBody.RootElement.GetProperty("reminder").GetString().Should().Be("weekly");
     }
 
@@ -399,12 +403,12 @@ public sealed class AssinafyClientTests
         handler.Requests.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task UploadAndRequestSignatures_RejectsEmptyFactoryResultAfterSignerCreation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UploadAndRequestSignatures_RejectsInvalidFactoryResultBeforeUpload(bool empty)
     {
         var handler = new FakeHttpMessageHandler();
-        handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/documents",
-            FakeHttpMessageHandler.ApiOk(new { id = "doc-1", status = "metadata_ready" }));
         handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
             FakeHttpMessageHandler.ApiOk(new { id = "signer-1", full_name = "Test Signer" }));
         using var http = FakeHttpMessageHandler.CreateClient(handler);
@@ -418,12 +422,15 @@ public sealed class AssinafyClientTests
             WaitForReady = false,
             Method = AssignmentMethods.Collect,
             Signers = [new UploadAndRequestSignaturesSigner { FullName = "Test Signer" }],
-            EntriesFactory = _ => [],
+            EntriesFactory = _ => empty ? [] : [new AssignmentEntry
+            {
+                PageId = "page",
+                Fields = [new() { FieldId = "field", SignerId = "signer-1" }],
+            }],
         });
 
-        await act.Should().ThrowAsync<ValidationException>()
-            .WithMessage("*EntriesFactory*");
-        handler.Requests.Should().HaveCount(2);
+        await act.Should().ThrowAsync<ValidationException>();
+        handler.Requests.Single().RequestUri!.AbsolutePath.Should().Be("/v1/accounts/acc/signers");
     }
 
     [Fact]

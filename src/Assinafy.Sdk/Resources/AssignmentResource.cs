@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
 
@@ -8,6 +9,41 @@ public sealed class AssignmentResource : BaseResource
 {
     internal AssignmentResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
+
+    /// <summary><c>GET /documents/{documentId}/signers/{signerId}/replacement</c> — preview the ordered pending documents, required channels and invitation credits.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="signerId">Outgoing participant ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The API preview data as JSON. No invitation is sent.</returns>
+    public Task<JsonElement> PreviewReplacementAsync(string documentId, string signerId, CancellationToken cancellationToken = default) =>
+        CallAsync<JsonElement>(ReplacementPath(documentId, signerId), HttpMethod.Get, cancellationToken: cancellationToken);
+
+    /// <summary><c>POST /documents/{documentId}/signers/{signerId}/replacement</c> — replace the pending participant and preserve signatures and fields. Read a fresh preview on 409.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="signerId">Outgoing participant ID.</param>
+    /// <param name="request">Ordered pending IDs, incoming contact ID, reason and optional invitation credit ceiling.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The API replacement data as JSON.</returns>
+    public Task<JsonElement> ReplaceSignerAsync(string documentId, string signerId, ReplaceSignerRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireId(request.SignerId, "Replacement signer ID");
+        RequireCeiling(request.MaxTotalCredits);
+        ValidateTransfer(request.DocumentIds, request.Reason);
+        return CallAsync<JsonElement>(ReplacementPath(documentId, signerId), HttpMethod.Post, request, cancellationToken);
+    }
+
+    private static string ReplacementPath(string documentId, string signerId) =>
+        $"documents/{PathSegment(documentId, "Document ID")}/signers/{PathSegment(signerId, "Signer ID")}/replacement";
+
+    internal static void ValidateTransfer(IReadOnlyList<string> documentIds, string reason)
+    {
+        if (documentIds is not { Count: > 0 } || documentIds.Any(string.IsNullOrWhiteSpace))
+            throw new ValidationException("Pending document IDs are required.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.EnumerateRunes().Count() > 255)
+            throw new ValidationException("A reason of up to 255 characters is required.");
+    }
 
     /// <summary>
     /// <c>GET /assignments</c> — list workspace assignments, oldest first by default.
@@ -273,6 +309,27 @@ public sealed class AssignmentResource : BaseResource
         CallListBodyAsync<SignerNotificationHistory>($"documents/{PathSegment(documentId, "Document ID")}/notification-history",
             HttpMethod.Get, cancellationToken: cancellationToken);
 
+    internal static void ValidateApprovers(IReadOnlyList<AssignmentApprover>? approvers)
+    {
+        if (approvers is null) return;
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var approver in approvers)
+        {
+            if (approver is null || !ids.Add(RequireId(approver.Id, "Approver ID").TrimEnd()))
+                throw new ValidationException("Approvers must be distinct contacts.");
+            if (approver.VerificationMethod is not (null or SignerChannels.Email or SignerChannels.Whatsapp))
+                throw new ValidationException("Approvers must use Email or Whatsapp.");
+        }
+    }
+
+    private static void AddWorkflowFields(Dictionary<string, object?> body, CreateAssignmentRequest request)
+    {
+        ValidateApprovers(request.Approvers);
+        if (request.Entries?.Count > 0) body["entries"] = request.Entries;
+        if (request.Approvers is not null) body["approvers"] = request.Approvers;
+        if (request.AllowHandoff.HasValue) body["allow_handoff"] = request.AllowHandoff;
+    }
+
     internal static Dictionary<string, object?> BuildPayload(CreateAssignmentRequest request)
     {
         var signerRefs = ExtractSignerRefs(request);
@@ -297,7 +354,7 @@ public sealed class AssignmentResource : BaseResource
         if (request.RequireScrollToEnd.HasValue) body["require_scroll_to_end"] = request.RequireScrollToEnd;
         if (request.Reminder is not null) body["reminder"] = request.Reminder;
         if (request.CopyReceivers?.Length > 0) body["copy_receiver_ids"] = request.CopyReceivers;
-        if (request.Entries?.Count > 0) body["entries"] = request.Entries;
+        AddWorkflowFields(body, request);
 
         return body;
     }
@@ -310,8 +367,6 @@ public sealed class AssignmentResource : BaseResource
     internal static Dictionary<string, object?> BuildEstimatePayload(CreateAssignmentRequest request)
     {
         ValidateEntries(request.Entries);
-        var body = new Dictionary<string, object?>();
-        if (!string.IsNullOrWhiteSpace(request.Method)) body["method"] = request.Method;
 
         // Estimates price each signer explicitly, even when collect creation infers field owners.
         var signerRefs = ExtractSignerRefs(request);
@@ -319,9 +374,10 @@ public sealed class AssignmentResource : BaseResource
             throw new ValidationException("At least one signer is required for a cost estimate.");
         ValidateDigitalCertificateMethod(request.Method, signerRefs.Select(signer => signer.VerificationMethod));
 
+        var body = new Dictionary<string, object?>();
+        if (!string.IsNullOrWhiteSpace(request.Method)) body["method"] = request.Method;
         body["signers"] = signerRefs;
-
-        if (request.Entries?.Count > 0) body["entries"] = request.Entries;
+        AddWorkflowFields(body, request);
         return body;
     }
 

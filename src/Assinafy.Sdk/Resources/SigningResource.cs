@@ -9,6 +9,42 @@ public sealed class SigningResource : BaseResource
     internal SigningResource(HttpClient http, Action<HttpRequestMessage>? authenticate = null)
         : base(http, authenticate: authenticate) { }
 
+    /// <summary><c>GET /signers/workflow</c> — read the verified participant's role and handoff scope using only the signer access code.</summary>
+    /// <param name="signerAccessCode">Required participant access code. No workspace credentials are sent.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Participant role and the handoff scope, if available.</returns>
+    public Task<SignerWorkflow> GetWorkflowAsync(string signerAccessCode, CancellationToken cancellationToken = default) =>
+        CallAsync<SignerWorkflow>(WorkflowPath("workflow", signerAccessCode), HttpMethod.Get,
+            cancellationToken: cancellationToken, authenticate: false);
+
+    /// <summary><c>POST /signers/approve</c> — record a verified approver's decision without signing. Set scrolledToEnd only after scrolling. Use DeclineAsync to reject.</summary>
+    /// <param name="signerAccessCode">Required participant access code. No workspace credentials are sent.</param>
+    /// <param name="scrolledToEnd">Whether the approver has reached the end of the document.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completes when the review is recorded. A stale review returns 409.</returns>
+    public Task ApproveAsync(string signerAccessCode, bool scrolledToEnd = false, CancellationToken cancellationToken = default) =>
+        CallVoidAsync(WorkflowPath("approve", signerAccessCode), HttpMethod.Post, new { scrolledToEnd },
+            cancellationToken, authenticate: false);
+
+    /// <summary><c>POST /signers/handoff</c> — transfer pending documents once at the original channel prices. Success expires old pending links. Refresh the workflow on 409.</summary>
+    /// <param name="signerAccessCode">Required participant access code. No workspace credentials are sent.</param>
+    /// <param name="request">Ordered pending IDs, recipient name, contact details and reason.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Completes when the pending links have been transferred.</returns>
+    public Task HandoffAsync(string signerAccessCode, SignerHandoffRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.FullName);
+        AssignmentResource.ValidateTransfer(request.DocumentIds, request.Reason);
+        if (string.IsNullOrWhiteSpace(request.Email) && string.IsNullOrWhiteSpace(request.WhatsAppPhoneNumber))
+            throw new ValidationException("A recipient email or WhatsApp number is required.");
+        return CallVoidAsync(WorkflowPath("handoff", signerAccessCode), HttpMethod.Post, request,
+            cancellationToken, authenticate: false);
+    }
+
+    private static string WorkflowPath(string action, string signerAccessCode) =>
+        AppendQueryString($"signers/{action}", AccessCodeQuery(RequireId(signerAccessCode, "Signer access code")));
+
     /// <summary><c>GET /signers/identity-verification?signer-access-code={code}</c> — get the current biometric verification state, backfilling a pending provider decision. Sends no workspace credential.</summary>
     /// <param name="signerAccessCode">Required signer access code.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

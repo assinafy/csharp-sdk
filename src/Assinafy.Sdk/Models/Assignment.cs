@@ -4,6 +4,32 @@ using Assinafy.Sdk.Support;
 
 namespace Assinafy.Sdk.Models;
 
+/// <summary>Workspace contact who reviews a document without signing it.</summary>
+public sealed class AssignmentApprover
+{
+    /// <summary>Existing contact ID.</summary>
+    public required string Id { get; set; }
+
+    /// <summary>Email (default) or Whatsapp. WhatsApp notifications incur credits.</summary>
+    public string? VerificationMethod { get; set; }
+}
+
+/// <summary>Sender replacement for the pending documents returned by the preview.</summary>
+public sealed class ReplaceSignerRequest
+{
+    /// <summary>Exact ordered list from the latest preview.</summary>
+    public required IReadOnlyList<string> DocumentIds { get; set; }
+
+    /// <summary>Workspace contact taking over the pending documents.</summary>
+    public required string SignerId { get; set; }
+
+    /// <summary>Reason for the replacement, up to 255 characters.</summary>
+    public required string Reason { get; set; }
+
+    /// <summary>Maximum invitation credits to spend. Zero permits only free replacements.</summary>
+    public decimal? MaxTotalCredits { get; set; }
+}
+
 /// <summary>A signer within an assignment: the base <see cref="Signer"/> plus per-assignment verification, notification, and progress details.</summary>
 public sealed record AssignmentSigner : Signer
 {
@@ -383,6 +409,12 @@ public sealed class AssignmentListParams
 /// <summary>Body for <c>POST /v1/documents/{documentId}/assignments</c> (create assignment / request signatures).</summary>
 public sealed class CreateAssignmentRequest
 {
+    /// <summary>Allow a verified Email or Whatsapp signer to transfer pending documents once. Paid plans charge the original invitation rates.</summary>
+    public bool? AllowHandoff { get; set; }
+
+    /// <summary>Distinct workspace contacts who must all approve before signing starts. Paid plans only.</summary>
+    public IReadOnlyList<AssignmentApprover>? Approvers { get; set; }
+
     /// <summary>Require every signer to scroll to the end before signing. Set only at assignment creation.</summary>
     public bool? RequireScrollToEnd { get; set; }
 

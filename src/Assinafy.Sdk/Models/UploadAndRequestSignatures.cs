@@ -40,6 +40,12 @@ public sealed class UploadAndRequestSignaturesSigner
 /// </summary>
 public sealed class UploadAndRequestSignaturesOptions
 {
+    /// <summary>Allow a verified Email or Whatsapp signer to transfer pending documents once. Paid plans charge the original invitation rates.</summary>
+    public bool? AllowHandoff { get; set; }
+
+    /// <summary>Distinct workspace contacts who must all approve before signing starts. Paid plans only.</summary>
+    public IReadOnlyList<AssignmentApprover>? Approvers { get; set; }
+
     /// <summary>Require every signer to scroll to the end before signing. Set only at assignment creation.</summary>
     public bool? RequireScrollToEnd { get; set; }
 

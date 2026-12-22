@@ -19,6 +19,22 @@ public sealed class DocumentResource : BaseResource
     internal DocumentResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
 
+    /// <summary><c>GET /documents/{documentId}/retention</c> — read the announced hiding date and keep decision. Requires an owner on an eligible plan.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The announced hiding date and whether the document is kept.</returns>
+    public Task<DocumentRetention> GetRetentionAsync(string documentId, CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentRetention>($"documents/{PathSegment(documentId, "Document ID")}/retention",
+            HttpMethod.Get, cancellationToken: cancellationToken);
+
+    /// <summary><c>PUT /documents/{documentId}/retention/keep</c> — exempt this document from retention and cancel any announced hiding. Owners only and idempotent.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Retention status with Kept set to true.</returns>
+    public Task<DocumentRetention> KeepAsync(string documentId, CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentRetention>($"documents/{PathSegment(documentId, "Document ID")}/retention/keep",
+            HttpMethod.Put, cancellationToken: cancellationToken);
+
     /// <summary><c>GET /documents/statuses</c> — list all possible document status codes and whether each is deletable.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The supported document statuses and their deletion rules.</returns>
@@ -525,7 +541,7 @@ public sealed class DocumentResource : BaseResource
     }
 
     /// <summary><c>GET /documents/{signature_hash}/verify</c> — verify a signed document and return its certification details. Public: no credentials are sent.</summary>
-    /// <remarks>Always answers 200: an unknown value or an unsigned document returns <c>IsValid</c> false with a message.</remarks>
+    /// <remarks>Always answers 200: an unknown value or an unsigned document returns <c>IsValid</c> false with a message. A document erased by retention can remain valid with <c>ErasedAt</c> set.</remarks>
     /// <param name="signatureHash">The signature hash found on the signed document, or the <see cref="DocumentListItem.VerificationCode"/> printed on its certificate page.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The public verification result for the supplied signature hash.</returns>
@@ -551,7 +567,7 @@ public sealed class DocumentResource : BaseResource
             HttpMethod.Get, cancellationToken: cancellationToken);
 
     /// <summary><c>GET /accounts/{accountId}/documents/search</c> — search compact document records, including an envelope_id filter.</summary>
-    /// <param name="queryParams">Optional search, status, envelope_id, sort, page and per-page filters.</param>
+    /// <param name="queryParams">Optional search, status, envelope_id, sort, page and per-page filters. Use expand=awaiting_certification for the certification wait flag.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A page of matching compact document records.</returns>

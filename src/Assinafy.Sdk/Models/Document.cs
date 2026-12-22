@@ -84,6 +84,14 @@ public sealed record DocumentPage : PageBase;
 /// <summary>A document and its current lifecycle state, as returned in list responses.</summary>
 public record DocumentListItem
 {
+    /// <summary>Whether everyone signed and only certification is pending. Returned by search with expand=awaiting_certification.</summary>
+    [JsonPropertyName("awaiting_certification")]
+    public bool? AwaitingCertification { get; init; }
+
+    /// <summary>Whether the current code meets this document's verification requirements. Only supplied on signer lists.</summary>
+    [JsonPropertyName("is_readable")]
+    public bool? IsReadable { get; init; }
+
     /// <summary>Filing team, or null when unfiled or omitted by the endpoint.</summary>
     [JsonPropertyName("team_id")]
     public string? TeamId { get; init; }
@@ -284,6 +292,10 @@ public sealed record SendDocumentTokenResult
 /// </summary>
 public sealed record DocumentVerificationResult
 {
+    /// <summary>ISO 8601 erasure time. Verification by hash survives retention erasure.</summary>
+    [JsonPropertyName("erased_at")]
+    public string? ErasedAt { get; init; }
+
     /// <summary>The document signature hash that was looked up.</summary>
     [JsonPropertyName("hash")]
     public string Hash { get; init; } = string.Empty;
@@ -329,7 +341,7 @@ public sealed record DocumentVerificationResult
     [JsonPropertyName("is_valid")]
     public bool IsValid { get; init; }
 
-    /// <summary>Explanatory reason when the document is not valid.</summary>
+    /// <summary>Explanation for an invalid hash or a document erased by retention.</summary>
     [JsonPropertyName("message")]
     public string? Message { get; init; }
 }

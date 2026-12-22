@@ -104,6 +104,24 @@ public sealed class UserResourceTests
         result.Name.Should().Be("API User");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PlanNotices_MergeOnlySpecifiedEmailPreferences(bool near)
+    {
+        var handler = new FakeHttpMessageHandler();
+        const string path = "/v1/users/self/notification-preferences";
+        handler.AddJsonResponse(HttpMethod.Put, path,
+            FakeHttpMessageHandler.ApiOk(new { PlanLimitNear = true, PlanLimitReached = true }));
+        var request = near ? new UpdateNotificationPreferencesRequest { PlanLimitNear = true }
+            : new UpdateNotificationPreferencesRequest { PlanLimitReached = true };
+        var result = await CreateResource(handler).UpdateNotificationPreferencesAsync(request);
+        Assert.True(result.PlanLimitNear);
+        Assert.True(result.PlanLimitReached);
+        Assert.Equal(path, handler.Requests.Single().RequestUri!.PathAndQuery);
+        Assert.Equal(near ? """{"PlanLimitNear":true}""" : """{"PlanLimitReached":true}""", handler.RequestBodies.Single());
+    }
+
     [Fact]
     public async Task GetNotificationPreferences_DeserializesPascalCaseKeys()
     {

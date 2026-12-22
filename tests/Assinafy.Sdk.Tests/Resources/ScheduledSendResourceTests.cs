@@ -36,6 +36,8 @@ public sealed class ScheduledSendResourceTests
             Message = "Please sign",
             Reminder = ReminderCadences.Weekly,
             RequireScrollToEnd = true,
+            Approvers = [new() { Id = "reviewer" }],
+            AllowHandoff = false,
             CopyReceivers = ["copy"],
             ExpiresAt = "2026-12-03T12:00:00Z",
             Signers = [new SignerRef { Id = "signer", SignAs = "Witness", Embedded = true, Step = 1,
@@ -58,6 +60,8 @@ public sealed class ScheduledSendResourceTests
         body.RootElement.GetProperty("message").GetString().Should().Be("Please sign");
         body.RootElement.GetProperty("expires_at").GetString().Should().Be("2026-12-03T12:00:00Z");
         body.RootElement.GetProperty("require_scroll_to_end").GetBoolean().Should().BeTrue();
+        body.RootElement.GetProperty("allow_handoff").GetBoolean().Should().BeFalse();
+        body.RootElement.GetProperty("approvers")[0].GetProperty("id").GetString().Should().Be("reviewer");
         body.RootElement.GetProperty("reminder").GetString().Should().Be("weekly");
         body.RootElement.GetProperty("copy_receiver_ids")[0].GetString().Should().Be("copy");
         var signer = body.RootElement.GetProperty("signers")[0];
@@ -77,6 +81,7 @@ public sealed class ScheduledSendResourceTests
         var result = await client.ScheduledSends.ScheduleEnvelopeAsync(new CreateEnvelopeRequest
         {
             Name = "Contract",
+            AllowHandoff = true,
             Message = "Review",
             Reminder = ReminderCadences.Daily,
             MaxTotalCredits = 0,
@@ -94,7 +99,7 @@ public sealed class ScheduledSendResourceTests
         body.RootElement.GetProperty("documents")[0].GetProperty("copy_receiver_ids")[0].GetString().Should().Be("copy");
         body.RootElement.GetProperty("signers")[0].GetProperty("embedded").GetBoolean().Should().BeTrue();
         body.RootElement.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
-            "name", "message", "reminder", "signers", "documents", "max_total_credits", "send_at");
+            "name", "message", "allow_handoff", "reminder", "signers", "documents", "max_total_credits", "send_at");
         body.RootElement.GetProperty("documents")[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
             "id", "signer_ids", "copy_receiver_ids");
         body.RootElement.GetProperty("send_at").GetInt64().Should().Be(

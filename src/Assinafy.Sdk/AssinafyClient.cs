@@ -346,7 +346,7 @@ public sealed class AssinafyClient : IDisposable
     /// The API has no transaction spanning these calls. If a later request fails, earlier documents
     /// and signers remain available to inspect or delete; the SDK does not destroy them automatically.
     /// For collect assignments whose entries reference signers created by this helper, use
-    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are resolved.
+    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are resolved and before upload.
     /// </remarks>
     /// <param name="options">File, signer, assignment, and optional account configuration for the operation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -357,6 +357,7 @@ public sealed class AssinafyClient : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         BaseResource.RequireCeiling(options.MaxTotalCredits);
+        AssignmentResource.ValidateApprovers(options.Approvers);
         if (options.TeamId is not null) ArgumentException.ThrowIfNullOrWhiteSpace(options.TeamId);
         ArgumentNullException.ThrowIfNull(options.FileStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.FileName);
@@ -420,7 +421,16 @@ public sealed class AssinafyClient : IDisposable
             });
         }
 
-        AssignmentResource.ValidateSigners(signerRefs, options.Method == AssignmentMethods.Collect ? options.Entries : null);
+        IReadOnlyList<AssignmentEntry>? entries = options.Entries;
+        if (options.EntriesFactory is not null)
+        {
+            entries = options.EntriesFactory(signerIds);
+            if (entries is not { Count: > 0 })
+                throw new ValidationException("EntriesFactory must return at least one field entry.");
+            AssignmentResource.ValidateEntries(entries, requireDisplaySettings: options.Method == AssignmentMethods.Collect);
+        }
+
+        AssignmentResource.ValidateSigners(signerRefs, options.Method == AssignmentMethods.Collect ? entries : null);
 
         var document = await Documents.UploadCoreAsync(
             options.FileStream,
@@ -433,14 +443,6 @@ public sealed class AssinafyClient : IDisposable
             document = await Documents.WaitUntilReadyAsync(document.Id, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
-        IReadOnlyList<AssignmentEntry>? entries = options.Entries;
-        if (options.EntriesFactory is not null)
-        {
-            entries = options.EntriesFactory(signerIds);
-            if (entries is not { Count: > 0 })
-                throw new ValidationException("EntriesFactory must return at least one field entry.");
-        }
-
         var assignment = await Assignments.CreateAsync(
             document.Id,
             new CreateAssignmentRequest
@@ -452,6 +454,8 @@ public sealed class AssinafyClient : IDisposable
                 ExpiresAt = options.ExpiresAt,
                 Reminder = options.Reminder,
                 RequireScrollToEnd = options.RequireScrollToEnd,
+                Approvers = options.Approvers,
+                AllowHandoff = options.AllowHandoff,
                 CopyReceivers = options.CopyReceivers,
                 Entries = entries,
             },

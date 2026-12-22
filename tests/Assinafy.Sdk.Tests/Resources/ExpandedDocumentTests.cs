@@ -17,20 +17,29 @@ public sealed class ExpandedDocumentTests
         handler.AddRawResponse(HttpMethod.Get, "/documents/doc?expand=", """
             {"status":200,"data":{"id":"doc","envelope_id":"env","envelope":{"id":"env","name":"Agreement"}}}
             """);
-        handler.AddRawResponse(HttpMethod.Get, "/documents/search", "{\"status\":200,\"data\":[]}");
+        handler.AddRawResponse(HttpMethod.Get, "/documents/search", """
+            {"status":200,"data":[{"status":"pending_signature","awaiting_certification":true}]}
+            """);
         handler.AddRawResponse(HttpMethod.Get, "/thumbnail", "image");
         handler.AddRawResponse(HttpMethod.Get, "/pages/page/download", "image");
         using var client = Client(handler);
         var document = await client.Documents.GetExpandedAsync("doc");
         document.EnvelopeId.Should().Be("env");
         document.Envelope!.Name.Should().Be("Agreement");
-        await client.Documents.SearchWithOptionsAsync(new Dictionary<string, string?> { ["envelope_id"] = "env/1", ["search"] = "Agreement" });
+        var page = await client.Documents.SearchWithOptionsAsync(new Dictionary<string, string?>
+        {
+            ["envelope_id"] = "env/1",
+            ["search"] = "Agreement",
+            ["expand"] = "awaiting_certification",
+        });
+        page.Data.Single().AwaitingCertification.Should().BeTrue();
+        page.Data.Single().IsReadable.Should().BeNull();
         await client.Documents.ThumbnailWithOptionsAsync("doc", signed: true);
         await client.Documents.DownloadPageWithOptionsAsync("doc", "page", signed: true);
 
         handler.Requests.Select(r => r.RequestUri!.PathAndQuery).Should().Equal(
             "/v1/documents/doc?expand=envelope_id%2Cenvelope",
-            "/v1/accounts/acc/documents/search?envelope_id=env%2F1&search=Agreement",
+            "/v1/accounts/acc/documents/search?envelope_id=env%2F1&search=Agreement&expand=awaiting_certification",
             "/v1/documents/doc/thumbnail?artifact=certificated",
             "/v1/documents/doc/pages/page/download?artifact=certificated");
         handler.Requests.Should().OnlyContain(r => r.Method == HttpMethod.Get && r.Headers.Contains("X-Api-Key"));

@@ -2,11 +2,10 @@
 
 *[Leia em português](README.md) · English*
 
-A typed .NET client for the [Assinafy](https://api.assinafy.com.br/v1/docs) electronic-signature
-API. It covers the complete documented HTTP surface — documents, envelopes, embedded signing, contract tracking, templates, signers, assignments,
-the signer-facing signing flow, signature images, tags, fields, webhooks, accounts, users, and the
-OAuth 2.1 authorization-code flow — as strongly-typed resources on a single `AssinafyClient`, with
-one exception hierarchy, envelope handling, and pagination already taken care of.
+Use `AssinafyClient` to send documents for approval and signature through the
+[Assinafy API](https://api.assinafy.com.br/v1/docs), embed signing in your app, manage
+contracts and retention, and receive webhooks. The SDK handles authentication, pagination,
+response envelopes and API errors.
 
 Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth access token only.
 
@@ -40,11 +39,13 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 26. [Embedded signing](#embedded-signing)
 27. [Scheduled sends, watchers and delivery status](#scheduled-sends-watchers-and-delivery-status)
 28. [Teams and workspace identity](#teams-and-workspace-identity)
+29. [Retention and availability](#retention-and-availability)
+30. [Approvals and participant changes](#approvals-and-participant-changes)
 
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.4.0
+dotnet add package Assinafy.Sdk --version 3.5.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -757,7 +758,7 @@ var collect = await client.Assignments.CreateAsync(document.Id, new CreateAssign
 ```
 
 When the signers do not exist yet, `UploadAndRequestSignaturesAsync` exposes `EntriesFactory`,
-which runs after the signers are resolved and receives their IDs:
+which receives their IDs after contact resolution. The helper validates the resulting fields before upload.
 
 ```csharp
 EntriesFactory = signerIds =>
@@ -862,6 +863,27 @@ var progress = await client.Documents.GetSigningProgressAsync(document.Id);
 
 Console.WriteLine($"{progress.Signed}/{progress.Total} ({progress.Percentage}%)");
 ```
+
+### Retention and availability
+
+An owner on an eligible Pro or Enterprise plan can read `Accounts.GetDocumentRetentionAsync()`
+and set `Accounts.SetDocumentRetentionAsync(period)`. Choose `P3M`, `P6M`, `P12M`, `P24M` or `P60M`.
+This affects previously finished documents too. Passing null withdraws pending notices and stops
+the workspace from hiding more documents. Documents already hidden remain scheduled for erasure.
+
+- Check `Documents.GetRetentionAsync(documentId)` for `DeletesOn` (the announced hiding date)
+  and `Kept`. Owners receive seven days' notice. `Documents.KeepAsync(documentId)` cancels the
+  notice and permanently exempts that document. Tracked contracts and instruments are exempt.
+- On any plan an owner can page through `Accounts.ListHiddenDocumentsAsync(page: 1, perPage: 20)`
+  and call `Accounts.RestoreHiddenDocumentAsync(documentId)` before erasure starts. Restoration
+  keeps the document in its team and exempts it. Erasure is due 30 days after hiding and pauses
+  on an ineligible plan. Once it starts, restore and certified-copy routes return 410.
+  `Documents.VerifyAsync(hash)` still reports authenticity, signature dates and `ErasedAt`.
+- Pass `["expand"] = "awaiting_certification"` in the query to `Documents.SearchWithOptionsAsync`.
+  `AwaitingCertification` distinguishes a fully signed document still in `pending_signature`.
+  `Signing.ListDocumentsAsync` returns `IsReadable` for the current code. False means the signer
+  needs to meet the document's verification requirements using its own link. True does not
+  override signing order or closure. Both flags are nullable when the response omits them.
 
 ## Templates
 
@@ -1010,6 +1032,36 @@ Set `CreateAssignmentRequest.Reminder` to `ReminderCadences.Daily` or
 plan-gated and charged like manual e-mail reminders;
 the signer can stop them through `StopRemindersAsync`, while manual reminders and the deadline notice
 continue. The same property on `CreateEnvelopeRequest` applies once to the whole envelope.
+
+### Approvals and participant changes
+
+On a paid plan, add distinct `AssignmentApprover` contacts to `CreateAssignmentRequest.Approvers`.
+Use each contact's `Id` and optionally `VerificationMethod` (`Email` by default or `Whatsapp`).
+Keep at least one signer. Every approver must approve before the first signing step starts.
+Use the same request for estimation and creation. The upload helper and scheduled assignment
+carry these options too. An approval is a review decision separate from signing in a capacity.
+
+After verification, call `Signing.GetWorkflowAsync(signerAccessCode)`. For role `approver`,
+record approval with `Signing.ApproveAsync(signerAccessCode, scrolledToEnd)` only after the
+participant agrees. Set the flag only after reaching the end. To reject, call
+`Signing.DeclineAsync` with the document, assignment, code and reason. Rejection stops the document.
+
+With `AllowHandoff = true` on a paid assignment or envelope, a verified Email or Whatsapp
+signer may transfer the eligible pending documents once. A null `SignerWorkflow.Handoff`
+means transfer is unavailable. Otherwise use its JSON scope to populate `SignerHandoffRequest`
+with the ordered `DocumentIds`, `FullName`, `Reason` and the `Email` or `WhatsAppPhoneNumber`
+required by the original channels. Call `Signing.HandoffAsync(signerAccessCode, request)`.
+The original invitation prices apply and the old pending links expire. These participant
+operations use only the access code.
+
+For a sender-initiated replacement, call `Assignments.PreviewReplacementAsync(documentId, signerId)`.
+Review the pending documents, channels and credits. Send their exact order in
+`ReplaceSignerRequest.DocumentIds`, the incoming contact in `SignerId`, a `Reason` and an optional
+`MaxTotalCredits` (zero for free invitations only). Pass the outgoing ID as the second argument
+of `Assignments.ReplaceSignerAsync(documentId, signerId, request)`. Existing signatures and
+fields remain intact. Both methods return the API's JSON `data` as a `JsonElement`.
+Both transfer methods limit reasons to 255 characters. On a 409 reload the workflow or
+replacement preview and ask the participant or sender to confirm the new scope.
 
 ## The signer-facing flow
 
@@ -1429,6 +1481,8 @@ Subscribe to `document_contract_updated`, `document_contract_renewal_notice`,
 For missed events, page contracts by `-updated_at` and read document activities. The hourly run
 handles notices, expiry and auto-renewal; it pauses while the plan is ineligible and catches up
 when it returns. The four `Contract*` notification preferences control lifecycle emails.
+For updates, expiration, renewal and termination, read `WebhookEvent.Payload` for the
+`changes` map. Each changed field contains `from` and `to` values.
 
 Full filters, limits, null semantics, request/response payloads and errors are in
 [the API reference](docs/API.md#full-operation-request-and-response-payloads).
@@ -1623,7 +1677,7 @@ For document or envelope activities, sort by `event` or `-event` for event names
 
 Set `SignerRef.SignAs` when creating an assignment (also accepted by the upload helper). The
 capacity is fixed at creation and defaults to `Sign`; it records the sender's statement on the
-certificate page without verifying authority. Envelope and template signer inputs do not accept it.
+certificate page without verifying authority. Use `EnvelopeSignerRequest.SignAs` per envelope contact and `TemplateSigner.SignAs` per role.
 
 ```csharp
 var capacities = await client.Assignments.GetSignerCapacitiesAsync("document-id");
@@ -1824,6 +1878,8 @@ await client.Users.UpdateNotificationPreferencesAsync(new UpdateNotificationPref
 {
     DocumentCompleted = true,
     DocumentExpired = false,
+    PlanLimitNear = true,
+    PlanLimitReached = true,
 });
 ```
 
@@ -1884,6 +1940,11 @@ static async Task ConfigureAlertsAsync(AssinafyClient client)
 plan, next document renewal date, and document/credit balances, limits, and spending; null balances
 mean unlimited. Usage, notification policy, and personal push preferences return 403 for third-party
 OAuth applications regardless of scopes. Policy changes are owner-only; check `Editable` first.
+
+`PlanLimitNear` and `PlanLimitReached` are personal email preferences for owners of Free workspaces.
+They control monthly notices when usage approaches the document allowance and when it runs out.
+Set them through `Users.UpdateNotificationPreferencesAsync`. Workspace policy and push events
+exclude these notices.
 
 Policy and preference updates merge only supplied keys, using the exact PascalCase event codes.
 A policy event set to false disables it on every channel for the workspace, except the mandatory
@@ -1989,7 +2050,7 @@ packages your ASP.NET Core app already references.
 ## Further reading
 
 - **[docs/API.md](docs/API.md)** — the complete reference: every public SDK method with its full
-  signature, and all 164 production operations with request and response payloads, error bodies,
+  signature, and all 175 production operations with request and response payloads, error bodies,
   authentication, and the webhook contract.
 - **[docs/openapi.json](docs/openapi.json)** — the checked-in production OpenAPI snapshot. CI
   verifies it still matches the live document on every run.

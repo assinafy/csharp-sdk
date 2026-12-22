@@ -14,6 +14,50 @@ public sealed class AccountResource : BaseResource
     internal AccountResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
 
+    /// <summary><c>GET /accounts/{accountId}/document-retention</c> — read the owner's retention setting on an eligible plan.</summary>
+    /// <param name="accountId">Workspace ID. Defaults to the configured workspace.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Workspace retention period, or null in Period when disabled.</returns>
+    public Task<DocumentRetentionSetting> GetDocumentRetentionAsync(string? accountId = null, CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentRetentionSetting>($"accounts/{AccountId(accountId)}/document-retention", HttpMethod.Get,
+            cancellationToken: cancellationToken);
+
+    /// <summary><c>PUT /accounts/{accountId}/document-retention</c> — set the period for all finished documents, including existing ones.</summary>
+    /// <remarks>Owners only. Null stops future hiding but does not restore hidden documents. Restore those separately before erasure.</remarks>
+    /// <param name="period">P3M, P6M, P12M, P24M, P60M or explicit null to stop new hidings.</param>
+    /// <param name="accountId">Workspace ID. Defaults to the configured workspace.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The saved workspace period.</returns>
+    public Task<DocumentRetentionSetting> SetDocumentRetentionAsync(string? period, string? accountId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (period is not (null or "P3M" or "P6M" or "P12M" or "P24M" or "P60M"))
+            throw new ValidationException("Retention must be P3M, P6M, P12M, P24M, P60M or null.");
+        return CallAsync<DocumentRetentionSetting>($"accounts/{AccountId(accountId)}/document-retention", HttpMethod.Put,
+            new Dictionary<string, string?> { ["period"] = period }, cancellationToken);
+    }
+
+    /// <summary><c>GET /accounts/{accountId}/document-retention/hidden</c> — list restorable documents, newest hiding first. Owners on any plan can page through up to 100 per page.</summary>
+    /// <param name="page">One-based page number.</param>
+    /// <param name="perPage">Page size, default 20 and maximum 100.</param>
+    /// <param name="accountId">Workspace ID. Defaults to the configured workspace.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Hidden documents with their scheduled erasure dates and pagination metadata.</returns>
+    public Task<PaginatedResult<HiddenDocument>> ListHiddenDocumentsAsync(int? page = null, int? perPage = null,
+        string? accountId = null, CancellationToken cancellationToken = default) =>
+        CallListAsync<HiddenDocument>($"accounts/{AccountId(accountId)}/document-retention/hidden",
+            new Dictionary<string, string?> { ["page"] = page?.ToString(), ["per-page"] = perPage?.ToString() }, cancellationToken);
+
+    /// <summary><c>PUT /accounts/{accountId}/document-retention/hidden/{documentId}/restore</c> — restore and keep a retention-hidden document in its team. Owners only. Erasure already started returns 410.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="accountId">Workspace ID. Defaults to the configured workspace.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Retention status after the restore request.</returns>
+    public Task<DocumentRetention> RestoreHiddenDocumentAsync(string documentId, string? accountId = null,
+        CancellationToken cancellationToken = default) =>
+        CallAsync<DocumentRetention>($"accounts/{AccountId(accountId)}/document-retention/hidden/{PathSegment(documentId, "Document ID")}/restore",
+            HttpMethod.Put, cancellationToken: cancellationToken);
+
     /// <summary><c>GET /accounts</c> — list the workspace accounts the authenticated user belongs to.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The accounts available to the authenticated user.</returns>

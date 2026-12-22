@@ -4,6 +4,38 @@ using Assinafy.Sdk.Exceptions;
 
 namespace Assinafy.Sdk.Models;
 
+/// <summary>Role and transfer eligibility for the verified participant.</summary>
+public sealed record SignerWorkflow
+{
+    /// <summary>Participant role, signer or approver.</summary>
+    [JsonPropertyName("role")]
+    public required string Role { get; init; }
+
+    /// <summary>Server-provided transfer scope, or null when handoff is unavailable.</summary>
+    [JsonPropertyName("handoff")]
+    public JsonElement? Handoff { get; init; }
+}
+
+/// <summary>Transfer pending documents to a new recipient using the original invitation channels.</summary>
+public sealed class SignerHandoffRequest
+{
+    /// <summary>Pending document IDs in the order supplied by the workflow.</summary>
+    public required IReadOnlyList<string> DocumentIds { get; set; }
+
+    /// <summary>New recipient's full name.</summary>
+    public required string FullName { get; set; }
+
+    /// <summary>Reason for the transfer, up to 255 characters.</summary>
+    public required string Reason { get; set; }
+
+    /// <summary>Recipient email for email invitations.</summary>
+    public string? Email { get; set; }
+
+    /// <summary>Recipient phone number for WhatsApp invitations.</summary>
+    [JsonPropertyName("whatsapp_phone_number")]
+    public string? WhatsAppPhoneNumber { get; set; }
+}
+
 /// <summary>Result of starting an ICP-Brasil digital-certificate signing session.</summary>
 public sealed record CertificateStartResult
 {

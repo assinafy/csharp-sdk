@@ -89,6 +89,9 @@ public sealed record EnvelopeDocumentSigner : Signer
 /// <summary>Body for creating or estimating an envelope. One document allowance is charged per envelope.</summary>
 public sealed class CreateEnvelopeRequest
 {
+    /// <summary>Allow a verified Email or Whatsapp signer to transfer pending documents once. Paid plans charge the original invitation rates.</summary>
+    public bool? AllowHandoff { get; set; }
+
     /// <summary>Invitation name, one to 255 characters, without a less-than sign.</summary>
     public required string Name { get; set; }
 
