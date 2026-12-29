@@ -178,6 +178,8 @@ public sealed class EnvelopeResource : BaseResource
                 throw new ValidationException("An envelope signer can appear only once.");
         }
 
+        AssignmentResource.ValidateVisibility(request.HideSigners, request.HideSignerCount, signers.Values);
+
         var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var document in request.Documents)
         {

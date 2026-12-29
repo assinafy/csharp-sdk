@@ -102,6 +102,16 @@ public sealed record AccountTheme
 /// <summary>Body for <c>POST /accounts</c> — create a workspace account owned by the authenticated user.</summary>
 public sealed class CreateAccountRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each workspace to create. Repeating a call with the same key returns what the first call created. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Primary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to omit.</summary>
+    public string? PrimaryColor { get; set; }
+
+    /// <summary>Secondary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to omit.</summary>
+    public string? SecondaryColor { get; set; }
+
     /// <summary>Workspace display name (required).</summary>
     public required string Name { get; set; }
 
@@ -115,6 +125,12 @@ public sealed class CreateAccountRequest
 /// </summary>
 public sealed class UpdateAccountRequest
 {
+    /// <summary>Primary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to leave unchanged.</summary>
+    public string? PrimaryColor { get; set; }
+
+    /// <summary>Secondary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to leave unchanged.</summary>
+    public string? SecondaryColor { get; set; }
+
     /// <summary>Owner-only member login policy. Enabling requires MFA on the owner's account (409 OwnerMfaRequired). Null leaves it unchanged.</summary>
     public bool? RequireMfa { get; set; }
 

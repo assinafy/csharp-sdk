@@ -62,6 +62,10 @@ public record Signer
 /// <summary>Body for <c>POST /accounts/{account_id}/signers</c>.</summary>
 public sealed class CreateSignerRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each contact to create. Repeating a call with the same key returns what the first call created. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
     /// <summary>Signer's full name. Required.</summary>
     public required string FullName { get; set; }
 
@@ -79,6 +83,21 @@ public sealed class CreateSignerRequest
 /// <summary>Body for <c>PUT /accounts/{account_id}/signers/{signer_id}</c>.</summary>
 public sealed class UpdateSignerRequest
 {
+    /// <summary>When a changed e-mail or WhatsApp number replaces an earlier one, stop the no-code signing links already sent there (<c>DigitalCertificate</c> and <c>IdDocumentFaceMatchBasic</c>). Nothing is sent: resend the request to deliver the new links. Cannot be combined with <see cref="ClearEmail"/> or <see cref="ClearWhatsAppPhoneNumber"/>.</summary>
+    public bool? CancelPreviousLinks { get; set; }
+
+    /// <summary>Clear the stored email address. Cannot be combined with <see cref="Email"/>.</summary>
+    [JsonIgnore]
+    public bool ClearEmail { get; set; }
+
+    /// <summary>Clear the stored CPF/CNPJ. Cannot be combined with <see cref="GovernmentId"/>.</summary>
+    [JsonIgnore]
+    public bool ClearGovernmentId { get; set; }
+
+    /// <summary>Clear the stored WhatsApp number. Cannot be combined with <see cref="WhatsAppPhoneNumber"/>.</summary>
+    [JsonIgnore]
+    public bool ClearWhatsAppPhoneNumber { get; set; }
+
     /// <summary>New full name, or <see langword="null"/> to leave unchanged.</summary>
     public string? FullName { get; set; }
 

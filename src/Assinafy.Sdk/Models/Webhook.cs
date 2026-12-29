@@ -58,9 +58,9 @@ public sealed record WebhookDispatch
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
 
-    /// <summary>Event type that triggered the dispatch.</summary>
+    /// <summary>Event type that triggered the dispatch, or <see langword="null"/> when its activity no longer exists.</summary>
     [JsonPropertyName("event")]
-    public string Event { get; init; } = string.Empty;
+    public string? Event { get; init; }
 
     /// <summary>Internal activity ID associated with the dispatch.</summary>
     [JsonPropertyName("activity_id")]
@@ -145,6 +145,9 @@ public sealed class UpdateWebhookSubscriptionRequest
 /// <summary>Query parameters for listing webhook delivery history (<c>GET /accounts/{account_id}/webhooks</c>).</summary>
 public sealed class ListDispatchesParams
 {
+    /// <summary>Sort by <c>created_at</c> or <c>delivered</c>; prefix with <c>-</c> for descending. Defaults to <c>-created_at</c>.</summary>
+    public string? Sort { get; set; }
+
     /// <summary>Page number to retrieve.</summary>
     public int? Page { get; set; }
 
@@ -160,10 +163,10 @@ public sealed class ListDispatchesParams
     /// <summary>Filter by delivery status — <see langword="true"/> for delivered, <see langword="false"/> for failed.</summary>
     public bool? Delivered { get; set; }
 
-    /// <summary>Unix timestamp in seconds; include only entries after this time.</summary>
+    /// <summary>Unix timestamp in seconds; include only entries at or after this time.</summary>
     public long? From { get; set; }
 
-    /// <summary>Unix timestamp in seconds; include only entries before this time.</summary>
+    /// <summary>Unix timestamp in seconds; include only entries at or before this time.</summary>
     public long? To { get; set; }
 }
 
@@ -182,9 +185,9 @@ public sealed record WebhookEndpoint
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 
-    /// <summary>HTTPS URL that receives the events.</summary>
+    /// <summary>HTTPS URL that receives the events, or <see langword="null"/> on an endpoint switched off before it was set up.</summary>
     [JsonPropertyName("url")]
-    public string Url { get; init; } = string.Empty;
+    public string? Url { get; init; }
 
     /// <summary>Contact email for delivery-failure notices.</summary>
     [JsonPropertyName("email")]

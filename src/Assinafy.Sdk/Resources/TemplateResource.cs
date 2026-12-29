@@ -55,7 +55,7 @@ public sealed class TemplateResource : BaseResource
     }
 
     /// <summary><c>GET /accounts/{account_id}/templates</c> — list templates in a workspace by search, status, tags, sort and pagination.</summary>
-    /// <param name="queryParams">Optional search, comma-separated status or tags (all must match), sort by name or updated_at with optional descending prefix -, page and per-page.</param>
+    /// <param name="queryParams">Optional search, comma-separated status or tags (all must match), sort by name or updated_at with optional descending prefix -, page and per-page. Use expand=default_document_tags to fill <see cref="TemplateListItem.DefaultDocumentTags"/>.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of templates.</returns>

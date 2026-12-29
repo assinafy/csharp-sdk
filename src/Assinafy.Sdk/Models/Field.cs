@@ -93,6 +93,10 @@ public sealed record FieldValidationResult
 /// <summary>Body for <c>POST /accounts/{account_id}/fields</c> (create a field definition).</summary>
 public sealed class CreateFieldDefinitionRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each field to create. Repeating a call with the same key returns what the first call created. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
     /// <summary>Field/validation type (e.g. <c>text</c>, <c>cpf</c>, <c>cnpj</c>). See <c>GET /field-types</c> for the full list.</summary>
     public required string Type { get; set; }
 

@@ -331,7 +331,6 @@ public sealed class LiveIntegrationTests
             });
             tag.Color.Should().BeNull();
             (await client.Tags.ListAsync(search: suffix)).Should().Contain(item => item.Id == tag.Id);
-            // Sandbox interprets this array as names; production OpenAPI documents tag IDs.
             (await client.Tags.AddToDocumentAsync(document.Id, [tag.Name]))
                 .Should().Contain(item => item.Id == tag.Id);
             (await client.Tags.ListForDocumentAsync(document.Id))

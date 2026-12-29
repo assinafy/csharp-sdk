@@ -1,5 +1,33 @@
 # Changelog
 
+## [3.6.0] - 2026-12-29
+
+### Added
+
+- Idempotency keys when creating accounts, contacts, tags, teams, fields and assignments, and for
+  uploads through `Documents.UploadWithOptionsAsync`.
+- `HideSigners`, `HideSignerCount` and `RequireSignatureImage` for assignments, scheduled sends, envelopes,
+  templates and the upload helper.
+- Per-document field names and required flags, and number and checkbox values for template editor fields.
+- Clear a contact's e-mail, CPF/CNPJ or WhatsApp number, and cancel links sent to a replaced address.
+- `Documents.EstimateCostFromTemplateWithOptionsAsync`, `Assignments.GetReplacementPreviewAsync`,
+  `SignerWorkflow.GetHandoffPreview()` and `Signing.SignWithResultAsync`.
+- `Tags.ListPageAsync` and `Tags.ListExpandedForDocumentAsync`, delivery-history sorting, tag filters when
+  the workspace lists a signer's documents and default tags in template lists.
+- Workspace brand colors, the `SignerEmailFailed` preference and the current signer's role.
+
+### Changed
+
+- `PublicDocuments.GetAsync` is the supported way to read a public document. `GetDetailsAsync` is obsolete
+  because the endpoint returns only the name, page count and sender.
+- Template estimates send each signer's step and embedding, so refusals appear before creation.
+- `TemplateEditorField.Value`, `WebhookEndpoint.Url` and `WebhookDispatch.Event` are nullable.
+
+### Fixed
+
+- `Tags.ListAsync` and `Tags.ListExpandedAsync` return every tag in workspaces with more than one page.
+- The documentation of `Tags.AddToDocumentAsync` and `Tags.SetForDocumentAsync` describes tag names, not IDs.
+
 ## [3.5.0] - 2026-12-22
 
 ### Added

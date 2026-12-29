@@ -235,7 +235,7 @@ public sealed record DocumentActivity
     [JsonPropertyName("payload")]
     public JsonElement? Payload { get; init; }
 
-    /// <summary>Request origin when available, carrying <c>ip</c> and <c>user-agent</c>.</summary>
+    /// <summary>Request origin when available, carrying <c>ip</c>, <c>user-agent</c> and, when known, an approximate <c>location</c>.</summary>
     [JsonPropertyName("origin")]
     public JsonElement? Origin { get; init; }
 
@@ -316,11 +316,11 @@ public sealed record DocumentVerificationResult
     [JsonPropertyName("page_count")]
     public string? PageCount { get; init; }
 
-    /// <summary>Total number of signers, as a string.</summary>
+    /// <summary>Total number of signers, as a string; <see langword="null"/> when the document hides its signer count.</summary>
     [JsonPropertyName("signer_count")]
     public string? SignerCount { get; init; }
 
-    /// <summary>Number of signers who have completed signing.</summary>
+    /// <summary>Number of signers who have completed signing; <see langword="null"/> when the document hides its signer count.</summary>
     [JsonPropertyName("completed_count")]
     [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
     public int? CompletedCount { get; init; }
@@ -362,12 +362,31 @@ public sealed record SigningProgress
     public int Pending { get; init; }
 }
 
+/// <summary>Options for <c>Documents.UploadWithOptionsAsync</c> (<c>POST /v1/accounts/{account_id}/documents</c>).</summary>
+public sealed class UploadDocumentOptions
+{
+    /// <summary>File under this team at creation. Omit for workspace-wide visibility.</summary>
+    public string? TeamId { get; set; }
+
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each upload. Repeating a call with the same key returns the first document, or 404 if it was deleted. The SDK does not retry.</summary>
+    public string? IdempotencyKey { get; set; }
+}
+
 /// <summary>
 /// Options for creating a document from a template
 /// (<c>POST /v1/accounts/{account_id}/templates/{template_id}/documents</c>).
 /// </summary>
 public sealed class CreateDocumentFromTemplateOptions
 {
+    /// <summary>Let a signer sign only once they have a signature image. A <c>virtual</c> request otherwise signs without one; certificate signers never need it. Set only at creation.</summary>
+    public bool? RequireSignatureImage { get; set; }
+
+    /// <summary>Hide the signers from each other. Paid plans only; not available with a <c>DigitalCertificate</c> signer. Set only at creation.</summary>
+    public bool? HideSigners { get; set; }
+
+    /// <summary>Also hide how many signers there are. Requires <see cref="HideSigners"/>. Public verification then returns no signer counts.</summary>
+    public bool? HideSignerCount { get; set; }
+
     /// <summary>File under this team at creation. For a team template, omit this or supply the template's team.</summary>
     public string? TeamId { get; set; }
 
@@ -405,8 +424,14 @@ public sealed class TemplateEditorField
     /// <summary>The field identifier, matching the <c>field_id</c> in the template data.</summary>
     public required string FieldId { get; set; }
 
-    /// <summary>The required string value to assign to the field.</summary>
-    public required string Value { get; set; }
+    /// <summary>Text for the field. Set exactly one of the three values.</summary>
+    public string? Value { get; set; }
+
+    /// <summary>Number for the field.</summary>
+    public decimal? NumberValue { get; set; }
+
+    /// <summary><see langword="true"/> to tick the field. The API accepts no other boolean.</summary>
+    public bool? CheckboxValue { get; set; }
 }
 
 /// <summary>

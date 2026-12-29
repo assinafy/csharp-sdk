@@ -19,9 +19,7 @@ public sealed class PublicDocumentResourceTests
             FakeHttpMessageHandler.ApiOk(new { id = "doc-1", name = "contract.pdf", page_count = "1", created_by = "John" }));
 
         var resource = CreateResource(handler);
-#pragma warning disable CS0618
         var result = await resource.GetAsync("doc-1");
-#pragma warning restore CS0618
 
         result.Name.Should().Be("contract.pdf");
         var sent = handler.Requests.Single();
@@ -49,7 +47,9 @@ public sealed class PublicDocumentResourceTests
         var resource = new PublicDocumentResource(
             FakeHttpMessageHandler.CreateClient(handler),
             request => request.Headers.Add("X-Api-Key", "must-not-leak"));
+#pragma warning disable CS0618 // The retained overload stays covered.
         var result = await resource.GetDetailsAsync("doc-1");
+#pragma warning restore CS0618
 
         result.AccountId.Should().Be("account-1");
         result.Status.Should().Be("pending_signature");

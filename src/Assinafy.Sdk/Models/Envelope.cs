@@ -89,6 +89,15 @@ public sealed record EnvelopeDocumentSigner : Signer
 /// <summary>Body for creating or estimating an envelope. One document allowance is charged per envelope.</summary>
 public sealed class CreateEnvelopeRequest
 {
+    /// <summary>Let a signer sign only once they have a signature image. A <c>virtual</c> request otherwise signs without one; certificate signers never need it. Set only at creation.</summary>
+    public bool? RequireSignatureImage { get; set; }
+
+    /// <summary>Hide the signers from each other on every document, including documents added later. Paid plans only; not available with a <c>DigitalCertificate</c> signer. Set only at creation.</summary>
+    public bool? HideSigners { get; set; }
+
+    /// <summary>Also hide how many signers there are. Requires <see cref="HideSigners"/>. Public verification then returns no signer counts.</summary>
+    public bool? HideSignerCount { get; set; }
+
     /// <summary>Allow a verified Email or Whatsapp signer to transfer pending documents once. Paid plans charge the original invitation rates.</summary>
     public bool? AllowHandoff { get; set; }
 

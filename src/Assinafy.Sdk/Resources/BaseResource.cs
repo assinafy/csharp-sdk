@@ -156,16 +156,27 @@ public abstract class BaseResource
         bool authenticate = true,
         string? idempotencyKey = null)
     {
+        ValidateIdempotencyKey(idempotencyKey);
+        return await SendEnvelopeAsync<T>(
+            WithIdempotencyKey(BuildRequest(path, method, body), idempotencyKey),
+            cancellationToken,
+            authenticate,
+            requireData: true).ConfigureAwait(false);
+    }
+
+    /// <summary>Reject a key that cannot be sent as a header. Runs before the request takes ownership of any content.</summary>
+    internal static void ValidateIdempotencyKey(string? idempotencyKey)
+    {
         if (idempotencyKey is not null && !HeaderValue.IsSafe(idempotencyKey, allowInnerSpaces: true))
             throw new ValidationException(
                 "Idempotency key must be nonempty visible ASCII without leading or trailing whitespace.");
+    }
 
-        var request = BuildRequest(path, method, body);
+    private static HttpRequestMessage WithIdempotencyKey(HttpRequestMessage request, string? idempotencyKey)
+    {
         if (idempotencyKey is not null)
             request.Headers.Add("Idempotency-Key", idempotencyKey);
-
-        return await SendEnvelopeAsync<T>(request, cancellationToken, authenticate, requireData: true)
-            .ConfigureAwait(false);
+        return request;
     }
 
     /// <summary>
@@ -193,11 +204,13 @@ public abstract class BaseResource
         HttpMethod method,
         HttpContent content,
         CancellationToken cancellationToken = default,
-        bool authenticate = true)
+        bool authenticate = true,
+        string? idempotencyKey = null)
     {
         ArgumentNullException.ThrowIfNull(content);
+        ValidateIdempotencyKey(idempotencyKey);
         return await SendEnvelopeAsync<T>(
-            BuildContentRequest(path, method, content),
+            WithIdempotencyKey(BuildContentRequest(path, method, content), idempotencyKey),
             cancellationToken,
             authenticate,
             requireData: true).ConfigureAwait(false);

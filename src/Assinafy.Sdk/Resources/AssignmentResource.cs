@@ -18,12 +18,20 @@ public sealed class AssignmentResource : BaseResource
     public Task<JsonElement> PreviewReplacementAsync(string documentId, string signerId, CancellationToken cancellationToken = default) =>
         CallAsync<JsonElement>(ReplacementPath(documentId, signerId), HttpMethod.Get, cancellationToken: cancellationToken);
 
+    /// <summary><c>GET /documents/{documentId}/signers/{signerId}/replacement</c> — read the ordered pending documents, required channels and invitation credits as a typed preview.</summary>
+    /// <param name="documentId">Document identifier.</param>
+    /// <param name="signerId">Outgoing participant ID.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The replacement preview. No invitation is sent.</returns>
+    public Task<SignerReplacementPreview> GetReplacementPreviewAsync(string documentId, string signerId, CancellationToken cancellationToken = default) =>
+        CallAsync<SignerReplacementPreview>(ReplacementPath(documentId, signerId), HttpMethod.Get, cancellationToken: cancellationToken);
+
     /// <summary><c>POST /documents/{documentId}/signers/{signerId}/replacement</c> — replace the pending participant and preserve signatures and fields. Read a fresh preview on 409.</summary>
     /// <param name="documentId">Document identifier.</param>
     /// <param name="signerId">Outgoing participant ID.</param>
     /// <param name="request">Ordered pending IDs, incoming contact ID, reason and optional invitation credit ceiling.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The API replacement data as JSON.</returns>
+    /// <returns>The API replacement data as JSON, an empty array.</returns>
     public Task<JsonElement> ReplaceSignerAsync(string documentId, string signerId, ReplaceSignerRequest request,
         CancellationToken cancellationToken = default)
     {
@@ -91,7 +99,8 @@ public sealed class AssignmentResource : BaseResource
             $"documents/{document}/assignments",
             HttpMethod.Post,
             BuildPayload(request),
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>POST /documents/{documentId}/assignments/estimate-cost</c> — preview the credit cost of <see cref="CreateAsync"/> before committing.</summary>
@@ -328,6 +337,24 @@ public sealed class AssignmentResource : BaseResource
         if (request.Entries?.Count > 0) body["entries"] = request.Entries;
         if (request.Approvers is not null) body["approvers"] = request.Approvers;
         if (request.AllowHandoff.HasValue) body["allow_handoff"] = request.AllowHandoff;
+        AddVisibility(body, request.HideSigners, request.HideSignerCount,
+            request.Signers?.Select(signer => signer.VerificationMethod) ?? []);
+    }
+
+    internal static void AddVisibility(Dictionary<string, object?> body, bool? hideSigners, bool? hideSignerCount,
+        IEnumerable<string?> verificationMethods)
+    {
+        ValidateVisibility(hideSigners, hideSignerCount, verificationMethods);
+        if (hideSigners.HasValue) body["hide_signers"] = hideSigners;
+        if (hideSignerCount.HasValue) body["hide_signer_count"] = hideSignerCount;
+    }
+
+    internal static void ValidateVisibility(bool? hideSigners, bool? hideSignerCount, IEnumerable<string?> verificationMethods)
+    {
+        if (hideSigners == true && verificationMethods.Contains(SignerChannels.DigitalCertificate))
+            throw new ValidationException("Signers cannot be hidden when one uses DigitalCertificate.");
+        if (hideSignerCount == true && hideSigners != true)
+            throw new ValidationException("Hiding the signer count requires hiding the signers.");
     }
 
     internal static Dictionary<string, object?> BuildPayload(CreateAssignmentRequest request)
@@ -352,6 +379,7 @@ public sealed class AssignmentResource : BaseResource
         if (Expiration(request.ExpiresAt, request.ExpiresAtUnixSeconds) is { } expiration)
             body["expires_at"] = expiration;
         if (request.RequireScrollToEnd.HasValue) body["require_scroll_to_end"] = request.RequireScrollToEnd;
+        if (request.RequireSignatureImage.HasValue) body["require_signature_image"] = request.RequireSignatureImage;
         if (request.Reminder is not null) body["reminder"] = request.Reminder;
         if (request.CopyReceivers?.Length > 0) body["copy_receiver_ids"] = request.CopyReceivers;
         AddWorkflowFields(body, request);

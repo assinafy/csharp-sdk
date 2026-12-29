@@ -349,6 +349,7 @@ public sealed class WebhookResource : BaseResource
         if (!string.IsNullOrWhiteSpace(parameters.Event)) query["event"] = parameters.Event;
         if (parameters.Delivered.HasValue) query["delivered"] = parameters.Delivered.Value ? "true" : "false";
         if (parameters.From.HasValue) query["from"] = parameters.From.Value.ToString();
+        if (!string.IsNullOrWhiteSpace(parameters.Sort)) query["sort"] = parameters.Sort;
         if (parameters.To.HasValue) query["to"] = parameters.To.Value.ToString();
 
         return query.Count > 0 ? query : null;

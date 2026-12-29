@@ -5,6 +5,10 @@ namespace Assinafy.Sdk.Models;
 /// <summary>An exact origin allowed to host the workspace's embedded signing page.</summary>
 public sealed record EmbedOrigin
 {
+    /// <summary>Resource type discriminator, present when an origin is created or updated.</summary>
+    [JsonPropertyName("resource")]
+    public string? Resource { get; init; }
+
     /// <summary>Origin registration identifier.</summary>
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;

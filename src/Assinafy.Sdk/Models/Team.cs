@@ -37,6 +37,10 @@ public sealed record Team
 /// <summary>Team creation or partial update. Omitted values keep their defaults or current values.</summary>
 public sealed class TeamRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each team to create. Repeating a call with the same key returns what the first call created. Updates reject it. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
     /// <summary>Up to 64 characters. Required on creation.</summary>
     public string? Name { get; set; }
 

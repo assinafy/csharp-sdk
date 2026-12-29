@@ -45,7 +45,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.5.0
+dotnet add package Assinafy.Sdk --version 3.6.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -491,8 +491,8 @@ and policy dictionaries preserve the exact PascalCase event codes returned by th
 
 **Lists.** Two shapes exist, and the return type tells you which:
 
-- `IReadOnlyList<T>` — the endpoint returns an array (tags, statistics, event
-  types, field types, statuses).
+- `IReadOnlyList<T>` — the endpoint returns an array (statistics, event types, field types,
+  statuses), or the SDK reads every page for you (`Tags.ListAsync` and `ListExpandedAsync`).
 - `PaginatedResult<T>` — the endpoint pages. `Data` holds the page; `Meta` carries `CurrentPage`,
   `PerPage`, `Total`, and `LastPage`, parsed from the `X-Pagination-*` response headers. `Meta` is
   `null` when the response carried no such headers.
@@ -500,6 +500,20 @@ and policy dictionaries preserve the exact PascalCase event codes returned by th
 Document activities are paginated. Use the `ActivitiesAsync` overload taking
 `DocumentActivityListParams` to retain pagination metadata; the legacy overload returns the first
 page as an array.
+
+**Idempotency.** Set `IdempotencyKey` on the request for `Accounts.CreateAsync`, `Signers.CreateAsync`,
+`Tags.CreateAsync`, `Teams.CreateAsync`, `Fields.CreateAsync`, `Assignments.CreateAsync` and
+`Documents.UploadWithOptionsAsync`, on `CreateDocumentFromTemplateOptions`, or pass it to
+`Envelopes.CreateAsync`. Persist one new key per intended creation and reuse it only after an uncertain
+response: the API returns what the first call created, without charging again. A first call still
+running answers 409 `IdempotencyKeyInUse`, and a deleted result answers 404. An OAuth token without
+the matching read scope has its key ignored. The SDK sends the key as a header and never retries.
+
+```csharp
+await using var file = File.OpenRead("contract.pdf");
+var uploaded = await client.Documents.UploadWithOptionsAsync(file, "contract.pdf",
+    new UploadDocumentOptions { IdempotencyKey = "contract-2026-0042-upload" });
+```
 
 Paging parameters are `page` (1-based) and `per-page` (20 by default, at most 50), alongside `search` and `sort`
 where the endpoint supports them:
@@ -757,6 +771,11 @@ var collect = await client.Assignments.CreateAsync(document.Id, new CreateAssign
 });
 ```
 
+`AssignmentEntryField.FieldName` renames a field on this document only (up to 255 characters) and
+`FieldRequired` overrides whether it must be filled. `AssignmentItem.Field` then carries the name and
+required flag the document was sent with. Signature, initials and signature-date fields ignore both.
+Envelope documents accept the same two properties.
+
 When the signers do not exist yet, `UploadAndRequestSignaturesAsync` exposes `EntriesFactory`,
 which receives their IDs after contact resolution. The helper validates the resulting fields before upload.
 
@@ -799,8 +818,8 @@ that exceeds its signer limit receives 403 `FreePlanSignerLimit`; free plans als
 Set `MaxTotalCredits` on assignment, template, envelope, or upload-helper requests to the approved
 nonnegative ceiling; zero allows only operations costing no credits. A higher actual cost returns
 409 `CreditCeilingExceeded` without creating or charging. Estimates ignore the ceiling and do not
-reserve the quoted price. Template creation also accepts `CreateDocumentFromTemplateOptions.IdempotencyKey`;
-persist and reuse the same key for the same intended creation after an uncertain response.
+reserve the quoted price. `Documents.EstimateCostFromTemplateWithOptionsAsync` also checks the signer
+visibility options a template creation will use.
 
 ## Documents
 
@@ -890,7 +909,7 @@ the workspace from hiding more documents. Documents already hidden remain schedu
 `Templates.ListAsync` accepts `search`, comma-separated `status` and `tags` (all tag IDs must
 match), `sort` (`name` or `updated_at` with optional `-` for descending order), `page` and `per-page`.
 Statuses are New, Uploading, Uploaded, Processing, Ready and Failed. Read tag colors from
-`Tag.Color`. Both template usage counts include only templates visible to the caller.
+`Tag.Color`, and add `["expand"] = "default_document_tags"` to fill `DefaultDocumentTags`. Both template usage counts include only templates visible to the caller.
 Pass `TemplateSigner.SignAs` for a role in both estimates and creation. Copy receivers ignore it.
 
 A template is a reusable PDF with named roles and field placements. Instantiating one produces an
@@ -933,6 +952,7 @@ var fromTemplate = await client.Documents.CreateFromTemplateAsync(
         Name = "NDA — Acme",
         MaxTotalCredits = 0,
         ExpiresAt = DateTimeOffset.UtcNow.AddDays(7).ToString("O"),
+        // Exactly one of Value (text), NumberValue or CheckboxValue = true per field.
         EditorFields = [new TemplateEditorField { FieldId = fieldId, Value = "Acme Inc." }],
     });
 
@@ -970,6 +990,12 @@ the server-side `search` is a fuzzy filter, so it alone is not enough. Contact e
 a workspace: creating a second contact with an existing e-mail answers 400, so look it up first.
 An undeliverable e-mail answers 400 `InvalidEmail`. Email and WhatsApp number cannot be changed
 while the signer has a verified channel on a document that is still in flight.
+
+`UpdateSignerRequest` leaves null properties unchanged. Set `ClearEmail`, `ClearGovernmentId` or
+`ClearWhatsAppPhoneNumber` to erase a stored value. When you replace an e-mail or WhatsApp number,
+`CancelPreviousLinks = true` stops the no-code signing links already sent to the old one
+(`DigitalCertificate` and `IdDocumentFaceMatchBasic` verification). Nothing is sent, so call
+`Assignments.ResendNotificationAsync` to deliver the new link.
 
 ## Assignments
 
@@ -1033,6 +1059,31 @@ plan-gated and charged like manual e-mail reminders;
 the signer can stop them through `StopRemindersAsync`, while manual reminders and the deadline notice
 continue. The same property on `CreateEnvelopeRequest` applies once to the whole envelope.
 
+### Signer privacy and signature images
+
+Three creation-only options apply to assignments, scheduled sends, envelopes, templates and the upload helper:
+
+- `HideSigners = true` hides the signers from each other in what they read, in their messages and in
+  their certified copies. It needs a paid plan (403 on the free one) and refuses `DigitalCertificate` signers (400).
+- `HideSignerCount = true` also hides how many there are. It requires `HideSigners`; the SDK rejects it
+  alone before sending. Public verification then returns no `SignerCount` or `CompletedCount`.
+- `RequireSignatureImage = true` lets a signer sign only once they have stored a signature image. A
+  `virtual` request otherwise signs without one. Certificate signers never need it.
+
+`Assignment.HideSigners` and `HideSignerCount` are true when set and null otherwise. The workspace
+always reads every signer. Estimates check both visibility options and do not change the price.
+
+```csharp
+var privateRequest = new CreateAssignmentRequest
+{
+    Signers = [new SignerRef { Id = signer.Id }],
+    HideSigners = true,
+    RequireSignatureImage = true,
+    MaxTotalCredits = 0,
+    IdempotencyKey = "contract-2026-0042-send",
+};
+```
+
 ### Approvals and participant changes
 
 On a paid plan, add distinct `AssignmentApprover` contacts to `CreateAssignmentRequest.Approvers`.
@@ -1048,18 +1099,20 @@ participant agrees. Set the flag only after reaching the end. To reject, call
 
 With `AllowHandoff = true` on a paid assignment or envelope, a verified Email or Whatsapp
 signer may transfer the eligible pending documents once. A null `SignerWorkflow.Handoff`
-means transfer is unavailable. Otherwise use its JSON scope to populate `SignerHandoffRequest`
+means transfer is unavailable. Otherwise use `SignerWorkflow.GetHandoffPreview()` to populate `SignerHandoffRequest`
 with the ordered `DocumentIds`, `FullName`, `Reason` and the `Email` or `WhatsAppPhoneNumber`
 required by the original channels. Call `Signing.HandoffAsync(signerAccessCode, request)`.
 The original invitation prices apply and the old pending links expire. These participant
 operations use only the access code.
 
-For a sender-initiated replacement, call `Assignments.PreviewReplacementAsync(documentId, signerId)`.
-Review the pending documents, channels and credits. Send their exact order in
+For a sender-initiated replacement, call `Assignments.GetReplacementPreviewAsync(documentId, signerId)`.
+Review its `Documents`, `Channels` and `Credits`. Send their exact order in
 `ReplaceSignerRequest.DocumentIds`, the incoming contact in `SignerId`, a `Reason` and an optional
 `MaxTotalCredits` (zero for free invitations only). Pass the outgoing ID as the second argument
 of `Assignments.ReplaceSignerAsync(documentId, signerId, request)`. Existing signatures and
-fields remain intact. Both methods return the API's JSON `data` as a `JsonElement`.
+fields remain intact. `ReplaceSignerAsync` returns the API's empty JSON `data`, and
+`PreviewReplacementAsync` returns the same preview as a `JsonElement`.
+`DocumentDetails.CurrentSigner` also carries `Role` (`approver`) and `AllowHandoff` for the code in use.
 Both transfer methods limit reasons to 255 characters. On a 409 reload the workflow or
 replacement preview and ask the participant or sender to confirm the new scope.
 
@@ -1118,7 +1171,8 @@ async Task SubmitAsync(bool scrolledToEnd, string text)
 ```
 
 Call `SubmitAsync` when the signer submits the form. For documents without a scroll requirement,
-`Signing.SignAsync` accepts the same values without a declaration.
+`Signing.SignAsync` accepts the same values without a declaration. `Signing.SignWithResultAsync`
+does the same and returns the updated `Assignment`. Repeating it after signing changes nothing.
 Set `RequireScrollToEnd = true` at assignment creation, including scheduled assignments or
 the upload helper. Request `ExpandRequireScrollToEnd` when reading the signing page. The flag
 is absent for closed codes. When required, enable signing only after scrolling to the end and
@@ -1305,7 +1359,7 @@ signature keeps the images stored when it completed, so a later upload changes o
 Unauthenticated lookups for a recipient who has a document link.
 
 ```csharp
-var info = await client.PublicDocuments.GetDetailsAsync(documentId);
+var info = await client.PublicDocuments.GetAsync(documentId);   // Name, PageCount, CreatedBy
 var sent = await client.PublicDocuments.SendTokenAsync(documentId, new SendDocumentTokenRequest
 {
     Channel = SendDocumentTokenChannels.Email,
@@ -1313,9 +1367,9 @@ var sent = await client.PublicDocuments.SendTokenAsync(documentId, new SendDocum
 });
 ```
 
-`SendTokenAsync` emails a one-time access token to a signer of the document who has not signed
-yet; the document must be pending signature. Email is the only channel, and the recipient is
-required.
+`SendTokenAsync` resends the existing signature request to a signer who has not signed yet and whose
+turn has come. The document must be pending signature. Email is the only channel, and the recipient
+is required.
 
 ## Tags
 
@@ -1324,25 +1378,31 @@ Tags are unique per workspace, case-insensitively, and attach to documents.
 ```csharp
 var tag = await client.Tags.CreateAsync(new CreateTagRequest { Name = "Contracts", Color = "3366FF" });
 var tags = await client.Tags.ListAsync(search: "con");
+var tagPage = await client.Tags.ListPageAsync(new Dictionary<string, string?>
+{
+    ["sort"] = "-name", ["page"] = "1", ["per-page"] = "50",
+});
 var usage = await client.Tags.ListExpandedAsync(
     "in_use,documents_count,templates_count,default_for_templates_count", search: "con");
 
 await client.Tags.UpdateAsync(tag.Id, new UpdateTagRequest { Color = "FF6600" });
 await client.Tags.UpdateAsync(tag.Id, new UpdateTagRequest { ClearColor = true });
 
+// Both take tag names, not IDs, and create the missing ones.
 // Attach keeps existing tags; set replaces the whole set (pass [] to clear).
-var attached = await client.Tags.AddToDocumentAsync(documentId, [tag.Id]);
-var replaced = await client.Tags.SetForDocumentAsync(documentId, [tag.Id]);
+var attached = await client.Tags.AddToDocumentAsync(documentId, [tag.Name]);
+var replaced = await client.Tags.SetForDocumentAsync(documentId, [tag.Name, "Legal"]);
 var onDoc    = await client.Tags.ListForDocumentAsync(documentId);
+var counted  = await client.Tags.ListExpandedForDocumentAsync(documentId, "documents_count");
 
 await client.Tags.RemoveFromDocumentAsync(documentId, tag.Id);
 await client.Tags.DeleteAsync(tag.Id, force: true);   // force detaches everywhere first
 ```
 
 Expanded tags expose `InUse`, `DocumentsCount`, `TemplatesCount` and `DefaultForTemplatesCount`.
-Omitted fields remain null. Asking for either of the first two requires visibility across all teams.
+Omitted fields remain null. `ListAsync` and `ListExpandedAsync` read every page. Asking for either of the first two requires visibility across all teams.
 
-Creating a duplicate name returns `409`. Deleting a tag that is still attached returns `409` unless
+Creating a duplicate name returns `409`. Deleting a tag that is still attached returns `409` `TagInUse` unless
 `force` is `true`. `DeleteWithResultAsync` and `RemoveFromDocumentWithResultAsync` are variants that
 return the API's `{ deleted }` / `{ detached }` payload instead of nothing.
 
@@ -1667,7 +1727,7 @@ await client.ScheduledSends.CancelAsync(scheduled.Id);
 `DateTimeOffset`. Send times must be one hour to ninety days ahead; any expiration must be at
 least two hours after the scheduled time. A document can have only one pending/processing send.
 Assignment and envelope reminder cadence is retained and starts when the scheduled send runs.
-Schedule creation has no idempotency key. All scheduling routes require `documents:write` for OAuth. Listing also needs `documents:read`. `SendNowAsync` creates immediately with the normal costs and credit
+Schedule creation has no idempotency key, and the SDK rejects `CreateAssignmentRequest.IdempotencyKey` there. All scheduling routes require `documents:write` for OAuth. Listing also needs `documents:read`. `SendNowAsync` creates immediately with the normal costs and credit
 ceiling; a refusal leaves the send pending. `CancelAsync` accepts only pending sends. Neither
 operation is retried. `ScheduledSend.Status` is pending, processing, sent, cancelled or failed;
 sent means assignment/envelope creation succeeded and invitations were queued.
@@ -1736,6 +1796,7 @@ var history = await client.Webhooks.ListDispatchesAsync(new ListDispatchesParams
     EndpointId = endpoint.Id,
     Delivered = false,
     From = DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeSeconds(),
+    Sort = "-created_at",
     PerPage = 50,
 });
 
@@ -1865,6 +1926,8 @@ await client.Accounts.UpdateAsync(new UpdateAccountRequest
 {
     Name = "Acme Legal",
     NotificationSenderType = AccountNotificationSenderTypes.Account,
+    PrimaryColor = "3366FF",
+    SecondaryColor = "112233",
 });
 
 await using var logo = File.OpenRead("logo.png");
@@ -1878,6 +1941,7 @@ await client.Users.UpdateNotificationPreferencesAsync(new UpdateNotificationPref
 {
     DocumentCompleted = true,
     DocumentExpired = false,
+    SignerEmailFailed = true,
     PlanLimitNear = true,
     PlanLimitReached = true,
 });

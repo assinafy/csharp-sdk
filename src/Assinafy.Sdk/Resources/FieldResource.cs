@@ -28,7 +28,8 @@ public sealed class FieldResource : BaseResource
             $"accounts/{id}/fields",
             HttpMethod.Post,
             request,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>GET /accounts/{accountId}/fields</c> — list field definitions. Use <see cref="FieldListParams"/> to include inactive or standard built-ins.</summary>

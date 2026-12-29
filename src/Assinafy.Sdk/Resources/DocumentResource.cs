@@ -63,12 +63,27 @@ public sealed class DocumentResource : BaseResource
         string fileName,
         string? accountId = null,
         CancellationToken cancellationToken = default) =>
-        UploadCoreAsync(fileStream, fileName, null, accountId, cancellationToken);
+        UploadCoreAsync(fileStream, fileName, null, null, accountId, cancellationToken);
 
     /// <summary><c>POST /accounts/{accountId}/documents</c> — upload a PDF or Office document directly into a team. Requires Teams and membership or ownership. The stream stays open.</summary>
     public Task<DocumentDetails> UploadToTeamAsync(Stream fileStream, string fileName, string teamId,
         string? accountId = null, CancellationToken cancellationToken = default) =>
-        UploadCoreAsync(fileStream, fileName, RequireId(teamId, "Team ID"), accountId, cancellationToken);
+        UploadCoreAsync(fileStream, fileName, RequireId(teamId, "Team ID"), null, accountId, cancellationToken);
+
+    /// <summary><c>POST /accounts/{accountId}/documents</c> — upload with a team or an idempotency key. The stream stays open and must be rewound before repeating the call.</summary>
+    /// <param name="fileStream">Readable PDF, DOC, DOCX or ODT stream.</param>
+    /// <param name="fileName">File name with its extension.</param>
+    /// <param name="options">Team and per-request idempotency key.</param>
+    /// <param name="accountId">Workspace account context; falls back to the client default.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The uploaded document, or the first one when the key is repeated.</returns>
+    public Task<DocumentDetails> UploadWithOptionsAsync(Stream fileStream, string fileName, UploadDocumentOptions options,
+        string? accountId = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return UploadCoreAsync(fileStream, fileName, options.TeamId is null ? null : RequireId(options.TeamId, "Team ID"),
+            options.IdempotencyKey, accountId, cancellationToken);
+    }
 
     /// <summary><c>PUT /documents/{documentId}/team</c> — file a document under a team. Only owners may pass null to make it visible workspace-wide. Move envelope documents through their envelope.</summary>
     public Task<DocumentDetails> SetTeamAsync(string documentId, string? teamId, CancellationToken cancellationToken = default) =>
@@ -76,7 +91,7 @@ public sealed class DocumentResource : BaseResource
             TeamResource.TeamBody(teamId), cancellationToken);
 
     internal async Task<DocumentDetails> UploadCoreAsync(Stream fileStream, string fileName, string? teamId,
-        string? accountId, CancellationToken cancellationToken)
+        string? idempotencyKey, string? accountId, CancellationToken cancellationToken)
     {
         var contentType = ValidateUpload(fileStream, fileName, "Document", allowOffice: true);
 
@@ -89,7 +104,8 @@ public sealed class DocumentResource : BaseResource
             $"accounts/{id}/documents",
             HttpMethod.Post,
             content,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken,
+            idempotencyKey: idempotencyKey).ConfigureAwait(false);
 
         if (string.IsNullOrWhiteSpace(result.Id))
             throw new SerializationException("Upload succeeded but no document ID was returned.");
@@ -462,13 +478,24 @@ public sealed class DocumentResource : BaseResource
             {
                 if (field is null || string.IsNullOrWhiteSpace(field.FieldId))
                     throw new ValidationException("Template editor field ID is required.");
-                if (field.Value is null)
-                    throw new ValidationException("Template editor field value is required.");
             }
 
-            body["editor_fields"] = options.EditorFields;
+            body["editor_fields"] = options.EditorFields.Select(field => new Dictionary<string, object?>
+            {
+                ["field_id"] = field.FieldId,
+                ["value"] = (field.Value, field.NumberValue, field.CheckboxValue) switch
+                {
+                    (string text, null, null) => text,
+                    (null, decimal number, null) => number,
+                    (null, null, true) => true,
+                    _ => throw new ValidationException("A template editor field value is required: exactly one text, number or true."),
+                },
+            }).ToList();
         }
         if (options?.Tags is not null) body["tags"] = options.Tags;
+        if (options?.RequireSignatureImage is not null) body["require_signature_image"] = options.RequireSignatureImage;
+        AssignmentResource.AddVisibility(body, options?.HideSigners, options?.HideSignerCount,
+            signers.Select(signer => signer.VerificationMethod));
         RequireCeiling(options?.MaxTotalCredits);
         if (options?.MaxTotalCredits is not null) body["max_total_credits"] = options.MaxTotalCredits;
 
@@ -490,16 +517,35 @@ public sealed class DocumentResource : BaseResource
         string templateId,
         IReadOnlyList<TemplateSigner> signers,
         string? accountId = null,
+        CancellationToken cancellationToken = default) =>
+        EstimateCostFromTemplateWithOptionsAsync(templateId, signers, new(), accountId, cancellationToken);
+
+    /// <summary><c>POST /accounts/{account_id}/templates/{template_id}/documents/estimate-cost</c> — preview the cost and the refusals that signer visibility settings would cause on creation.</summary>
+    /// <param name="templateId">Template that would be instantiated.</param>
+    /// <param name="signers">Signers that would be bound to the template's roles. Contact details are not sent.</param>
+    /// <param name="options">The creation options. Only <see cref="CreateDocumentFromTemplateOptions.HideSigners"/> and <see cref="CreateDocumentFromTemplateOptions.HideSignerCount"/> affect an estimate and are sent.</param>
+    /// <param name="accountId">Workspace account context; falls back to the client default.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The estimated document and credit cost, balance information, and any blocking reason.</returns>
+    public Task<AssignmentCostEstimate> EstimateCostFromTemplateWithOptionsAsync(
+        string templateId,
+        IReadOnlyList<TemplateSigner> signers,
+        CreateDocumentFromTemplateOptions options,
+        string? accountId = null,
         CancellationToken cancellationToken = default)
     {
         var template = PathSegment(templateId, "Template ID");
         var account = AccountId(accountId);
         ArgumentNullException.ThrowIfNull(signers);
+        ArgumentNullException.ThrowIfNull(options);
 
+        var body = new Dictionary<string, object?> { ["signers"] = BuildTemplateSigners(signers, true) };
+        AssignmentResource.AddVisibility(body, options.HideSigners, options.HideSignerCount,
+            signers.Select(signer => signer.VerificationMethod));
         return CallAsync<AssignmentCostEstimate>(
             $"accounts/{account}/templates/{template}/documents/estimate-cost",
             HttpMethod.Post,
-            new Dictionary<string, object?> { ["signers"] = BuildTemplateSigners(signers, true) },
+            body,
             cancellationToken: cancellationToken);
     }
 
@@ -528,9 +574,9 @@ public sealed class DocumentResource : BaseResource
                 }
                 else
                     payload["id"] = signer.Id;
-                if (signer.Embedded.HasValue) payload["embedded"] = signer.Embedded.Value;
-                if (signer.Step.HasValue) payload["step"] = signer.Step.Value;
             }
+            if (signer.Embedded.HasValue) payload["embedded"] = signer.Embedded.Value;
+            if (signer.Step.HasValue) payload["step"] = signer.Step.Value;
 
             if (!string.IsNullOrWhiteSpace(signer.VerificationMethod))
                 payload["verification_method"] = signer.VerificationMethod;
@@ -567,7 +613,7 @@ public sealed class DocumentResource : BaseResource
             HttpMethod.Get, cancellationToken: cancellationToken);
 
     /// <summary><c>GET /accounts/{accountId}/documents/search</c> — search compact document records, including an envelope_id filter.</summary>
-    /// <param name="queryParams">Optional search, status, envelope_id, sort, page and per-page filters. Use expand=awaiting_certification for the certification wait flag.</param>
+    /// <param name="queryParams">Optional search, status, method, tags (comma-separated IDs), envelope_id, sort, page and per-page filters. Use expand=awaiting_certification for the certification wait flag.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A page of matching compact document records.</returns>

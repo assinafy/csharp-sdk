@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Assinafy.Sdk.Exceptions;
 using Assinafy.Sdk.Models;
@@ -33,7 +34,8 @@ public sealed partial class SignerResource : BaseResource
             $"accounts/{id}/signers",
             HttpMethod.Post,
             request,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>GET /accounts/{account_id}/signers/{signer_id}</c> — fetch a single signer's profile.</summary>
@@ -53,7 +55,7 @@ public sealed partial class SignerResource : BaseResource
     }
 
     /// <summary><c>GET /accounts/{account_id}/signers</c> — list signers with optional <c>search</c>, <c>page</c>, and <c>per-page</c> filters.</summary>
-    /// <param name="queryParams">Optional filters: <c>search</c> (partial name or email match), <c>page</c> (1-based), and <c>per-page</c> (page size).</param>
+    /// <param name="queryParams">Optional filters: <c>search</c> (partial name or email match), <c>sort</c> (<c>full_name</c> or <c>updated_at</c>, prefixed with <c>-</c> for descending), <c>page</c> (1-based), and <c>per-page</c> (page size).</param>
     /// <param name="accountId">Workspace account whose signers to list; falls back to the client default.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of signers.</returns>
@@ -82,13 +84,27 @@ public sealed partial class SignerResource : BaseResource
         ArgumentNullException.ThrowIfNull(request);
         AssertOptionalEmail(request.Email);
 
+        if (request.CancelPreviousLinks == true && (request.ClearEmail || request.ClearWhatsAppPhoneNumber))
+            throw new ValidationException("Previous links can be cancelled only when replacing an address, not clearing one.");
+
+        var body = JsonSerializer.SerializeToNode(request, JsonOptions)!.AsObject();
+        Clear("email", request.ClearEmail);
+        Clear("government_id", request.ClearGovernmentId);
+        Clear("whatsapp_phone_number", request.ClearWhatsAppPhoneNumber);
+
         var id = AccountId(accountId);
         var signer = PathSegment(signerId, "Signer ID");
         return CallAsync<Signer>(
             $"accounts/{id}/signers/{signer}",
             HttpMethod.Put,
-            request,
+            body,
             cancellationToken: cancellationToken);
+
+        void Clear(string attribute, bool clear)
+        {
+            if (clear && !body.TryAdd(attribute, null))
+                throw new ValidationException($"{attribute} cannot be both set and cleared.");
+        }
     }
 
     /// <summary><c>DELETE /accounts/{account_id}/signers/{signer_id}</c> — remove a signer from the workspace.</summary>

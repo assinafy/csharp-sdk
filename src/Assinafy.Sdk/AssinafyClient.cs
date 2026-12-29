@@ -381,6 +381,8 @@ public sealed class AssinafyClient : IDisposable
 
         AssignmentResource.ValidateEntries(options.Entries, requireDisplaySettings: options.Method == AssignmentMethods.Collect);
         // File checks are local; run them before any signer is looked up or created.
+        AssignmentResource.ValidateVisibility(options.HideSigners, options.HideSignerCount,
+            options.Signers.Select(signer => signer.VerificationMethod));
         BaseResource.ValidateUpload(options.FileStream, options.FileName, "Document", allowOffice: true);
 
         var signerIds = new List<string>(options.Signers.Count);
@@ -436,6 +438,7 @@ public sealed class AssinafyClient : IDisposable
             options.FileStream,
             options.FileName,
             options.TeamId,
+            null,
             options.AccountId,
             cancellationToken).ConfigureAwait(false);
 
@@ -456,6 +459,9 @@ public sealed class AssinafyClient : IDisposable
                 RequireScrollToEnd = options.RequireScrollToEnd,
                 Approvers = options.Approvers,
                 AllowHandoff = options.AllowHandoff,
+                RequireSignatureImage = options.RequireSignatureImage,
+                HideSigners = options.HideSigners,
+                HideSignerCount = options.HideSignerCount,
                 CopyReceivers = options.CopyReceivers,
                 Entries = entries,
             },

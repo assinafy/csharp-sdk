@@ -14,6 +14,16 @@ public sealed record SignerWorkflow
     /// <summary>Server-provided transfer scope, or null when handoff is unavailable.</summary>
     [JsonPropertyName("handoff")]
     public JsonElement? Handoff { get; init; }
+
+    /// <summary>Read <see cref="Handoff"/> as the documents and channels to use with <c>Signing.HandoffAsync</c>.</summary>
+    /// <returns>The typed preview, or <see langword="null"/> when handoff is unavailable.</returns>
+    /// <exception cref="SerializationException">The handoff data does not match the documented shape.</exception>
+    public SignerReplacementPreview? GetHandoffPreview()
+    {
+        if (Handoff is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } handoff) return null;
+        try { return handoff.Deserialize<SignerReplacementPreview>(); }
+        catch (JsonException ex) { throw new SerializationException("The handoff preview could not be read.", ex); }
+    }
 }
 
 /// <summary>Transfer pending documents to a new recipient using the original invitation channels.</summary>
@@ -145,31 +155,32 @@ public sealed class DeclineAssignmentRequest
 }
 
 /// <summary>
-/// Options shared by signer-document list and search methods. The published list contract accepts
-/// <see cref="Page"/> and <see cref="PerPage"/>; search accepts <see cref="Search"/>. Other explicitly
-/// set values are sent as compatibility extensions for older deployments.
+/// Filters shared by the signer-document list and search methods.
 /// </summary>
 public sealed class SignerDocumentListParams
 {
-    /// <summary>Restrict list or search to documents in this envelope.</summary>
+    /// <summary>Only documents of this envelope.</summary>
     public string? EnvelopeId { get; set; }
 
-    /// <summary>Legacy status filter sent only when explicitly set.</summary>
+    /// <summary>Only documents in this status.</summary>
     public string? Status { get; set; }
 
-    /// <summary>Legacy assignment-method filter sent only when explicitly set.</summary>
+    /// <summary>Only documents sent with this assignment method, <c>virtual</c> or <c>collect</c>.</summary>
     public string? Method { get; set; }
 
-    /// <summary>Search term; documented for search and retained as a list compatibility extension.</summary>
+    /// <summary>Only documents matching this text.</summary>
     public string? Search { get; set; }
 
-    /// <summary>Legacy sort expression sent only when explicitly set.</summary>
+    /// <summary>Comma-separated tag IDs. Accepted only by the <c>AsWorkspaceAsync</c> methods.</summary>
+    public string? Tags { get; set; }
+
+    /// <summary>Sort attribute; prefix with <c>-</c> for descending.</summary>
     public string? Sort { get; set; }
 
-    /// <summary>1-based page number; documented for list and retained as a search compatibility extension.</summary>
+    /// <summary>1-based page number.</summary>
     public int? Page { get; set; }
 
-    /// <summary>Items per page: 20 by default, at most 50; a larger value answers 50. Documented for list and retained as a search compatibility extension.</summary>
+    /// <summary>Items per page: 20 by default, at most 50.</summary>
     public int? PerPage { get; set; }
 }
 

@@ -24,6 +24,10 @@ public sealed class UpdateTemplateRequest
 /// <summary>A signer or editor role defined by a template. Supply one signer per role when creating a document from the template.</summary>
 public sealed record TemplateRole
 {
+    /// <summary>Resource type discriminator, present when a role is created or updated.</summary>
+    [JsonPropertyName("resource")]
+    public string? Resource { get; init; }
+
     /// <summary>The role's unique identifier.</summary>
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
@@ -32,7 +36,7 @@ public sealed record TemplateRole
     [JsonPropertyName("name")]
     public string Name { get; init; } = string.Empty;
 
-    /// <summary>The role's assignment type (e.g. <c>Editor</c>), or <see langword="null"/> when unset.</summary>
+    /// <summary>The role's assignment type: <c>Editor</c>, <c>Signer</c> or <c>CopyReceiver</c>, or <see langword="null"/> when unset.</summary>
     [JsonPropertyName("assignment_type")]
     public string? AssignmentType { get; init; }
 
@@ -87,11 +91,14 @@ public sealed record TemplatePage : PageBase
 
 /// <summary>
 /// A template as returned by the list-templates endpoint
-/// (<c>GET /accounts/{account_id}/templates</c>). Omits <c>default_document_tags</c>,
-/// which only the single-template endpoint returns (see <see cref="TemplateDetails"/>).
+/// (<c>GET /accounts/{account_id}/templates</c>).
 /// </summary>
 public record TemplateListItem
 {
+    /// <summary>Tags automatically applied to documents created from this template. Lists leave it empty unless requested with <c>expand=default_document_tags</c>.</summary>
+    [JsonPropertyName("default_document_tags")]
+    public IReadOnlyList<Tag> DefaultDocumentTags { get; init; } = [];
+
     /// <summary>Filing team, inherited by future documents. Every team member sees the template. Null for workspace-wide templates.</summary>
     [JsonPropertyName("team_id")]
     public string? TeamId { get; init; }
@@ -143,12 +150,7 @@ public record TemplateListItem
 
 /// <summary>
 /// Full template payload returned by the single-template endpoint (<c>GET
-/// /accounts/{account_id}/templates/{template_id}</c>). Extends <see cref="TemplateListItem"/>
-/// with <see cref="DefaultDocumentTags"/>, which the list endpoint does not return.
+/// /accounts/{account_id}/templates/{template_id}</c>). It always carries
+/// <see cref="TemplateListItem.DefaultDocumentTags"/>.
 /// </summary>
-public sealed record TemplateDetails : TemplateListItem
-{
-    /// <summary>Tags automatically applied to documents created from this template.</summary>
-    [JsonPropertyName("default_document_tags")]
-    public IReadOnlyList<Tag> DefaultDocumentTags { get; init; } = [];
-}
+public sealed record TemplateDetails : TemplateListItem;

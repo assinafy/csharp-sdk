@@ -17,13 +17,16 @@ public sealed class TeamResource : BaseResource
     public Task<Team> CreateAsync(TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)
     {
         Validate(request, creating: true);
-        return CallAsync<Team>($"accounts/{AccountId(accountId)}/teams", HttpMethod.Post, request, cancellationToken);
+        return CallAsync<Team>($"accounts/{AccountId(accountId)}/teams", HttpMethod.Post, request, cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>PUT /accounts/{accountId}/teams/{teamId}</c> — change the name or visibility. Requires Teams, ownership and teams:write for OAuth.</summary>
     public Task<Team> UpdateAsync(string teamId, TeamRequest request, string? accountId = null, CancellationToken cancellationToken = default)
     {
         Validate(request, creating: false);
+        if (request.IdempotencyKey is not null)
+            throw new ValidationException("Only team creation accepts an idempotency key.");
         return CallAsync<Team>(TeamPath(teamId, accountId), HttpMethod.Put, request, cancellationToken);
     }
 

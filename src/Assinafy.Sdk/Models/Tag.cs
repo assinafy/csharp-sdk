@@ -52,6 +52,10 @@ public sealed record Tag
 /// <summary>Body for <c>POST /accounts/{account_id}/tags</c>.</summary>
 public sealed class CreateTagRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each tag to create. Repeating a call with the same key returns what the first call created. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
     /// <summary>Tag name (max 64 characters). Unique per workspace, case-insensitive.</summary>
     public required string Name { get; set; }
 

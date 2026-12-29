@@ -132,7 +132,7 @@ public sealed class CurrentResourceContractTests
     }
 
     [Fact]
-    public async Task TemplateEstimate_OmitsContactFieldsAndIdentity()
+    public async Task TemplateEstimate_SendsSigningSettingsWithoutContactDetails()
     {
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/templates/template/documents/estimate-cost",
@@ -145,7 +145,7 @@ public sealed class CurrentResourceContractTests
             WhatsAppPhoneNumber = "+5511999990001", Step = 1, SignAs = "Party",
         }]);
 
-        handler.RequestBodies.Single().Should().Be("""{"signers":[{"role_id":"role","sign_as":"Party"}]}""");
+        handler.RequestBodies.Single().Should().Be("""{"signers":[{"role_id":"role","sign_as":"Party","step":1}]}""");
     }
 
     [Fact]

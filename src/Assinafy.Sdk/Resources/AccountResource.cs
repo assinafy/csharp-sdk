@@ -85,7 +85,8 @@ public sealed class AccountResource : BaseResource
             "accounts",
             HttpMethod.Post,
             request,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>GET /accounts/{account_id}</c> — retrieve a workspace account the user belongs to.</summary>

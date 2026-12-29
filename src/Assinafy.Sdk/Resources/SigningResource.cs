@@ -250,23 +250,44 @@ public sealed class SigningResource : BaseResource
         string signerAccessCode,
         IReadOnlyList<SignAssignmentValue> values,
         bool scrolledToEnd,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        CallVoidAsync(
+            SignPath(documentId, assignmentId, signerAccessCode, values, scrolledToEnd),
+            HttpMethod.Post,
+            values,
+            cancellationToken,
+            authenticate: false);
+
+    /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}</c> — sign the document and read the resulting assignment. Repeating it after signing changes nothing and returns the current assignment while the code is open.</summary>
+    /// <param name="documentId">Document the assignment belongs to.</param>
+    /// <param name="assignmentId">Assignment to sign.</param>
+    /// <param name="signerAccessCode">The signer's access code. No workspace credential is sent.</param>
+    /// <param name="values">Item values to submit; an empty list for a virtual assignment.</param>
+    /// <param name="scrolledToEnd">Pass true only after the signer has scrolled to the end of the document.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The assignment after signing, as this signer may see it.</returns>
+    public Task<Assignment> SignWithResultAsync(
+        string documentId,
+        string assignmentId,
+        string signerAccessCode,
+        IReadOnlyList<SignAssignmentValue> values,
+        bool scrolledToEnd = false,
+        CancellationToken cancellationToken = default) =>
+        CallAsync<Assignment>(
+            SignPath(documentId, assignmentId, signerAccessCode, values, scrolledToEnd),
+            HttpMethod.Post,
+            values,
+            cancellationToken,
+            authenticate: false);
+
+    private static string SignPath(string documentId, string assignmentId, string signerAccessCode,
+        IReadOnlyList<SignAssignmentValue> values, bool scrolledToEnd)
     {
         var document = PathSegment(documentId, "Document ID");
         var assignment = PathSegment(assignmentId, "Assignment ID");
         var code = RequireId(signerAccessCode, "Signer access code");
         ArgumentNullException.ThrowIfNull(values);
-
-        var path = AppendQueryString(
-            $"documents/{document}/assignments/{assignment}",
-            SigningQuery(code, scrolledToEnd));
-
-        return CallVoidAsync(
-            path,
-            HttpMethod.Post,
-            values,
-            cancellationToken,
-            authenticate: false);
+        return AppendQueryString($"documents/{document}/assignments/{assignment}", SigningQuery(code, scrolledToEnd));
     }
 
     /// <summary>
@@ -461,6 +482,8 @@ public sealed class SigningResource : BaseResource
     {
         var signer = PathSegment(signerId, "Signer ID");
         var query = BuildDocumentQuery(parameters);
+        if (accessCode is not null && query.ContainsKey("tags"))
+            throw new ValidationException("Tag filters require the AsWorkspaceAsync methods.");
         if (accessCode is not null)
             query[SignerAccessCodeParam] = accessCode;
 
@@ -584,6 +607,7 @@ public sealed class SigningResource : BaseResource
         if (!string.IsNullOrWhiteSpace(parameters.Search)) query["search"] = parameters.Search;
         if (!string.IsNullOrWhiteSpace(parameters.Status)) query["status"] = parameters.Status;
         if (!string.IsNullOrWhiteSpace(parameters.Method)) query["method"] = parameters.Method;
+        if (!string.IsNullOrWhiteSpace(parameters.Tags)) query["tags"] = parameters.Tags;
         if (!string.IsNullOrWhiteSpace(parameters.Sort)) query["sort"] = parameters.Sort;
         if (parameters.Page.HasValue) query["page"] = parameters.Page.Value.ToString();
         if (parameters.PerPage.HasValue) query["per-page"] = parameters.PerPage.Value.ToString();

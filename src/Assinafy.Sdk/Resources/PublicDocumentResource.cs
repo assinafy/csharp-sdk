@@ -9,11 +9,10 @@ public sealed class PublicDocumentResource : BaseResource
     internal PublicDocumentResource(HttpClient http, Action<HttpRequestMessage>? authenticate = null)
         : base(http, authenticate: authenticate) { }
 
-    /// <summary>Legacy <c>GET /public/documents/{document_id}</c> projection retained for compatibility. Use <see cref="GetDetailsAsync"/> for the complete documented <see cref="DocumentDetails"/> payload.</summary>
+    /// <summary><c>GET /public/documents/{document_id}</c> — read the name, page count and sender anyone with the document ID can see. No credentials are sent.</summary>
     /// <param name="documentId">Document whose public metadata to fetch.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The legacy public-document projection.</returns>
-    [Obsolete("Use GetDetailsAsync, which returns the complete Document payload documented by the current API.")]
+    /// <returns>The public document summary.</returns>
     public Task<PublicDocumentInfo> GetAsync(
         string documentId,
         CancellationToken cancellationToken = default)
@@ -26,10 +25,11 @@ public sealed class PublicDocumentResource : BaseResource
             authenticate: false);
     }
 
-    /// <summary><c>GET /public/documents/{document_id}</c> — fetch the complete public document payload (no authentication required).</summary>
+    /// <summary><c>GET /public/documents/{document_id}</c> — read the public summary into a <see cref="DocumentDetails"/>. Only its ID, name and resource are filled; use <see cref="GetAsync"/>.</summary>
     /// <param name="documentId">Document whose public details to fetch.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The complete document payload returned by the public endpoint.</returns>
+    /// <returns>A document carrying only the public properties.</returns>
+    [Obsolete("The endpoint returns only a public summary. Use GetAsync.")]
     public Task<DocumentDetails> GetDetailsAsync(
         string documentId,
         CancellationToken cancellationToken = default)

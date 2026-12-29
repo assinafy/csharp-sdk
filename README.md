@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.5.0
+dotnet add package Assinafy.Sdk --version 3.6.0
 ```
 
 ## Cliente e credenciais
@@ -38,7 +38,9 @@ tempo de vida do transporte. Credenciais são anexadas por requisição, nunca a
 
 Respostas REST usam `{ status, message, data }`; o SDK devolve `data` tipado. Token, perfil OAuth e descoberta
 usam JSON plano. A revogação aceita o envelope da API ou uma resposta vazia.
-Envie `Idempotency-Key` por operação. O SDK rejeita essa chave nos headers padrão.
+Para repetir com segurança uma criação de resultado incerto, informe `IdempotencyKey` ao criar contas,
+contatos, tags, equipes, campos, assignments, envelopes e documentos de templates, ou no upload com
+`Documents.UploadWithOptionsAsync`. Use uma chave nova por criação. O SDK a envia por operação e a rejeita nos headers padrão.
 Listas paginadas retornam `PaginatedResult<T>`. Todo método aceita `CancellationToken`. O SDK não repete chamadas; somente `Documents.WaitUntilReadyAsync` trata `404`, `429` e `5xx` como transitórios.
 
 ## Fluxo completo de assinatura
@@ -115,6 +117,15 @@ vez. Em `Collect`, atribua cada campo a uma das duas qualidades com `AssignmentE
 e reserve ao menos um campo para cada uma. `TemplateSigner.SignAs` define a qualidade por papel
 e `EnvelopeSignerRequest.SignAs` vale também nos documentos adicionados depois.
 
+### Privacidade e imagem de assinatura
+
+`HideSigners = true` oculta os signatários uns dos outros (planos pagos, sem `DigitalCertificate`) e
+`HideSignerCount = true` oculta também a quantidade. `RequireSignatureImage = true` só permite assinar
+com uma imagem de assinatura salva. As três opções valem para assignments, agendamentos, envelopes,
+templates e o fluxo de envio, e só podem ser definidas na criação. Em `Collect`,
+`AssignmentEntryField.FieldName` e `FieldRequired` mudam o nome e a obrigatoriedade de um campo
+somente naquele documento.
+
 ### Aprovação, transferência e substituição
 
 Em planos pagos, use `Approvers` com contatos distintos (`AssignmentApprover.Id` e
@@ -127,7 +138,7 @@ ou `Signing.DeclineAsync` com o motivo. Aprovar não assina o documento.
 pendentes uma vez, inclusive em envelopes. Se `Handoff` estiver disponível, use `Signing.HandoffAsync`
 com os IDs na ordem recebida, nome, motivo e contato nos canais originais. Os links pendentes
 anteriores expiram. A cobrança segue os canais originais. Para trocar o signatário pela workspace,
-consulte `Assignments.PreviewReplacementAsync` e passe os IDs, o novo contato, o motivo e
+consulte `Assignments.GetReplacementPreviewAsync` e passe os IDs, o novo contato, o motivo e
 `MaxTotalCredits` a `ReplaceSignerAsync`. Em caso de 409, consulte novamente antes de decidir.
 
 ### Campos para coleta
@@ -295,7 +306,8 @@ Use `TerminateAsync` para encerrar o contrato. Veja [exemplos](README.en.md#cont
 
 ## Outros recursos e erros
 
-Use `Tags.ListExpandedAsync("in_use,documents_count,templates_count,default_for_templates_count")`
+Para marcar um documento, passe nomes de tags, não IDs, a `Tags.AddToDocumentAsync` ou
+`SetForDocumentAsync`. Nomes novos são criados. Use `Tags.ListExpandedAsync("in_use,documents_count,templates_count,default_for_templates_count")`
 para consultar o uso de tags. Os dois primeiros campos exigem acesso a todas as equipes.
 As contagens de modelos incluem apenas os visíveis. `Accounts.UploadLogoWithResultAsync` retorna
 tipo de mídia, versão e data de atualização. `Users.GetSelfAsync` informa `IsMfaEnabled` e `Accounts`.

@@ -8,6 +8,10 @@ namespace Assinafy.Sdk.Models;
 /// </summary>
 public sealed record NotificationPreferences
 {
+    /// <summary>Email when a signature-request e-mail could not be delivered.</summary>
+    [JsonPropertyName("SignerEmailFailed")]
+    public bool SignerEmailFailed { get; init; }
+
     /// <summary>Monthly email when a Free workspace the user owns nears its document limit.</summary>
     [JsonPropertyName("PlanLimitNear")]
     public bool PlanLimitNear { get; init; }
@@ -75,6 +79,10 @@ public sealed record NotificationPreferences
 /// </summary>
 public sealed class UpdateNotificationPreferencesRequest
 {
+    /// <summary>Email when a signature-request e-mail could not be delivered, or <see langword="null"/> to leave unchanged.</summary>
+    [JsonPropertyName("SignerEmailFailed")]
+    public bool? SignerEmailFailed { get; set; }
+
     /// <summary>Monthly email when a Free workspace the user owns nears its document limit.</summary>
     [JsonPropertyName("PlanLimitNear")]
     public bool? PlanLimitNear { get; set; }

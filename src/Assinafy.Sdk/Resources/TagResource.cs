@@ -9,6 +9,8 @@ namespace Assinafy.Sdk.Resources;
 /// </summary>
 public sealed class TagResource : BaseResource
 {
+    private const int TagsPerPage = 50;
+
     internal TagResource(HttpClient http, string? defaultAccountId = null, Action<HttpRequestMessage>? authenticate = null)
         : base(http, defaultAccountId, authenticate) { }
 
@@ -33,10 +35,33 @@ public sealed class TagResource : BaseResource
         string? accountId = null, CancellationToken cancellationToken = default) =>
         ListCoreAsync(search, RequireId(expand, "Expansion"), accountId, cancellationToken);
 
-    private Task<IReadOnlyList<Tag>> ListCoreAsync(string? search, string? expand, string? accountId, CancellationToken cancellationToken) =>
-        CallListBodyAsync<Tag>(AppendQueryString($"accounts/{AccountId(accountId)}/tags",
-            new Dictionary<string, string?> { ["search"] = search, ["expand"] = expand }),
-            HttpMethod.Get, cancellationToken: cancellationToken);
+    /// <summary><c>GET /accounts/{account_id}/tags</c> — read one page of tags with its pagination metadata.</summary>
+    /// <param name="queryParams"><c>search</c>, <c>expand</c>, <c>sort</c>, <c>page</c> and <c>per-page</c> (20 by default, at most 50).</param>
+    /// <param name="accountId">Workspace ID, defaulting to the configured account.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The requested page of tags.</returns>
+    public Task<PaginatedResult<Tag>> ListPageAsync(IDictionary<string, string?>? queryParams = null,
+        string? accountId = null, CancellationToken cancellationToken = default) =>
+        CallListAsync<Tag>($"accounts/{AccountId(accountId)}/tags", queryParams, cancellationToken);
+
+    private async Task<IReadOnlyList<Tag>> ListCoreAsync(string? search, string? expand, string? accountId, CancellationToken cancellationToken)
+    {
+        var tags = new List<Tag>();
+        for (var page = 1; ; page++)
+        {
+            var result = await ListPageAsync(new Dictionary<string, string?>
+            {
+                ["search"] = search,
+                ["expand"] = expand,
+                ["page"] = page.ToString(),
+                ["per-page"] = TagsPerPage.ToString(),
+            }, accountId, cancellationToken).ConfigureAwait(false);
+            tags.AddRange(result.Data);
+            // Without pagination headers, a short page is the last one.
+            if (result.Data.Count == 0 || (result.Meta?.LastPage is int last ? page >= last : result.Data.Count < TagsPerPage))
+                return tags;
+        }
+    }
 
     /// <summary><c>POST /accounts/{account_id}/tags</c> — create a tag. The API returns <c>409 Conflict</c> if the name already exists (case-insensitive).</summary>
     /// <param name="request">Tag name and optional hex color to create.</param>
@@ -56,7 +81,8 @@ public sealed class TagResource : BaseResource
             $"accounts/{id}/tags",
             HttpMethod.Post,
             request,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken,
+            idempotencyKey: request.IdempotencyKey);
     }
 
     /// <summary><c>PUT /accounts/{account_id}/tags/{tag_id}</c> — update a tag's name and/or color. The API returns <c>409 Conflict</c> if the new name collides with another tag.</summary>
@@ -135,23 +161,33 @@ public sealed class TagResource : BaseResource
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The tags currently attached to the document.</returns>
-    public async Task<IReadOnlyList<Tag>> ListForDocumentAsync(
+    public Task<IReadOnlyList<Tag>> ListForDocumentAsync(
         string documentId,
         string? accountId = null,
-        CancellationToken cancellationToken = default)
-    {
-        var id = AccountId(accountId);
-        var document = PathSegment(documentId, "Document ID");
+        CancellationToken cancellationToken = default) =>
+        ListForDocumentCoreAsync(documentId, null, accountId, cancellationToken);
 
-        return await CallListBodyAsync<Tag>(
-            $"accounts/{id}/documents/{document}/tags",
+    /// <summary><c>GET /accounts/{account_id}/documents/{document_id}/tags?expand=...</c> — list a document's tags with selected usage information.</summary>
+    /// <param name="documentId">Document whose attached tags to list.</param>
+    /// <param name="expand">Comma-separated in_use, documents_count, templates_count or default_for_templates_count. The first two require visibility across teams.</param>
+    /// <param name="accountId">Workspace ID, defaulting to the configured account.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The attached tags with the requested usage fields.</returns>
+    public Task<IReadOnlyList<Tag>> ListExpandedForDocumentAsync(string documentId, string expand,
+        string? accountId = null, CancellationToken cancellationToken = default) =>
+        ListForDocumentCoreAsync(documentId, RequireId(expand, "Expansion"), accountId, cancellationToken);
+
+    private Task<IReadOnlyList<Tag>> ListForDocumentCoreAsync(string documentId, string? expand, string? accountId,
+        CancellationToken cancellationToken) =>
+        CallListBodyAsync<Tag>(
+            AppendQueryString($"accounts/{AccountId(accountId)}/documents/{PathSegment(documentId, "Document ID")}/tags",
+                new Dictionary<string, string?> { ["expand"] = expand }),
             HttpMethod.Get,
-            cancellationToken: cancellationToken).ConfigureAwait(false);
-    }
+            cancellationToken: cancellationToken);
 
-    /// <summary><c>POST /accounts/{account_id}/documents/{document_id}/tags</c> — attach existing tags to a document, keeping any already attached.</summary>
+    /// <summary><c>POST /accounts/{account_id}/documents/{document_id}/tags</c> — attach tags to a document by name, keeping any already attached.</summary>
     /// <param name="documentId">Document to attach tags to.</param>
-    /// <param name="tags">Tag IDs to attach. Create missing tags first with <see cref="CreateAsync"/>.</param>
+    /// <param name="tags">Tag names, not IDs. A name matches an existing tag regardless of case and accents; a missing one is created.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document's attached tags after the additions.</returns>
@@ -166,7 +202,7 @@ public sealed class TagResource : BaseResource
 
     /// <summary><c>PUT /accounts/{account_id}/documents/{document_id}/tags</c> — replace a document's tags with exactly the supplied set (pass an empty list to clear all).</summary>
     /// <param name="documentId">Document whose tags to replace.</param>
-    /// <param name="tags">Exact set of tag IDs the document should have; pass an empty list to clear all.</param>
+    /// <param name="tags">Exact set of tag names, not IDs; missing tags are created. Pass an empty list to clear all.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document's complete replacement set of tags.</returns>

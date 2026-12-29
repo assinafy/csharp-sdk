@@ -30,6 +30,34 @@ public sealed class ReplaceSignerRequest
     public decimal? MaxTotalCredits { get; set; }
 }
 
+/// <summary>What passes to a new person when a signer hands off or is replaced.</summary>
+public sealed record SignerReplacementPreview
+{
+    /// <summary>Pending documents that change hands together. Send their IDs back in this order.</summary>
+    [JsonPropertyName("documents")]
+    public IReadOnlyList<SignerReplacementDocument> Documents { get; init; } = [];
+
+    /// <summary>Channels that invite and verify the new person, who needs contact details for each: <c>Email</c> or <c>Whatsapp</c>.</summary>
+    [JsonPropertyName("channels")]
+    public IReadOnlyList<string> Channels { get; init; } = [];
+
+    /// <summary>Credits the new invitation costs the workspace. Always zero in the signer's own read.</summary>
+    [JsonPropertyName("credits")]
+    public decimal Credits { get; init; }
+}
+
+/// <summary>A pending document listed in a <see cref="SignerReplacementPreview"/>.</summary>
+public sealed record SignerReplacementDocument
+{
+    /// <summary>Document identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>Document name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+}
+
 /// <summary>A signer within an assignment: the base <see cref="Signer"/> plus per-assignment verification, notification, and progress details.</summary>
 public sealed record AssignmentSigner : Signer
 {
@@ -56,6 +84,14 @@ public sealed record AssignmentSigner : Signer
     /// <summary>Latest identity-document verification status; <c>InReview</c> holds certification until the account decides the review.</summary>
     [JsonPropertyName("identity_verification_status")]
     public string? IdentityVerificationStatus { get; init; }
+
+    /// <summary><c>approver</c> when the signer reading the document approves instead of signing; otherwise <see langword="null"/>. Only on <see cref="DocumentDetails.CurrentSigner"/>.</summary>
+    [JsonPropertyName("role")]
+    public string? Role { get; init; }
+
+    /// <summary><see langword="true"/> when the signer reading the document may transfer it with <c>Signing.HandoffAsync</c>; otherwise <see langword="null"/>. Only on <see cref="DocumentDetails.CurrentSigner"/>.</summary>
+    [JsonPropertyName("allow_handoff")]
+    public bool? AllowHandoff { get; init; }
 }
 
 /// <summary>One delivery attempt of a signer notification (email or WhatsApp), returned in <see cref="AssignmentSigner.NotificationHistory"/>.</summary>
@@ -149,9 +185,13 @@ public sealed record AssignmentItem
     [JsonPropertyName("signer")]
     public AssignmentSigner? Signer { get; init; }
 
-    /// <summary>The field definition associated with this item.</summary>
+    /// <summary>The field definition associated with this item, with the name and required flag this document was sent with.</summary>
     [JsonPropertyName("field")]
     public FieldDefinition? Field { get; init; }
+
+    /// <summary>The name this document gave the field, already applied to <see cref="Field"/>; <see langword="null"/> when it uses the field's own name.</summary>
+    [JsonPropertyName("field_name")]
+    public string? FieldName { get; init; }
 
     /// <summary>Rendering metadata (position, appearance) for the item.</summary>
     [JsonPropertyName("display_settings")]
@@ -224,6 +264,14 @@ public sealed record Assignment
     /// <summary>The signers requested to sign the document.</summary>
     [JsonPropertyName("signers")]
     public IReadOnlyList<AssignmentSigner> Signers { get; init; } = [];
+
+    /// <summary><see langword="true"/> when the signers are hidden from each other; otherwise <see langword="null"/>. A signer's code then reads only their own entries.</summary>
+    [JsonPropertyName("hide_signers")]
+    public bool? HideSigners { get; init; }
+
+    /// <summary><see langword="true"/> when the number of signers is hidden too; otherwise <see langword="null"/>. A signer's code then reads a summary that counts only them.</summary>
+    [JsonPropertyName("hide_signer_count")]
+    public bool? HideSignerCount { get; init; }
 
     /// <summary>Signers who only receive a copy of the document; they are not asked to sign.</summary>
     [JsonPropertyName("copy_receivers")]
@@ -409,6 +457,19 @@ public sealed class AssignmentListParams
 /// <summary>Body for <c>POST /v1/documents/{documentId}/assignments</c> (create assignment / request signatures).</summary>
 public sealed class CreateAssignmentRequest
 {
+    /// <summary>Optional case-sensitive Idempotency-Key header, new for each assignment to create. Repeating a call with the same key returns what the first call created. Estimates ignore it and scheduled sends reject it. The SDK does not retry.</summary>
+    [JsonIgnore]
+    public string? IdempotencyKey { get; set; }
+
+    /// <summary>Let a signer sign only once they have a signature image. A <c>virtual</c> request otherwise signs without one; certificate signers never need it. Set only at creation.</summary>
+    public bool? RequireSignatureImage { get; set; }
+
+    /// <summary>Hide the signers from each other, in what they read, in the messages they receive and in their certified copies. Paid plans only; not available with a <c>DigitalCertificate</c> signer. Set only at creation.</summary>
+    public bool? HideSigners { get; set; }
+
+    /// <summary>Also hide how many signers there are. Requires <see cref="HideSigners"/>. Public verification then returns no signer counts.</summary>
+    public bool? HideSignerCount { get; set; }
+
     /// <summary>Allow a verified Email or Whatsapp signer to transfer pending documents once. Paid plans charge the original invitation rates.</summary>
     public bool? AllowHandoff { get; set; }
 
@@ -497,6 +558,12 @@ public sealed class DisplaySettings
 /// <summary>A single field placement on a page, tying a signer to a field.</summary>
 public sealed class AssignmentEntryField
 {
+    /// <summary>Name shown for the field on this document, up to 255 characters without HTML. Null uses the field's own name. Ignored for signature, initial and signature-date fields.</summary>
+    public string? FieldName { get; set; }
+
+    /// <summary>Whether this document requires the field, overriding the field definition. Null uses the definition. Signature, initial and signature-date fields are always required.</summary>
+    public bool? FieldRequired { get; set; }
+
     /// <summary>For a contact signing twice, the capacity this field belongs to. Each capacity needs a field. See <see cref="SignerCapacities"/>.</summary>
     public string? SignAs { get; set; }
 

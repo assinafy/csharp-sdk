@@ -21,6 +21,8 @@ public sealed class ScheduledSendResource : BaseResource
         DateTimeOffset sendAt, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.IdempotencyKey is not null)
+            throw new ValidationException("Scheduled sends do not accept an idempotency key.");
         var body = AssignmentResource.BuildPayload(request);
         if (!body.ContainsKey("signers"))
             throw new ValidationException("Scheduled assignments require explicit signers.");

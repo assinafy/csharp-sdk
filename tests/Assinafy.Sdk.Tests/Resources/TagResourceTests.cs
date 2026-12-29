@@ -36,7 +36,7 @@ public sealed class TagResourceTests
     public async Task ListExpanded_RequestsOnlySelectedUsageFields()
     {
         var handler = new FakeHttpMessageHandler();
-        const string path = "/v1/accounts/acc/tags?search=A%26B&expand=in_use%2Cdocuments_count";
+        const string path = "/v1/accounts/acc/tags?search=A%26B&expand=in_use%2Cdocuments_count&page=1&per-page=50";
         handler.AddJsonResponse(HttpMethod.Get, path, FakeHttpMessageHandler.ApiOk(new[] { new { in_use = false, documents_count = 0 } }));
 
         var tag = (await CreateResource(handler).ListExpandedAsync("in_use,documents_count", "A&B")).Single();
