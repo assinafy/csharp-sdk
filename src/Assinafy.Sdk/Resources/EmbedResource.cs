@@ -51,8 +51,8 @@ public sealed class EmbedResource : BaseResource
         CallVoidAsync($"accounts/{AccountId(accountId)}/embed-origins/{PathSegment(originId, "Origin ID")}", HttpMethod.Delete,
             cancellationToken: cancellationToken);
 
-    /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions</c> — mint a five-minute, single-use iframe URL for an embedded signer. Requires Embed and an allowed origin; limited to 30 sessions per signer per hour.</summary>
-    /// <remarks>Mint a fresh URL whenever the page opens. The API returns 400 <c>embed_not_enabled_for_signer</c> for a signer not created with embedded set to true, 409 for unavailable documents, pending steps, completed signers, or missing origins, and 429 after 30 sessions for one signer in an hour. No SDK retries.</remarks>
+    /// <summary><c>POST /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions</c> — mint a five-minute, single-use iframe URL for an embedded signer. Requires Embed, an allowed origin and the credential of a workspace owner or organizer; limited to 30 sessions per hour for each signer of an assignment.</summary>
+    /// <remarks>Mint a fresh URL whenever the page opens. The API returns 400 <c>embed_not_enabled_for_signer</c> for a signer not created with embedded set to true, 409 for unavailable documents, pending steps, completed signers, or missing origins, 403 when the plan lacks embedded signing or the member is not an owner or organizer, and 429 after 30 sessions for one signer of the assignment in an hour or too many API requests; wait <see cref="Exceptions.ApiException.RetryAfter"/>. No SDK retries.</remarks>
     /// <param name="documentId">Document to sign.</param>
     /// <param name="assignmentId">Assignment containing the signer.</param>
     /// <param name="signerId">Signer created with embedded set to true.</param>
@@ -65,13 +65,13 @@ public sealed class EmbedResource : BaseResource
     /// <summary><c>POST /embed/sessions/{token}/exchange</c> — consume a session token and return its signer credential. Intended for Assinafy's embed page, not integrating backends. Sends no workspace credential.</summary>
     /// <remarks>Integrating backends must not call this: it is called by Assinafy's embed page, and calling it spends the single-use token so the iframe URL stops working. The token is consumed even on 409. Unknown, expired, or reused tokens return 410. Never retry the exchange.</remarks>
     /// <param name="token">The single-use token from the iframe URL.</param>
-    /// <param name="parentOrigin">Optional embedding-page origin recorded by the API.</param>
+    /// <param name="parentOrigin">Optional embedding-page origin, at most 255 characters. The API records it for audit without verifying it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The authorized signer session and allowed origins.</returns>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public Task<EmbedSessionExchange> ExchangeSessionAsync(string token, string? parentOrigin = null, CancellationToken cancellationToken = default)
     {
-        if (parentOrigin is not null) ValidateOrigin(parentOrigin);
+        if (parentOrigin?.Length > 255) throw new ValidationException("Parent origin must not exceed 255 characters.");
         return CallAsync<EmbedSessionExchange>($"embed/sessions/{PathSegment(token, "Embed token")}/exchange", HttpMethod.Post,
             parentOrigin is null ? null : new { parent_origin = parentOrigin }, cancellationToken: cancellationToken, authenticate: false);
     }

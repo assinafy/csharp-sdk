@@ -13,7 +13,7 @@ public record Signer
     [JsonPropertyName("resource")]
     public string? Resource { get; init; }
 
-    /// <summary>Unique signer identifier.</summary>
+    /// <summary>Unique signer identifier; empty in the result of <c>Signers.AcceptTermsAsync</c>.</summary>
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
 

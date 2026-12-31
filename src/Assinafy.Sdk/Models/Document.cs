@@ -140,7 +140,7 @@ public record DocumentListItem
     [JsonPropertyName("updated_at")]
     public string? UpdatedAt { get; init; }
 
-    /// <summary>Whether the document is closed.</summary>
+    /// <summary>Whether the document is closed. A signer read made after access closes omits it and reads <see langword="false"/>; use <see cref="Status"/> there.</summary>
     [JsonPropertyName("is_closed")]
     public bool IsClosed { get; init; }
 
@@ -369,6 +369,7 @@ public sealed class UploadDocumentOptions
     public string? TeamId { get; set; }
 
     /// <summary>Optional case-sensitive Idempotency-Key header, new for each upload. Repeating a call with the same key returns the first document, or 404 if it was deleted. The SDK does not retry.</summary>
+    [JsonIgnore]
     public string? IdempotencyKey { get; set; }
 }
 

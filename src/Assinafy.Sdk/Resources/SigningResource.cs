@@ -406,7 +406,7 @@ public sealed class SigningResource : BaseResource
     /// </remarks>
     /// <param name="signerId">Signer whose documents to list.</param>
     /// <param name="signerAccessCode">Required. The signer's access code.</param>
-    /// <param name="parameters">Optional pagination. The documented endpoint accepts <c>Page</c> and <c>PerPage</c>; explicitly set legacy filters are retained for compatibility.</param>
+    /// <param name="parameters">Optional filters by status, method, envelope, search text, sort and pagination. <c>Tags</c> requires <see cref="ListDocumentsAsWorkspaceAsync"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of documents associated with the signer.</returns>
     public Task<PaginatedResult<DocumentListItem>> ListDocumentsAsync(
@@ -423,7 +423,7 @@ public sealed class SigningResource : BaseResource
     /// </summary>
     /// <remarks>Response <c>data</c>: an array of <see cref="DocumentListItem"/>, with <c>X-Pagination-*</c> headers in <see cref="PaginatedResult{T}.Meta"/>.</remarks>
     /// <param name="signerId">Signer whose documents to list.</param>
-    /// <param name="parameters">Optional pagination: <c>Page</c> and <c>PerPage</c> (20 by default, at most 50; a larger value answers 50).</param>
+    /// <param name="parameters">Optional filters by tags, status, method, envelope, search text, sort and pagination (20 items by default, at most 50; a larger value answers 50).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of documents associated with the signer.</returns>
     public Task<PaginatedResult<DocumentListItem>> ListDocumentsAsWorkspaceAsync(
@@ -435,7 +435,7 @@ public sealed class SigningResource : BaseResource
     /// <summary>
     /// <c>GET /signers/{signer_id}/documents/search?signer-access-code={code}</c> — search the signer's
     /// documents by name, returning a compact representation. Use <see cref="ListDocumentsAsync"/> when you
-    /// need the full document shape or pagination.
+    /// need the full document shape.
     /// </summary>
     /// <remarks>
     /// Workspace credentials are never sent. A null or blank access code is rejected rather than
@@ -443,7 +443,7 @@ public sealed class SigningResource : BaseResource
     /// </remarks>
     /// <param name="signerId">Signer whose documents to search.</param>
     /// <param name="signerAccessCode">Required. The signer's access code.</param>
-    /// <param name="parameters">Optional search term. The documented endpoint accepts <c>Search</c>; explicitly set legacy filters and pagination are retained for compatibility.</param>
+    /// <param name="parameters">Optional filters by status, method, envelope, search text, sort and pagination. <c>Tags</c> requires <see cref="SearchDocumentsAsWorkspaceAsync"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of documents matching the search.</returns>
     public Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync(
@@ -460,7 +460,7 @@ public sealed class SigningResource : BaseResource
     /// </summary>
     /// <remarks>Response <c>data</c>: an array of compact <see cref="DocumentListItem"/> entries.</remarks>
     /// <param name="signerId">Signer whose documents to search.</param>
-    /// <param name="parameters">Optional <c>Search</c> term.</param>
+    /// <param name="parameters">Optional filters by tags, status, method, envelope, search text, sort and pagination.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A paginated collection of documents matching the search.</returns>
     public Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsWorkspaceAsync(

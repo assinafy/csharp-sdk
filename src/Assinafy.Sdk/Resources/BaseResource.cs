@@ -126,7 +126,7 @@ public abstract class BaseResource
     {
         var content = new MultipartFormDataContent();
         var part = new NonDisposingStreamContent(fileStream);
-        part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        part.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
         content.Add(part, "file", uploadName);
         return content;
     }

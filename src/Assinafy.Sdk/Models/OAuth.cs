@@ -30,10 +30,10 @@ public static class OAuthScopes
     /// <summary>Create, update, and delete templates, their pages, roles, fields, and tags.</summary>
     public const string TemplatesWrite = "templates:write";
 
-    /// <summary>Read the workspace's profile, theme, logo, and webhook subscription.</summary>
+    /// <summary>Read the workspace's profile, theme, logo, document statistics, webhook subscription and endpoints, and available signing features.</summary>
     public const string AccountRead = "account:read";
 
-    /// <summary>Configure and deactivate the workspace webhook subscription.</summary>
+    /// <summary>Configure and deactivate the workspace webhook subscription, manage webhook endpoints and resend deliveries.</summary>
     public const string WebhooksWrite = "webhooks:write";
 
     /// <summary>Receive a signed OpenID Connect <c>id_token</c> identifying the user who approved.</summary>

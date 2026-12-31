@@ -341,7 +341,7 @@ public sealed class DocumentResource : BaseResource
     /// </summary>
     /// <param name="documentId">Document to poll.</param>
     /// <param name="maxWait">Maximum time to wait before throwing on timeout (default 30 seconds).</param>
-    /// <param name="pollInterval">Delay between status polls (default 2 seconds).</param>
+    /// <param name="pollInterval">Delay between status polls (default 2 seconds). A longer <c>Retry-After</c> from the API takes precedence.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document after it reaches a ready status.</returns>
     public async Task<DocumentDetails> WaitUntilReadyAsync(
@@ -368,10 +368,12 @@ public sealed class DocumentResource : BaseResource
             while (true)
             {
                 attempts++;
+                var delay = interval;
 
                 try
                 {
                     var details = await GetAsync(id, deadline.Token).ConfigureAwait(false);
+                    lastTransientError = null;
                     if (ReadyStatuses.Contains(details.Status)) return details;
                     if (FailedStatuses.Contains(details.Status))
                         throw new ValidationException($"Document reached terminal status: {details.Status}");
@@ -380,9 +382,10 @@ public sealed class DocumentResource : BaseResource
                 catch (ApiException ex) when (ex.StatusCode is 404 or 429 || ex.StatusCode >= 500)
                 {
                     lastTransientError = ex;
+                    if (ex.RetryAfter > interval) delay = ex.RetryAfter.Value;
                 }
 
-                await Task.Delay(interval, deadline.Token).ConfigureAwait(false);
+                await Task.Delay(delay, deadline.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

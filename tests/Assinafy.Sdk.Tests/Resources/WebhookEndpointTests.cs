@@ -271,9 +271,19 @@ public sealed class WebhookEndpointTests
     [Fact]
     public void Verify_RejectsTimestampWhoseDistanceOverflowsInt64()
     {
-        var timestamp = unchecked(Now.ToUnixTimeSeconds() - long.MinValue);
+        var beforeEpoch = new FixedTime(DateTimeOffset.UnixEpoch.AddYears(-1));
 
-        Verify("msg_1", timestamp.ToString(), Sign("msg_1", timestamp, Body)).Should().BeFalse();
+        WebhookSignature.Verify(Secret, "msg_1", long.MaxValue.ToString(), Sign("msg_1", long.MaxValue, Body), Body,
+            timeProvider: beforeEpoch).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Verify_RejectsNegativeSubsecondTolerance()
+    {
+        var timestamp = Now.ToUnixTimeSeconds();
+
+        WebhookSignature.Verify(Secret, "msg_1", timestamp.ToString(), Sign("msg_1", timestamp, Body), Body,
+            TimeSpan.FromMilliseconds(-1), new FixedTime(Now)).Should().BeFalse();
     }
 
     [Fact]

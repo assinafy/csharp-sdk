@@ -173,7 +173,7 @@ public sealed class AssignmentResource : BaseResource
     }
 
     /// <summary><c>PUT /documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/resend</c> — resend the signature notification (email or WhatsApp) to a signer who has not signed yet, while the document is pending signature. Paid notification methods are charged for each message sent.</summary>
-    /// <remarks>Refused with 400 when the signer was reminded less than 2 minutes ago or is being reminded now, the workspace already reminded them 10 times within 24 hours, the deadline (<c>expires_at</c>) has passed, the signer waits for an earlier signing step, or the account lacks credits for the reminder.</remarks>
+    /// <remarks>Refused with 400 when the signer was reminded less than 2 minutes ago or is being reminded now, the workspace already reminded them 10 times within 24 hours, the deadline (<c>expires_at</c>) has passed, the signer waits for an earlier signing step, their identity check was declined or abandoned (they need a new assignment), or the account lacks credits for the reminder.</remarks>
     /// <param name="documentId">Document that owns the assignment.</param>
     /// <param name="assignmentId">Assignment the signer belongs to.</param>
     /// <param name="signerId">Signer to re-notify.</param>
@@ -367,6 +367,8 @@ public sealed class AssignmentResource : BaseResource
             throw new ValidationException("Collect assignments require at least one field.");
         if (!collect && signerRefs.Count == 0)
             throw new ValidationException("At least one signer is required.");
+        if (signerRefs.Count == 0 && request.Approvers?.Count > 0)
+            throw new ValidationException("Assignments with approvers must list at least one signer.");
 
         ValidateSigners(signerRefs, collect ? request.Entries : null);
 

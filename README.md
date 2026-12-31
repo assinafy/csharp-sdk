@@ -11,7 +11,7 @@ chave de API ou token OAuth; login, senha e chaves de API ficam no app Assinafy.
 ## Instalação
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.6.0
+dotnet add package Assinafy.Sdk --version 3.7.0
 ```
 
 ## Cliente e credenciais
@@ -107,7 +107,8 @@ ou `ExpiresAtUnixSeconds` (zero para nenhum vencimento). As mesmas opções est�
 ou `ResetExpirationUnixSecondsAsync`. Envie `null` no primeiro ou zero no segundo para removê-lo.
 Após um erro 503 nessa operação, consulte o prazo salvo antes de tentar outra alteração.
 `UploadAndRequestSignaturesAsync` oferece o mesmo fluxo e reutiliza o contato com o mesmo e-mail (dados
-divergentes geram `ValidationException`). O helper valida os campos de `EntriesFactory` antes do upload.
+divergentes geram `ValidationException`). O helper valida os campos de `EntriesFactory` antes do upload, quando
+os IDs das páginas ainda não existem: se precisar deles, envie, aguarde e use `Assignments.CreateAsync`.
 Se outra etapa falhar, os recursos já criados permanecem.
 
 Para assinar em duas qualidades, repita o mesmo ID com dois valores explícitos e distintos de

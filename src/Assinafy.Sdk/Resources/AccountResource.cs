@@ -1,6 +1,5 @@
 using Assinafy.Sdk.Models;
 using Assinafy.Sdk.Exceptions;
-using Assinafy.Sdk.Support;
 
 namespace Assinafy.Sdk.Resources;
 
@@ -115,11 +114,22 @@ public sealed class AccountResource : BaseResource
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.ClearPrimaryColor && request.PrimaryColor is not null ||
+            request.ClearSecondaryColor && request.SecondaryColor is not null)
+            throw new ValidationException("A brand color cannot be both set and cleared.");
+
         var id = AccountId(accountId);
+        var body = new Dictionary<string, object?>();
+        if (request.Name is not null) body["name"] = request.Name;
+        if (request.PrimaryColor is not null || request.ClearPrimaryColor) body["primary_color"] = request.PrimaryColor;
+        if (request.SecondaryColor is not null || request.ClearSecondaryColor) body["secondary_color"] = request.SecondaryColor;
+        if (request.NotificationSenderType is not null) body["notification_sender_type"] = request.NotificationSenderType;
+        if (request.RequireMfa is not null) body["require_mfa"] = request.RequireMfa;
+
         return CallAsync<Account>(
             $"accounts/{id}",
             HttpMethod.Put,
-            request,
+            body,
             cancellationToken: cancellationToken);
     }
 
@@ -223,14 +233,7 @@ public sealed class AccountResource : BaseResource
     {
         ArgumentNullException.ThrowIfNull(imageStream);
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
-        var mediaType = ParseContentType(contentType);
-
-        var content = new MultipartFormDataContent();
-        var streamContent = new NonDisposingStreamContent(imageStream);
-        streamContent.Headers.ContentType = mediaType;
-        content.Add(streamContent, "file", fileName);
-
-        return content;
+        return BuildUploadContent(imageStream, fileName, ParseContentType(contentType).ToString());
     }
 
     /// <summary><c>DELETE /accounts/{account_id}/logo</c> — remove the account logo image.</summary>

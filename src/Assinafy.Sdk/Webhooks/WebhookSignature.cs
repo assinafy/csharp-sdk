@@ -60,9 +60,9 @@ public static class WebhookSignature
             return false;
 
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
-        var allowedSeconds = (long)(tolerance ?? DefaultTolerance).TotalSeconds;
+        var allowed = tolerance ?? DefaultTolerance;
         var difference = now >= seconds ? (ulong)now - (ulong)seconds : (ulong)seconds - (ulong)now;
-        if (allowedSeconds < 0 || difference > (ulong)allowedSeconds)
+        if (allowed < TimeSpan.Zero || difference > (ulong)allowed.TotalSeconds)
             return false;
 
         var expected = HMACSHA256.HashData(key, Encoding.UTF8.GetBytes($"{webhookId}.{webhookTimestamp}.{rawBody}"));

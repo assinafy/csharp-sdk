@@ -113,6 +113,7 @@ public sealed class EnvelopeResource : BaseResource
             HttpMethod.Put, cancellationToken: cancellationToken);
 
     /// <summary><c>PUT /accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend</c> — send one reminder for all documents still awaiting this signer; paid channels are charged once.</summary>
+    /// <remarks>Refused with 400 when the signer has nothing left to sign, was reminded less than 2 minutes ago or 10 times within 24 hours, had their identity check declined or abandoned (they need a new signature request), or the account lacks credits.</remarks>
     /// <param name="envelopeId">Envelope identifier.</param>
     /// <param name="signerId">An envelope signer.</param>
     /// <param name="accountId">Workspace; falls back to the configured default.</param>

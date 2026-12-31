@@ -16,7 +16,7 @@ def clean(value):
     if isinstance(value, list):
         return [clean(item) for item in value]
     if isinstance(value, str):
-        return re.sub(r"\n\n\[Copy as Markdown\].*", "", value, flags=re.S)
+        return re.sub(r"(?:^|\n\n)\[Copy as Markdown\].*", "", value, flags=re.S)
     return value
 
 

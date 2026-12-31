@@ -195,7 +195,7 @@ public sealed partial class SignerResource : BaseResource
     /// <summary><c>PUT /signers/accept-terms</c> — record acceptance of the terms and return the signer name, email, and acceptance flag.</summary>
     /// <param name="signerAccessCode">The signer's per-assignment access code (issued with the signing link) that authorizes this self-service call.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The signer name, email, and recorded terms acceptance.</returns>
+    /// <returns>The signer name, email, and recorded terms acceptance. This route returns no signer ID.</returns>
     public Task<Signer> AcceptTermsAsync(
         string signerAccessCode,
         CancellationToken cancellationToken = default)
@@ -237,7 +237,7 @@ public sealed partial class SignerResource : BaseResource
             authenticate: false);
     }
 
-    /// <summary><c>POST /verify</c> — verify an email or WhatsApp one-time code. The API returns no data.</summary>
+    /// <summary><c>POST /verify</c> — verify an email or WhatsApp one-time code. The API returns no data, and answers 409 when the signer was replaced or their contact changed meanwhile, so the code no longer counts.</summary>
     /// <param name="signerAccessCode">The signer's per-assignment access code (issued with the signing link) that authorizes this self-service call.</param>
     /// <param name="verificationCode">The one-time verification code delivered to the signer.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

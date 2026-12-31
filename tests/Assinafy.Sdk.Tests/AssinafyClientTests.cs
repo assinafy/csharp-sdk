@@ -210,6 +210,7 @@ public sealed class AssinafyClientTests
         var handler = new FakeHttpMessageHandler();
         handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/documents",
             FakeHttpMessageHandler.ApiOk(new { id = "doc-1", status = "metadata_ready" }));
+        handler.AddJsonResponse(HttpMethod.Get, "/accounts/acc/signers", FakeHttpMessageHandler.ApiOk(Array.Empty<object>()));
         handler.AddJsonResponse(HttpMethod.Post, "/accounts/acc/signers",
             FakeHttpMessageHandler.ApiOk(new { id = "signer-1", full_name = "Test Signer" }));
         handler.AddJsonResponse(HttpMethod.Post, "/documents/doc-1/assignments",
@@ -231,7 +232,7 @@ public sealed class AssinafyClientTests
             AllowHandoff = false,
             Signers = [new UploadAndRequestSignaturesSigner
             {
-                FullName = "Test Signer", GovernmentId = "52998224725",
+                FullName = "Test Signer", Email = "signer@example.com", WhatsAppPhoneNumber = "+5511999990001", GovernmentId = "52998224725",
                 VerificationMethod = verificationMethod,
                 SignAs = "Witness",
                 NotificationMethods = [verificationMethod == SignerChannels.Whatsapp ? SignerChannels.Whatsapp : SignerChannels.Email],
@@ -242,11 +243,11 @@ public sealed class AssinafyClientTests
         result.SignerIds.Should().Equal("signer-1");
         result.Assignment.Id.Should().Be("assignment-1");
         handler.Requests.Select(request => request.Method)
-            .Should().Equal(HttpMethod.Post, HttpMethod.Post, HttpMethod.Post);
-        handler.RequestBodies[1].Should().Contain("team_id").And.Contain("legal");
-        using var signerBody = JsonDocument.Parse(handler.RequestBodies[0]);
+            .Should().Equal(HttpMethod.Get, HttpMethod.Post, HttpMethod.Post, HttpMethod.Post);
+        handler.RequestBodies[2].Should().Contain("team_id").And.Contain("legal");
+        using var signerBody = JsonDocument.Parse(handler.RequestBodies[1]);
         signerBody.RootElement.GetProperty("government_id").GetString().Should().Be("52998224725");
-        using var assignmentBody = JsonDocument.Parse(handler.RequestBodies[2]);
+        using var assignmentBody = JsonDocument.Parse(handler.RequestBodies[3]);
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("verification_method").GetString()
             .Should().Be(verificationMethod);
         assignmentBody.RootElement.GetProperty("signers")[0].GetProperty("sign_as").GetString()
@@ -282,7 +283,7 @@ public sealed class AssinafyClientTests
         {
             FileStream = stream,
             FileName = "contract.pdf",
-            Signers = [new() { FullName = "Signer" }],
+            Signers = [new() { FullName = "Signer", WhatsAppPhoneNumber = "+5511999990001", VerificationMethod = SignerChannels.Whatsapp }],
         });
 
         result.Document.Status.Should().Be("metadata_ready");
@@ -312,7 +313,7 @@ public sealed class AssinafyClientTests
             FileName = "contract.pdf",
             WaitForReady = false,
             Method = AssignmentMethods.Collect,
-            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Test Signer" }],
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Test Signer", WhatsAppPhoneNumber = "+5511999990001", VerificationMethod = SignerChannels.Whatsapp }],
             EntriesFactory = signerIds =>
             {
                 receivedSignerIds = signerIds;
@@ -421,7 +422,7 @@ public sealed class AssinafyClientTests
             FileName = "contract.pdf",
             WaitForReady = false,
             Method = AssignmentMethods.Collect,
-            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Test Signer" }],
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Test Signer", WhatsAppPhoneNumber = "+5511999990001", VerificationMethod = SignerChannels.Whatsapp }],
             EntriesFactory = _ => empty ? [] : [new AssignmentEntry
             {
                 PageId = "page",
@@ -663,7 +664,7 @@ public sealed class AssinafyClientTests
         {
             FileStream = new MemoryStream([1]),
             FileName = "contract.pdf",
-            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Ana" }],
+            Signers = [new UploadAndRequestSignaturesSigner { FullName = "Ana", WhatsAppPhoneNumber = "+5511999990001", VerificationMethod = SignerChannels.Whatsapp }],
         });
 
         await act.Should().ThrowAsync<ApiException>();

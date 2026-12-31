@@ -65,7 +65,7 @@ public sealed record AssignmentSigner : Signer
     [JsonPropertyName("notification_methods")]
     public IReadOnlyList<string>? NotificationMethods { get; init; }
 
-    /// <summary>Whether this signer has completed signing. Only present in account-owner contexts.</summary>
+    /// <summary>Whether this signer has signed, or this approver approved; <see langword="null"/> where the route omits it.</summary>
     [JsonPropertyName("completed")]
     public bool? Completed { get; init; }
 
@@ -245,7 +245,7 @@ public sealed record Assignment
     [JsonPropertyName("created_at")]
     public string? CreatedAt { get; init; }
 
-    /// <summary>Email address of the account owner who created the assignment.</summary>
+    /// <summary>Email address of the user who sent the document, or <see langword="null"/> once that user has deleted their account.</summary>
     [JsonPropertyName("sender_email")]
     public string? SenderEmail { get; init; }
 
@@ -769,7 +769,7 @@ public sealed record WhatsAppNotification
     [JsonPropertyName("header")]
     public string Header { get; init; } = string.Empty;
 
-    /// <summary>The rendered message body text.</summary>
+    /// <summary>The rendered message body text, which can carry a verification code. Do not log it.</summary>
     [JsonPropertyName("body")]
     public string Body { get; init; } = string.Empty;
 
@@ -784,6 +784,9 @@ public sealed record WhatsAppNotification
     /// <summary>The signer the message was sent to.</summary>
     [JsonPropertyName("signer_id")]
     public string SignerId { get; init; } = string.Empty;
+
+    /// <summary>Returns a redacted representation that does not expose the verification code in the message.</summary>
+    public override string ToString() => $"{nameof(WhatsAppNotification)} {{ <redacted> }}";
 }
 
 /// <summary>An interactive button within a <see cref="WhatsAppNotification"/>.</summary>

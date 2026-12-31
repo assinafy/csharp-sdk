@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Assinafy.Sdk.Support;
 
 namespace Assinafy.Sdk.Models;
 
@@ -74,7 +75,7 @@ public sealed record WebhookDispatch
     [JsonPropertyName("endpoint_id")]
     public string? EndpointId { get; init; }
 
-    /// <summary>JSON payload sent to the endpoint.</summary>
+    /// <summary>JSON payload sent to the endpoint, which deserializes into <see cref="WebhookEvent"/>. Its dates are ISO-8601 text here, unlike the delivered body. <see langword="null"/> unless the caller is an owner of the workspace.</summary>
     [JsonPropertyName("payload")]
     public JsonElement? Payload { get; init; }
 
@@ -94,7 +95,7 @@ public sealed record WebhookDispatch
     [JsonPropertyName("kind")]
     public string? Kind { get; init; }
 
-    /// <summary>Whether another attempt follows this one; false for successful deliveries and the last failed attempt.</summary>
+    /// <summary>Whether another attempt follows this one; false for successful deliveries and the last failed attempt. It can stay true on the last entry when an attempt could not be prepared by the API.</summary>
     [JsonPropertyName("will_retry")]
     public bool WillRetry { get; init; }
 
@@ -106,11 +107,11 @@ public sealed record WebhookDispatch
     [JsonPropertyName("http_status")]
     public int? HttpStatus { get; init; }
 
-    /// <summary>Endpoint response body, truncated to 2000 characters, or <see langword="null"/> when unset.</summary>
+    /// <summary>Start of the endpoint response body as UTF-8 text of up to 2000 bytes; a longer one ends in <c>... (truncated)</c>. <see langword="null"/> when unset or when the caller is not an owner of the workspace.</summary>
     [JsonPropertyName("response_body")]
     public string? ResponseBody { get; init; }
 
-    /// <summary>Delivery error message, if any.</summary>
+    /// <summary>Delivery error message, if any. For an owner of the workspace it can quote the endpoint's response.</summary>
     [JsonPropertyName("error")]
     public string? Error { get; init; }
 
@@ -310,15 +311,16 @@ public sealed record WebhookEvent
     [JsonPropertyName("payload")]
     public JsonElement? Payload { get; init; }
 
-    /// <summary>Where the action was triggered from (<c>{ ip, user-agent }</c>), or <see langword="null"/>.</summary>
+    /// <summary>Where the action was triggered from, or <see langword="null"/>: <c>ip</c> and <c>user-agent</c>, each possibly <see langword="null"/>, and for some events a <c>location</c> with whichever of <c>city</c>, <c>region</c>, <c>region_code</c>, <c>postal_code</c>, <c>country</c>, <c>continent</c>, <c>latitude</c>, <c>longitude</c>, <c>timezone</c> and <c>metro_code</c> are known. This is personal data: store only what you need.</summary>
     [JsonPropertyName("origin")]
     public JsonElement? Origin { get; init; }
 
-    /// <summary>Unix timestamp (seconds) when the event was recorded.</summary>
+    /// <summary>Unix timestamp (seconds) when the event was recorded. The ISO-8601 text in delivery history is converted.</summary>
     [JsonPropertyName("created_at")]
+    [JsonConverter(typeof(UnixSecondsJsonConverter))]
     public long CreatedAt { get; init; }
 
-    /// <summary>The entity that performed the action; its <c>type</c> property is <c>User</c>, <c>Signer</c>, <c>Account</c>, <c>Document</c>, or <c>Template</c>.</summary>
+    /// <summary>The entity that performed the action; its <c>type</c> property names it: <c>User</c>, <c>Signer</c> or <c>Account</c>, the document itself for expiration and reminder events, or the endpoint itself in a <c>webhook_test</c>.</summary>
     [JsonPropertyName("subject")]
     public JsonElement Subject { get; init; }
 

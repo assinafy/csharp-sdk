@@ -5,9 +5,9 @@ This reference combines the checked-in official production OpenAPI snapshot with
 The checked-in production snapshot uses low-entropy `example-*` credential and token placeholders and RFC-reserved `example.com` email addresses. Its API structure and schemas match the production contract.
 
 - Source: https://api.assinafy.com.br/v1/docs/openapi.json
-- Snapshot SHA-256: `0bddfb9485fe3a7fd73b1c50bd740164dde7c8dd7449ca872f311211749fc19c`
+- Snapshot SHA-256: `7ca2828f2c6492c8e7cc4f0d5ff28ba4dd0cb32c5e65cd8873f1c5f55d4fb4ae`
 - OpenAPI: `3.1.0`; API info version: `1.0.0`
-- API surface: 175 documented production operations across 134 paths, 77 component schemas, and 41 webhook event payloads.
+- API surface: 175 documented production operations across 134 paths, 78 component schemas, and 41 webhook event payloads.
 
 The API wraps JSON successes and errors as `{"status": number, "message": string|null, "data": ...}`. Binary routes return raw bytes. Authenticated routes accept a bearer token or `X-Api-Key`; signer routes use the `signer-access-code` query parameter; public routes deliberately receive no configured SDK credential.
 
@@ -444,8 +444,7 @@ Public applications send the same request without `client_secret`.
   "token_type": "Bearer",
   "expires_in": 3600,
   "scope": "documents:read documents:write",
-  "refresh_token": "…",
-  "id_token": "…"
+  "refresh_token": "…"
 }
 ```
 
@@ -567,8 +566,9 @@ Users can also revoke your app themselves under **Connected apps** in their Assi
 
 ### Verification and limits
 
-- New applications are **unverified**: the approval screen warns that Assinafy has not reviewed the app, and it can be connected to at most **25 workspaces**. Before launching beyond a pilot, ask us to verify it, telling us what the app does and why it needs each permission.
-- The authorize and token endpoints accept **50 requests per minute per IP**. Normal traffic stays far below that; hitting it usually means a refresh loop.
+- New applications are **unverified**: the approval screen warns that Assinafy has not reviewed the app, and it can hold at most **25 active connections**. A connection is one user in one workspace, so three people of the same workspace use three. Before launching beyond a pilot, ask us to verify it, telling us what the app does and why it needs each permission.
+- The authorize and token endpoints share **50 requests per minute per IP**, counted together. Normal traffic stays far below that; hitting it usually means a refresh loop.
+- The API calls themselves have limits of their own. **Rate limits** lists them, and what to do if your integration needs more.
 - Applications are created in the Assinafy app, not through an API.
 
 ### Errors
@@ -641,7 +641,7 @@ On the browser side, use the official SDK, [`@assinafy/embed-sdk`](https://githu
 ### Before you start
 
 - Your plan must include the **Embed** feature: the Standard and Pro plans and enterprise contracts do. Without it the calls below answer `403` with code `PlanRestricted`.
-- Minting sessions needs an **API key** (or a user bearer token). Tokens issued to an OAuth application cannot mint embed sessions.
+- Minting sessions needs the **API key** (or user bearer token) of an owner or organizer of the workspace. Tokens issued to an OAuth application cannot mint embed sessions.
 - Everything that creates sessions runs on **your backend**. Never ship your API key to the browser.
 
 ### 1. Register the origins that may embed
@@ -705,7 +705,7 @@ curl -X POST "https://api.assinafy.com.br/v1/documents/{documentId}/assignments/
 ```
 
 - The URL is valid for **5 minutes** and works **once**. Mint a new one every time you display the iframe (including reloads); never store or reuse it.
-- Rate limit: 30 sessions per signer per hour.
+- Rate limit: 30 sessions per hour for each signer of an assignment. The same signer on another assignment has a separate limit.
 - The sandbox environment uses `https://app-sandbox.assinafy.com.br` as the iframe origin.
 - A signer of an envelope: mint the session on any of their documents of it still waiting for them. The frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.
 
@@ -715,12 +715,13 @@ Refusals:
 |---|---|---|
 | `400` | `embed_not_enabled_for_signer` | The signer was not marked `embedded` on the assignment |
 | `403` | `PlanRestricted` | The account's plan does not include `Embed` |
+| `403` | | The API key or token is not of an owner or organizer of the workspace |
 | `404` | | The document, assignment or signer was not found in your account, or the signer is not on that assignment |
 | `409` | `already_signed` | The signer already signed |
 | `409` | `document_not_ready` | The assignment was created while the document was still being uploaded or processed. **Retry**: mint again in a few seconds |
 | `409` | `document_unavailable` | The document can no longer be signed (cancelled, declined, expired or finished), or the signer's step is not active yet (sequential signing) |
 | `409` | `embed_origins_missing` | No embed origins are registered |
-| `429` | | Too many sessions minted for this signer |
+| `429` | | Too many sessions minted for this signer on this assignment, or too many API requests. Wait the seconds in `Retry-After` |
 
 This only happens when you create the assignment right after uploading, before Assinafy has finished preparing the file: retry the mint after a few seconds. Once the assignment exists on a prepared document (including documents created from a template), the document is already signable. Don't treat the `document_metadata_ready` webhook as a signal to mint: it can fire before the assignment exists, and minting without an assignment returns `404`.
 
@@ -787,7 +788,7 @@ If you cannot use the SDK, talk to the frame yourself. The frame and your page t
 
 The handshake:
 
-1. Your page sends `{ v: 1, type: "assinafy:hello" }` to the frame, starting on the iframe's `load` event and repeating it every 500 ms until the frame answers `ready` or `error` (for up to 10 seconds). Repeating makes the order irrelevant: either side can be first. This is the only message your page ever sends.
+1. Your page sends `{ v: 1, type: "assinafy:hello" }` to the frame, starting on the iframe's `load` event and repeating it every 500 ms until the frame answers `ready` or `error` (for up to 10 seconds). Repeating makes the order irrelevant: either side can be first. This is the only message your page ever sends. If the frame has not answered about 12.5 seconds after `load`, the snippet below calls your `error` handler with `handshake_timeout`.
 2. The frame checks that it is embedded by one of your registered origins. A `hello` from an origin that is not registered gets `error` with `origin_not_allowed` right away; if no `hello` arrives within 10 seconds, the frame posts the same error. Either way it shows "embedding not allowed here", without any document data.
 3. It then posts `ready`, and from then on replies to your origin only.
 
@@ -804,6 +805,7 @@ Accept messages **only** from the Assinafy origin **and** from your own iframe w
   function openSigning(sessionUrl, handlers) {
     var iframe = document.getElementById("sign");
     var helloTimer = null;
+    var failed = false; // the frame's last answer was an error: your page already has it
 
     function stopHello() {
       if (helloTimer) {
@@ -812,14 +814,21 @@ Accept messages **only** from the Assinafy origin **and** from your own iframe w
       }
     }
 
-    // Say hello until the frame answers: every 500 ms, for up to 10 s.
+    // Say hello until the frame answers: every 500 ms, for up to 10 s. If
+    // nothing has come after about 12.5 s, report it.
     function startHello() {
       var tries = 0;
       stopHello();
       function hello() {
-        iframe.contentWindow.postMessage({ v: 1, type: "assinafy:hello" }, ASSINAFY_ORIGIN);
         tries += 1;
-        if (tries >= 20) stopHello();
+        if (tries <= 20) {
+          iframe.contentWindow.postMessage({ v: 1, type: "assinafy:hello" }, ASSINAFY_ORIGIN);
+        } else if (tries > 25) {
+          stopHello();
+          if (!failed && handlers && handlers.error) {
+            handlers.error({ code: "handshake_timeout", message: "The signing frame did not answer." });
+          }
+        }
       }
       hello();
       helloTimer = setInterval(hello, 500);
@@ -834,7 +843,10 @@ Accept messages **only** from the Assinafy origin **and** from your own iframe w
       if (msg.type.indexOf("assinafy:") !== 0) return;
 
       var name = msg.type.slice("assinafy:".length);
-      if (name === "ready" || name === "error") stopHello();
+      if (name === "ready" || name === "error") {
+        stopHello();
+        failed = name === "error";
+      }
       if (name === "resize" && msg.payload && typeof msg.payload.height === "number") {
         iframe.style.height = Math.max(msg.payload.height, 200) + "px";
       }
@@ -856,9 +868,9 @@ Accept messages **only** from the Assinafy origin **and** from your own iframe w
   }
 
   // Usage: fetch a new session URL from YOUR backend, then
-  // openSigning(url, {
+  // var close = openSigning(url, {
   //   signed: function (p) { /* show a success state; may be called twice */ },
-  //   error: function (p) { console.warn(p.code, p.message); }
+  //   error: function (p) { close(); console.warn(p.code, p.message); }
   // });
 </script>
 ```
@@ -887,7 +899,7 @@ Error codes:
 | `document_unavailable` | The document was cancelled, declined or expired, or is not ready for signing yet |
 | `already_signed` | The signer already signed |
 | `access_closed` | The signer's access is closed |
-| `handshake_timeout` | SDK only: the frame did not answer within 12.5 seconds. Check that nothing blocks the iframe, then mint a new session |
+| `handshake_timeout` | Raised on your page by the SDK or the snippet above, not by the frame: the frame did not answer within about 12.5 seconds. Check that nothing blocks the iframe and, with the snippet, that `ASSINAFY_ORIGIN` is the origin of the session URL; then mint a new session |
 
 Decide from `code`; `message` is descriptive and may be empty. Treat unknown codes as a generic error.
 
@@ -940,11 +952,11 @@ Creating an envelope needs the Envelopes feature on the workspace's plan (added 
 
 ### Invitations and signing
 
-One invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` prices that reminder first, sending nothing: one document's reminder, whatever the number of documents, free by e-mail and charged by WhatsApp unless the plan prices them otherwise. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.
+One invitation goes to each signer for all their documents, named after the envelope and listing the documents they still have to sign and, by e-mail, those they already signed; a send that fails is recorded in that signer's `notification_history` and doesn't undo the envelope. Their link signs or declines their documents of the envelope together (`PUT /v1/signers/documents/sign-multiple`, `PUT /v1/signers/documents/decline-multiple`) and reaches only that envelope's documents: `GET /v1/sign?document_id=` opens any of them the signer is on (and `POST /v1/sign/certified-copy` takes `document_id` in its body), and every route with a document in its path (signing, confirm-data, reject, its reads, downloads and pages) acts on that document, the link's e-mail or WhatsApp verification carried there once. It stays open until the signer is done with every one of them, plus 30 minutes; after that it answers `410`, except `GET /v1/sign` and `GET /v1/signers/{signerId}/document` (the signer's status), `POST /v1/sign/certified-copy`, `GET /v1/sign/theme` and `GET /v1/sign/logo`. `PUT /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/resend` reminds a signer of the whole envelope at once: one message from their first link, charged once, and recorded on each document they still have to sign. `POST /v1/accounts/{accountId}/envelopes/{envelopeId}/signers/{signerId}/estimate-resend-cost` prices that reminder first, sending nothing: one document's reminder, whatever the number of documents, free by e-mail and charged by WhatsApp unless the plan prices them otherwise. A document's own reminder still goes per document, with that document's own link, and carries the envelope's invitation. An identity-check signer (`IdDocumentFaceMatchBasic`) checks once, with any of their links: one check covers every document of the envelope they are on. In review, they view and sign them all, and each waits for the review once signed (`pending_identity_review`). The review is read and decided through any of those documents' identity-verification routes and recorded on each: approving releases each for certification, every certificate printing the check, and rejecting cancels the whole envelope as its cancel does, one notice per person. A check the provider declines locks them out of every document of it, cancelling nothing, and they can't be reminded any more. A document added for them once approved is verified too. A digital-certificate signer signs each of their documents with their certificate, on its own, one PAdES signature per document: `POST /v1/signers/certificate/start` and `/complete` take the document in `document_id` with their link, and sign-multiple never covers their documents. Each document is certificated on its own, with its own webhooks, which keep their shape, and its own e-mails, titled with the envelope's name and the document's: `GET /v1/documents/{documentId}?expand=envelope_id` says which envelope a document is in, and `?expand=envelope` its id and name.
 
 ### Embedded signers
 
-A signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer must use Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). Mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.
+A signer sent with `embedded: true` signs inside your app, as on an assignment, on every document of the envelope, the ones added later too: the plan needs the Embed feature, and the signer must use Email or WhatsApp verification. Their `signing_urls` entry has no link (`url` is `null`). As an owner or organizer, mint an embed session (`POST /v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions`) on any of their documents still waiting for them: the frame lists every document still in the envelope they have to sign, and the code their envelope invitation carries verifies them there, as does the code a reminder of the envelope or of that document sends.
 
 ### Reading and cancelling
 
@@ -1011,7 +1023,7 @@ Verification and notification are **coupled** — you may send one, both or neit
 |------|--------------|---------------------------------------------------|
 | `Email` | Signer must have an email address. | 0 credits (the Email notification) |
 | `Whatsapp` | Signer must have a `whatsapp_phone_number`; available only on paid subscriptions. | Your plan's WhatsApp notification price (see **Notification methods**), which this method requires |
-| `DigitalCertificate` | Account must have the **Digital Certificate** feature (Standard and Pro plans and enterprise contracts; in the sandbox, enabled on request). Signer must have a CPF in `government_id`. Each digital-certificate signer must be **alone in its signing step**, and the assignment must be `virtual` (no placed fields); a `collect` assignment, or a template with placed signer fields, returns `400`. | 0.45 credits + its notification |
+| `DigitalCertificate` | Account must have the **Digital Certificate** feature (Standard and Pro plans and enterprise contracts; in the sandbox, enabled on request). Signer must have a CPF or CNPJ in `government_id`: a CPF requires that person's certificate, a CNPJ requires an e-CNPJ for that company. Each digital-certificate signer must be **alone in its signing step**, and the assignment must be `virtual` (no placed fields); a `collect` assignment, or a template with placed signer fields, returns `400`. | 0.45 credits + its notification |
 | `IdDocumentFaceMatchBasic` | Account must have the **identity document verification** feature (Standard and Pro plans and enterprise contracts; in the sandbox, enabled on request). Signer must have a full name and a valid CPF in `government_id` (a CNPJ is refused). | Your plan's verification price (see below) + its notification |
 
 > **How verification is priced.** `Email`, `Whatsapp` and `DigitalCertificate` verification carry no price of their own — you are billed for the **notification** they are paired with (plus, for `DigitalCertificate`, the signature itself). Because verification and notification are coupled, choosing `Whatsapp` verification also chooses the WhatsApp notification, so a WhatsApp-verified signer costs your plan's WhatsApp notification price against 0 credits for an email-verified one. The column above is that combined per-signer cost, which is what the **Estimate assignment cost** endpoint returns.
@@ -1160,14 +1172,14 @@ When an event occurs, we send an HTTP `POST` request to every active webhook end
 | `User-Agent` header | `Assinafy-Webhooks/1.0` |
 | Attempts | Up to 6 per event, about 10 minutes apart. A connection error, a timeout, a `408`, a `429` or a `5xx` is retried; any other status is final. |
 | Pause | After 10 failed deliveries in a row the endpoint is paused (`is_held` on the endpoint): nothing is sent to it, and we probe it with the oldest event it missed after 3 minutes, then 15, then 60, then every 6 hours. The probe that gets through lifts the pause, unless the endpoint was made inactive meanwhile, and the events it missed are delivered oldest first. Sending `url` for an active endpoint, or `is_active: true`, lifts the pause too, and the events it missed are queued oldest first the same way. An event whose automatic delivery already ended (a final status, the sixth attempt, or a URL that reaches an internal address) is not sent again when a pause lifts while its delivery entries are kept (7 days), even after you correct the URL: send it with **Retry webhook delivery**. Events from before the endpoint first got its URL (for endpoints created before that time was recorded, before the endpoint was created) are never delivered automatically. |
-| Retry endpoint | **Retry webhook delivery** sends one delivery now, even while the endpoint is paused; a delivery that gets through lifts the pause of an active endpoint. |
-| Response capture | We store the first 2000 characters of your response body for debugging (see **List webhook deliveries**). Delivery entries are kept for 7 days. |
+| Retry endpoint | **Retry webhook delivery** sends one delivery now, with the event's same `webhook-id` (a receiver that skips repeated IDs ignores it if it had processed the event), even while the endpoint is paused; a delivery that gets through lifts the pause of an active endpoint. |
+| Response capture | We store the start of your response body for debugging, as UTF-8 text of up to 2,000 bytes; a longer one ends in `... (truncated)` (see **List webhook deliveries**). Delivery entries are kept for 7 days. |
 
 Your endpoint must respond within a reasonable time and return a `2xx` status. Non-`2xx` responses, connection errors and timeouts are all failed deliveries and count toward the pause; each delivery entry says whether another attempt follows (`will_retry`). An event that was still being retried when a pause began, and is older than 7 days when it lifts, is not sent.
 
 ### Verifying signatures
 
-Enable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that proves it came from us and was not altered or replayed. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.
+Enable signing on an endpoint (`signing_enabled: true`) and every delivery carries a signature that shows it came from us and was not altered, as long as only you and we know the secret. Signatures follow the [Standard Webhooks](https://www.standardwebhooks.com) specification, so any Standard Webhooks library can verify them; the secret is returned once, as `secret`, in the **Create webhook endpoint** response, and can be read again with **Get webhook endpoint signing secret**. OAuth applications cannot call that endpoint: store the secret from the create response, and if it is lost, get a new one with **Rotate webhook endpoint signing secret**. Turning signing on with **Update webhook endpoint** also returns the new secret once.
 
 To verify by hand:
 
@@ -1175,7 +1187,8 @@ To verify by hand:
 2. Build the signed content `{webhook-id}.{webhook-timestamp}.{body}`.
 3. Base64-decode the part of the secret after the `whsec_` prefix and compute the HMAC-SHA256 of the signed content with it. Base64-encode the result.
 4. `webhook-signature` holds one or more space-separated `v1,<signature>` entries; accept the request if any of them equals your value (use a constant-time comparison).
-5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, to prevent replays.
+5. Reject requests whose `webhook-timestamp` is more than a few minutes away from your clock, so that a copy of an old request is refused.
+6. Skip a `webhook-id` you have already processed: a retry of ours, or a copy of a request sent again within those minutes, carries a valid signature too. Answer it with a `2xx`.
 
 ```php
 $secret = base64_decode(substr($endpointSecret, strlen('whsec_')));
@@ -1201,7 +1214,7 @@ Every webhook body shares the same top-level structure:
 | `event` | string | Event type identifier. See the catalog below and the **List webhook event types** endpoint. |
 | `message` | string or null | Human-readable message describing the event. May contain token placeholders. Can be `null`. |
 | `payload` | object, empty array or null | Event-specific parameters. Events without parameters can carry `[]` or `null`. |
-| `origin` | object or null | Where the action was triggered from, when available: `{ ip, user-agent }`. |
+| `origin` | object or null | Where the action was triggered from, when available: `{ ip, user-agent }`, plus `location` (such as city, region, postal code, country, coordinates and time zone, each only when known) for the events recorded with one. It is personal data of whoever acted: store only what you need. |
 | `created_at` | integer | Unix timestamp (seconds) when the event was recorded. |
 | `subject` | object | The entity that performed the action. Polymorphic — see below. |
 | `object` | object | The entity the action was performed on. Polymorphic — see below. |
@@ -1287,7 +1300,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | AccountResource | `ListAsync` | `Task<IReadOnlyList<Account>> ListAsync(CancellationToken cancellationToken = default)` | GET /accounts — list the workspace accounts the authenticated user belongs to. |
 | AccountResource | `CreateAsync` | `Task<Account> CreateAsync(CreateAccountRequest request, CancellationToken cancellationToken = default)` | POST /accounts — create a new workspace account owned by the authenticated user. |
 | AccountResource | `GetAsync` | `Task<Account> GetAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id} — retrieve a workspace account the user belongs to. |
-| AccountResource | `UpdateAsync` | `Task<Account> UpdateAsync(UpdateAccountRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id} — update a workspace account's profile. Only non-null request properties are sent. |
+| AccountResource | `UpdateAsync` | `Task<Account> UpdateAsync(UpdateAccountRequest request, string? accountId = null, CancellationToken cancellationToken = default)` | PUT /accounts/{account_id} — update a workspace account's profile. Only non-null request properties are sent. `ClearPrimaryColor` and `ClearSecondaryColor` send an explicit null. |
 | AccountResource | `DeleteAsync` | `Task DeleteAsync(bool force = false, string? accountId = null, CancellationToken cancellationToken = default)` | DELETE /accounts/{account_id} — delete a workspace account. When force is false (default) the API returns 400 with a restrictions list if the workspace has an active paid subscription; pass true to cancel any active subscription automatically and delete immediately. |
 | AccountResource | `GetThemeAsync` | `Task<AccountTheme> GetThemeAsync(string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/theme — retrieve the account's branding theme (name, colors, and logo URL). |
 | AccountResource | `GetStatsAsync` | `Task<IReadOnlyList<DocumentStatsRow>> GetStatsAsync(DocumentStatsParams? parameters = null, string? accountId = null, CancellationToken cancellationToken = default)` | GET /accounts/{account_id}/stats — retrieve the account's document KPI series. |
@@ -1448,7 +1461,7 @@ Use the Assinafy app to manage users and API keys. The SDK accepts an existing A
 | SigningResource | `GetCurrentDocumentAsync` | `Task<DocumentDetails> GetCurrentDocumentAsync(string signerId, string signerAccessCode, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/document?signer-access-code={code} — fetch the signer's current document. |
 | SigningResource | `ListDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents?signer-access-code={code} — list the signer's documents whose signing step has been reached, authenticating with the signer access code only. |
 | SigningResource | `ListDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> ListDocumentsAsWorkspaceAsync(string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents — list a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
-| SigningResource | `SearchDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search?signer-access-code={code} — search the signer's documents by name, returning a compact representation. Use ListDocumentsAsync when you need the full document shape or pagination. |
+| SigningResource | `SearchDocumentsAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsync(string signerId, string signerAccessCode, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search?signer-access-code={code} — search the signer's documents by name, returning a compact representation. Use ListDocumentsAsync when you need the full document shape. |
 | SigningResource | `SearchDocumentsAsWorkspaceAsync` | `Task<PaginatedResult<DocumentListItem>> SearchDocumentsAsWorkspaceAsync(string signerId, SignerDocumentListParams? parameters = null, CancellationToken cancellationToken = default)` | GET /signers/{signer_id}/documents/search — search a signer's documents with the client's workspace credentials (API key or bearer token). The signer must belong to that workspace. No signer access code is sent. |
 | SigningResource | `SignMultipleAsync` | `Task SignMultipleAsync(string signerAccessCode, IReadOnlyList<string> documentIds, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple?signer-access-code={code} — sign multiple virtual-method documents in one request. |
 | SigningResource | `SignMultipleWithScrollAsync` | `Task SignMultipleWithScrollAsync(string signerAccessCode, IReadOnlyList<string> documentIds, bool scrolledToEnd, CancellationToken cancellationToken = default)` | PUT /signers/documents/sign-multiple — sign multiple virtual documents. Pass true only after the signer has scrolled to the end of every submitted document. False omits the declaration. |
@@ -1668,7 +1681,7 @@ A supplied `HttpClient` must keep `Authorization`, `X-Api-Key`, `Cookie` and `Id
 
 ### Upload-and-request helper
 
-`UploadAndRequestSignaturesAsync` resolves the signers, validates any fields returned by `EntriesFactory`, uploads, optionally waits for readiness, and creates the assignment. A signer with an e-mail reuses the workspace contact that already has it (the API refuses a duplicate contact e-mail); a supplied name, WhatsApp number or CPF/CNPJ that differs from the stored contact throws `ValidationException` before anything is uploaded. Signers without an e-mail are created. Its request object is:
+`UploadAndRequestSignaturesAsync` resolves the signers, validates any fields returned by `EntriesFactory`, uploads, optionally waits for readiness, and creates the assignment. A signer with an e-mail reuses the workspace contact that already has it (the API refuses a duplicate contact e-mail); a supplied name, WhatsApp number or CPF/CNPJ that differs from the stored contact throws `ValidationException` before anything is uploaded. Signers without an e-mail are created and need a WhatsApp number and channel. Every collect field must belong to a listed signer. `EntriesFactory` runs before the upload, so page IDs of the new document are not available to it; use the separate upload, wait and `Assignments.CreateAsync` calls when they are needed. Its request object is:
 
 ```csharp
 new UploadAndRequestSignaturesOptions
@@ -1733,7 +1746,7 @@ The response is `UploadAndRequestSignaturesResult`: `Document` is the ready `Doc
 | `Documents.IsFullySignedAsync` | document ID | `bool`, derived from assignment summary or signer completion flags. |
 | `Documents.GetSigningProgressAsync` | document ID | `SigningProgress` with `Signed`, `Total`, `Pending`, and `Percentage`. |
 | `WebhookSignature.Verify` (`Assinafy.Sdk.Webhooks`) | endpoint `whsec_` secret, `webhook-id`, `webhook-timestamp`, and `webhook-signature` header values, raw body; optional `TimeSpan? tolerance` (default 5 minutes) and `TimeProvider? timeProvider` | `bool`: `true` when any `v1,` signature matches (constant-time HMAC-SHA256 comparison) and the timestamp is within the tolerance. Makes no network call. |
-| `WebhookEvent` (`Assinafy.Sdk.Models`) | a verified delivery body, deserialized with `System.Text.Json` | `Id` (long), `Event`, `Message`, `Payload` (`JsonElement?`; an event without parameters may send `[]`), `Origin` (`JsonElement?`), `CreatedAt` (Unix seconds), `Subject` and `Object` (`JsonElement`, each with a `type` discriminator), `AccountId`. |
+| `WebhookEvent` (`Assinafy.Sdk.Models`) | a verified delivery body, deserialized with `System.Text.Json` | `Id` (long), `Event`, `Message`, `Payload` (`JsonElement?`; an event without parameters may send `[]`), `Origin` (`JsonElement?` with `ip`, `user-agent` and, when known, `location`), `CreatedAt` (Unix seconds), `Subject` and `Object` (`JsonElement`, each with a `type` discriminator), `AccountId`. |
 | `Signers.FindByEmailAsync` | email and optional account ID | First exact case-insensitive `Signer`, or `null`; follows every server page. |
 | `Dispose` | none | Disposes only an SDK-owned `HttpClient`; a supplied client remains usable. |
 
@@ -1961,7 +1974,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Accounts | GET | `/v1/accounts/{accountId}/usage` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/logo` | none | 200, 404, 206, 416, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | POST | `/v1/accounts/{accountId}/logo` | multipart/form-data | 200, 400, 404, 401, 403, 500 | bearerAuth or apiKeyAuth |
-| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth |
+| Accounts | DELETE | `/v1/accounts/{accountId}/logo` | none | 200, 404, 500, 401, 403 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts` | none | 200, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Accounts | POST | `/v1/accounts` | application/json | 200, 404, 409, 400, 403, 401, 500 | bearerAuth or apiKeyAuth |
 | Documents | GET | `/v1/documents/{documentId}/activities` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
@@ -1980,7 +1993,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Authentication | PUT | `/v1/authentication/reset-password` | application/json | 200, 400, 500 | public |
 | Authentication | PUT | `/v1/authentication/change-password` | application/json | 200, 400, 401, 403, 500 | bearerAuth or apiKeyAuth |
 | Accounts | GET | `/v1/accounts/{accountId}/customer` | none | 200, 403, 401, 404, 500 | bearerAuth or apiKeyAuth |
-| Accounts | PUT | `/v1/accounts/{accountId}/customer` | application/json | 200, 400, 403, 401, 404, 500 | bearerAuth or apiKeyAuth |
+| Accounts | PUT | `/v1/accounts/{accountId}/customer` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Contracts | GET | `/v1/accounts/{accountId}/contracts` | none | 200, 400, 401, 403, 404, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Contracts | GET | `/v1/accounts/{accountId}/documents/{documentId}/contract` | none | 200, 404, 401, 403, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Contracts | PUT | `/v1/accounts/{accountId}/documents/{documentId}/contract` | application/json | 200, 400, 403, 409, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
@@ -2015,7 +2028,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Embedded Signing | PUT | `/v1/accounts/{accountId}/embed-origins/{originId}` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | DELETE | `/v1/accounts/{accountId}/embed-origins/{originId}` | none | 200, 403, 404, 401, 500 | bearerAuth or apiKeyAuth |
 | Embedded Signing | POST | `/v1/documents/{documentId}/assignments/{assignmentId}/signers/{signerId}/embed-sessions` | none | 200, 400, 403, 404, 409, 429, 401, 500 | bearerAuth or apiKeyAuth |
-| Embedded Signing | POST | `/v1/embed/sessions/{token}/exchange` | application/json | 200, 409, 410, 500 | public |
+| Embedded Signing | POST | `/v1/embed/sessions/{token}/exchange` | application/json | 200, 400, 409, 410, 500 | public |
 | Envelopes | GET | `/v1/accounts/{accountId}/envelopes` | none | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Envelopes | POST | `/v1/accounts/{accountId}/envelopes` | application/json | 200, 400, 403, 404, 409, 429, 503, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
 | Envelopes | POST | `/v1/accounts/{accountId}/envelopes/estimate-cost` | application/json | 200, 400, 403, 404, 401, 500 | bearerAuth or apiKeyAuth or oauth2 |
@@ -2073,7 +2086,7 @@ Errors: an invalid or expired signer access code uses the standard `401` JSON er
 | Signing | PUT | `/v1/documents/{documentId}/assignments/{assignmentId}/reject` | application/json | 410, 200, 400, 404, 403, 409, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/documents/sign-multiple` | application/json | 410, 200, 400, 404, 403, 409, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/documents/decline-multiple` | application/json | 410, 200, 400, 404, 403, 409, 401, 500 | signerAccessCode |
-| Signing | POST | `/v1/verify` | application/json | 410, 200, 400, 429, 401, 500 | signerAccessCode |
+| Signing | POST | `/v1/verify` | application/json | 410, 200, 400, 409, 429, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/documents/{documentId}/signers/confirm-data` | application/json | 410, 404, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/accept-terms` | none | 410, 200, 400, 401, 500 | signerAccessCode |
 | Signing | PUT | `/v1/signers/language` | application/json | 410, 200, 400, 401, 500 | signerAccessCode |
@@ -2381,7 +2394,7 @@ All schemas, parameters, examples, security requirements, and response codes are
         "schema": {
           "properties": {
             "force": {
-              "description": "When `true`, cancels any active paid subscription on this workspace and proceeds with deletion immediately. Defaults to `false`.",
+              "description": "When `true`, cancels any active paid subscription on this workspace and proceeds with deletion immediately. Defaults to `false`. `1`, `0` and the texts `true`, `false`, `yes`, `no`, `on` and `off`, in any letter case, count as such, and an empty value as `false`; any other value answers `400`.",
               "type": "boolean",
               "example": false
             }
@@ -2841,14 +2854,15 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/NotFound",
       "description": "The workspace does not exist."
     },
+    "500": {
+      "$ref": "#/components/responses/ServerError",
+      "description": "The logo could not be deleted and is still there. Retry later."
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
     },
     "403": {
       "$ref": "#/components/responses/Forbidden"
-    },
-    "500": {
-      "$ref": "#/components/responses/ServerError"
     }
   },
   "security": [
@@ -3391,7 +3405,7 @@ All schemas, parameters, examples, security requirements, and response codes are
                     "example": "Email"
                   },
                   "notification_methods": {
-                    "description": "How the signer is told a signature is being requested. **Exactly one method per signer** — the array shape is historical, and sending two returns `400`. The method must also be compatible with `verification_method`: `Email` verification takes `Email`, `Whatsapp` verification takes `Whatsapp`, and `DigitalCertificate` and `IdDocumentFaceMatchBasic` take either. WhatsApp incurs an additional cost and is available only on paid subscriptions. Omit it, or send an empty array, to have it inferred from `verification_method`, or `{\"Email\"}` when neither is sent. See **Verification & Notification Methods** for the full pairing table.",
+                    "description": "How the signer is told a signature is being requested. **Exactly one method per signer** — the array shape is historical, and sending two returns `400`. The method must also be compatible with `verification_method`: `Email` verification takes `Email`, `Whatsapp` verification takes `Whatsapp`, and `DigitalCertificate` and `IdDocumentFaceMatchBasic` take `Email` or `Whatsapp`. WhatsApp incurs an additional cost and is available only on paid subscriptions. Omit it, or send an empty array, to have it inferred from `verification_method`, or `{\"Email\"}` when neither is sent. See **Verification & Notification Methods** for the full pairing table.",
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -3574,7 +3588,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               }
             },
             "reminder": {
-              "description": "Automatic reminders by e-mail to each signer who hasn't signed: `daily` or `weekly`, counted from the invitation or the last reminder, manual or automatic, up to 5 per signer. They go out on weekdays from 9h to 18h, São Paulo time, only to signers whose notification methods include `Email` and who have an e-mail address (an invitation that lists no notification method, as older ones may, counts as `Email`), and are charged as a manual e-mail reminder (one the balance can't pay is skipped, and tried again the next hour). Not on the free plan: `403` with code `PlanRestricted`, and a workspace that moves to it sends none. They stop when the signer signs or stops them from the link each one carries (**Stop automatic reminders**), when the document closes or its deadline passes, and while the last e-mail of their request bounced for good or was reported as spam (a later e-mail sent, as a manual reminder to a corrected address, lets them go on). Each records `signature_requested` and `signature_reminder_sent`, with the document as the subject. Left out or `null`, none; anything else answers `400`. Set on creation only.",
+              "description": "Automatic reminders by e-mail to each signer who hasn't signed: `daily` or `weekly`, counted from the invitation or the last reminder, manual or automatic, up to 5 per signer. They go out on weekdays from 9h to 18h, São Paulo time, only to signers whose notification methods include `Email` and who have an e-mail address (an invitation that lists no notification method, as older ones may, counts as `Email`), and are charged as a manual e-mail reminder (one the balance can't pay is skipped, and tried again the next hour). Not on the free plan: `403` with code `PlanRestricted`, and a workspace that moves to it sends none. They stop when the signer signs or stops them from the link each one carries (**Stop automatic reminders**), when their identity check is declined or abandoned, when the document closes or its deadline passes, and while the last e-mail of their request bounced for good or was reported as spam (a later e-mail sent, as a manual reminder to a corrected address, lets them go on). Each records `signature_requested` and `signature_reminder_sent`, with the document as the subject. Left out or `null`, none; anything else answers `400`. Set on creation only.",
               "type": [
                 "string",
                 "null"
@@ -4267,7 +4281,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The assignment no longer waits for signatures, the document is closed (certificated, declined, cancelled, expired or failed) or its deadline (`expires_at`) has passed, the signer is not part of the assignment, has already signed, or waits for an earlier signing step; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; for a document of an envelope, a reminder through the envelope or any of its documents counts); or the account lacks credits for the reminder.",
+      "description": "The assignment no longer waits for signatures, the document is closed (certificated, declined, cancelled, expired or failed) or its deadline (`expires_at`) has passed, the signer is not part of the assignment, has already signed, waits for an earlier signing step, or had their identity check declined or abandoned (they need a new assignment); the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; for a document of an envelope, a reminder through the envelope or any of its documents counts); or the account lacks credits for the reminder.",
       "content": {
         "application/json": {
           "schema": {
@@ -4419,7 +4433,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Estimate resend cost",
-  "description": "Estimate the cost of resending the signature request to a signer. The response has its own shape (`total`, not `total_credits`), because a reminder uses no document. It does not check whether the reminder would be accepted now: the reminder itself refuses a document past its deadline, or a signer reminded too recently or too often (`400`).",
+  "description": "Estimate the cost of resending the signature request to a signer. The response has its own shape (`total`, not `total_credits`), because a reminder uses no document. It does not check whether the reminder would be accepted now: the reminder itself refuses a document past its deadline, or a signer whose identity check was declined or abandoned, or who was reminded too recently or too often (`400`).",
   "operationId": "34f9815c713f40910f5f66077b92462b",
   "parameters": [
     {
@@ -4506,7 +4520,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Assignments"
   ],
   "summary": "Reset assignment expiration",
-  "description": "Set a new expiration date for an assignment, or remove its expiration by sending `expires_at: null`. Of the pending signers, only those invited by e-mail whose turn has come are told, by e-mail. Not allowed once the document is closed. `404` when the document is not found, or the assignment is not found on it.",
+  "description": "Set a new expiration date for an assignment, or remove its expiration by sending `expires_at: null`. Of the pending signers, only those invited by e-mail whose turn has come are told, by e-mail; sending the expiration it already has tells nobody. Not allowed once the document is closed. `404` when the document is not found, or the assignment is not found on it.",
   "operationId": "50427eb689bff8f44a0c7301da693297",
   "parameters": [
     {
@@ -5435,7 +5449,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Authentication"
   ],
   "summary": "Change password",
-  "description": "Change the authenticated user's password. The body's `email` must be their own address (any letter case); any other address is refused (`403`), whether or not it has an account, and an `email` that is not text answers `400`.",
+  "description": "Change the authenticated user's password. The body's `email` must be their own address (any letter case); any other address is refused (`403`), whether or not it has an account, and an `email` that is not text answers `400`. Every login session of the user ends, the one that made the request too: it goes on with the `access_token` answered. Assinafy's own apps, the mobile ones, are signed out too. The API key and the other connected apps keep working.",
   "operationId": "aae47ded024b93634bebe51d72629c5a",
   "requestBody": {
     "required": true,
@@ -5491,6 +5505,11 @@ All schemas, parameters, examples, security requirements, and response codes are
                         "type": "string",
                         "format": "email",
                         "example": "user@example.com"
+                      },
+                      "access_token": {
+                        "description": "The token this login session goes on with; the one sent no longer works. Only when the request was made with a login token.",
+                        "type": "string",
+                        "example": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
                       }
                     },
                     "type": "object"
@@ -5730,11 +5749,11 @@ All schemas, parameters, examples, security requirements, and response codes are
     "403": {
       "$ref": "#/components/responses/Forbidden"
     },
+    "404": {
+      "$ref": "#/components/responses/NotFound"
+    },
     "401": {
       "$ref": "#/components/responses/Unauthorized"
-    },
-    "404": {
-      "$ref": "#/components/responses/WorkspaceNotFound"
     },
     "500": {
       "$ref": "#/components/responses/ServerError"
@@ -8471,7 +8490,8 @@ All schemas, parameters, examples, security requirements, and response codes are
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "maxItems": 1000
             }
           },
           "type": "object"
@@ -8508,7 +8528,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError",
-      "description": "A tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space and an emoji as its stored code, about 13 characters), in `errors` naming `name`; nothing is attached."
+      "description": "`tags` sent as `true` or `false`, or with more than 1,000 names, in `errors` naming `tags`; or a tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space and an emoji as its stored code, about 13 characters), in `errors` naming `name`; nothing is attached."
     },
     "404": {
       "$ref": "#/components/responses/NotFound",
@@ -8599,7 +8619,8 @@ All schemas, parameters, examples, security requirements, and response codes are
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "maxItems": 1000
             }
           },
           "type": "object"
@@ -8636,7 +8657,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError",
-      "description": "A tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space and an emoji as its stored code, about 13 characters), in `errors` naming `name`; nothing is attached."
+      "description": "`tags` sent with more than 1,000 names, in `errors` naming `tags`; or a tag name a new tag can't take (not text, such as a list or an object, or over 64 characters once trimmed, each run of whitespace counted as one space and an emoji as its stored code, about 13 characters), in `errors` naming `name`; nothing is attached."
     },
     "404": {
       "$ref": "#/components/responses/NotFound",
@@ -9324,7 +9345,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Embedded Signing"
   ],
   "summary": "Create an embed session",
-  "description": "Mint a single-use embed URL for a signer created with `embedded: true`. Load the URL in an iframe on one of the workspace's embed origins within 5 minutes; opening it spends the token, so mint a fresh one each time the signer opens the page. The signer's access code is never returned. Refused with `400` (`embed_not_enabled_for_signer`) for a signer that is not embedded, `409` when the signer already finished (`already_signed`), the document is still being uploaded or processed (`document_not_ready`: retry in a moment), the document can no longer be signed or the signer's step has not started (`document_unavailable`), or the workspace has no embed origin (`embed_origins_missing`), `403` with code `PlanRestricted` when the plan does not include embedded signing, and `429` after 30 sessions for one signer in an hour.",
+  "description": "Mint a single-use embed URL for a signer created with `embedded: true`. Load the URL in an iframe on one of the workspace's embed origins within 5 minutes; opening it spends the token, so mint a fresh one each time the signer opens the page. The signer's access code is never returned. Refused with `400` (`embed_not_enabled_for_signer`) for a signer that is not embedded, `409` when the signer already finished (`already_signed`), the document is still being uploaded or processed (`document_not_ready`: retry in a moment), the document can no longer be signed or the signer's step has not started (`document_unavailable`), or the workspace has no embed origin (`embed_origins_missing`), `403` with code `PlanRestricted` when the plan does not include embedded signing and `403` for a member who is not an owner or organizer, and `429` after 30 sessions for one signer of an assignment in an hour.",
   "operationId": "5d57fa2ec0166bd135783feda21141eb",
   "parameters": [
     {
@@ -9431,7 +9452,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "429": {
-      "description": "More than 30 sessions for this signer in the last hour.",
+      "description": "More than 30 sessions for this signer of the assignment in an hour, or too many API requests. Wait the `Retry-After` seconds.",
       "content": {
         "application/json": {
           "schema": {
@@ -9498,8 +9519,9 @@ All schemas, parameters, examples, security requirements, and response codes are
         "schema": {
           "properties": {
             "parent_origin": {
-              "description": "The origin of the page hosting the iframe, recorded for audit.",
+              "description": "The origin of the page hosting the iframe, as the caller reports it. Kept for audit only: we do not verify it, so it does not prove where the frame was hosted.",
               "type": "string",
+              "maxLength": 255,
               "example": "https://app.example.com"
             }
           },
@@ -9531,6 +9553,9 @@ All schemas, parameters, examples, security requirements, and response codes are
           }
         }
       }
+    },
+    "400": {
+      "$ref": "#/components/responses/BadRequest"
     },
     "409": {
       "description": "The signer or document can not sign right now (`already_signed`, `document_not_ready`, `document_unavailable`).",
@@ -10711,7 +10736,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "The signer has nothing left to sign in the envelope: every document of theirs is signed, closed or past its deadline; the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; a reminder through any document of the envelope counts); or the account lacks credits for the reminder.",
+      "description": "The signer has nothing left to sign in the envelope: every document of theirs is signed, closed or past its deadline; their identity check was declined or abandoned (they need a new signature request); the signer was reminded less than 2 minutes ago, or is being reminded now, or the workspace already reminded them 10 times in the 24 hours since the first of those reminders (one that may have gone out counts; the signer asking for their link again doesn't; a reminder through any document of the envelope counts); or the account lacks credits for the reminder.",
       "content": {
         "application/json": {
           "schema": {
@@ -10872,7 +10897,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Envelopes"
   ],
   "summary": "Estimate envelope reminder cost",
-  "description": "What reminding a signer of the whole envelope would cost, sending and charging nothing. The reminder is one message per notification method for all of the envelope's documents, so it costs what one document's reminder costs, whatever the number of documents, at the workspace's reminder prices: nothing by e-mail and the WhatsApp resend price by WhatsApp, unless its plan prices them otherwise. Answers as a document's reminder estimate. It does not check whether a reminder would be accepted now: the reminder itself refuses a closed envelope (`409`), and a signer with nothing left to sign or one reminded too recently or too often (`400`).",
+  "description": "What reminding a signer of the whole envelope would cost, sending and charging nothing. The reminder is one message per notification method for all of the envelope's documents, so it costs what one document's reminder costs, whatever the number of documents, at the workspace's reminder prices: nothing by e-mail and the WhatsApp resend price by WhatsApp, unless its plan prices them otherwise. Answers as a document's reminder estimate. It does not check whether a reminder would be accepted now: the reminder itself refuses a closed envelope (`409`), and a signer with nothing left to sign, one whose identity check was declined or abandoned or one reminded too recently or too often (`400`).",
   "operationId": "f16c3c68b20af5fdc3758b0484dd3488",
   "parameters": [
     {
@@ -11593,7 +11618,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "$ref": "#/components/responses/IdempotencyKeyInUse"
     },
     "400": {
-      "description": "A body that isn't an object; a standard type (`signature`, `initial`, `signatureDate`); or, in `errors`, `name` or `type` missing (`Required`), an unknown type, a `name` or `regex` that is not text or is over 255 characters, an invalid `regex`, a `choice` without valid `choices`, or a non-null `display` other than `menu` or `radio` on a `choice` (`Invalid`).",
+      "description": "A body that isn't an object; a standard type (`signature`, `initial`, `signatureDate`); or, in `errors`, `name` or `type` missing (`Required`), an unknown type, a `name` or `regex` that is not text or is over 255 characters, an invalid `regex`, an `is_required` or `is_active` that is neither true nor false (`1`, `true` and `yes` in lower case are read as true; `0`, `false`, `no` and `off` in any case, an empty text and `null` as false), a `choice` without valid `choices`, or a non-null `display` other than `menu` or `radio` on a `choice` (`Invalid`).",
       "content": {
         "application/json": {
           "schema": {
@@ -14932,7 +14957,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/BadRequest",
-      "description": "A field is invalid (with `errors`, e.g. `Full Name cannot be blank.`), `cancel_previous_links` is not `true`, `false` or `null`, or is `true` while the request clears the e-mail or WhatsApp number, or the change would replace an e-mail or WhatsApp number the signer has verified on an active document, or another save of the same e-mail or number is still running (`Error create or update signer. Please try again.`)."
+      "description": "A field is invalid (with `errors`, e.g. `Full Name cannot be blank.`), `cancel_previous_links` is not `true`, `false` or `null`, or is `true` while the request clears the e-mail or WhatsApp number, or the change would replace an e-mail or WhatsApp number the signer has verified on an active document, or another save of the same e-mail or number is still running or the signer verified the one being replaced meanwhile (`Error create or update signer. Please try again.`)."
     },
     "404": {
       "$ref": "#/components/responses/NotFound"
@@ -16767,6 +16792,34 @@ All schemas, parameters, examples, security requirements, and response codes are
         }
       }
     },
+    "409": {
+      "description": "The signer was replaced, or their e-mail or WhatsApp number changed, meanwhile: the code no longer counts.",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ErrorEnvelope"
+              },
+              {
+                "properties": {
+                  "status": {
+                    "type": "integer",
+                    "example": 409
+                  },
+                  "message": {
+                    "type": "string",
+                    "example": "The signing request changed."
+                  }
+                },
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    },
     "429": {
       "description": "Too many wrong codes. Try again once 15 minutes have passed since the first one.",
       "content": {
@@ -16910,7 +16963,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       }
     },
     "400": {
-      "description": "An e-mail or WhatsApp number the signer's methods need is missing, one sent is invalid or not theirs, or the signer's step has not started yet (sequential signing). A newly supplied undeliverable e-mail returns code `InvalidEmail`.",
+      "description": "An e-mail or WhatsApp number the signer's methods need is missing, one sent is invalid or not theirs, another save of the same new e-mail or number is still running (`Error create or update signer. Please try again.`), or the signer's step has not started yet (sequential signing). A newly supplied undeliverable e-mail returns code `InvalidEmail`.",
       "content": {
         "application/json": {
           "schema": {
@@ -18856,7 +18909,8 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "signerAccessCode": []
     }
-  ]
+  ],
+  "description": ""
 }
 ```
 
@@ -18955,7 +19009,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "Missing or revoked signing code."
     },
     "400": {
-      "description": "`reason` is missing, blank, longer than 255 characters or holds HTML; the new person's name is missing or invalid; their e-mail or WhatsApp number is missing or invalid, is the signer's own, or belongs to a contact of the workspace; the workspace lacks the credits for the new invitation (`InsufficientCredits`); a user's token or key was sent without an access code; the signer's step has not started yet (sequential signing), their code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`).",
+      "description": "`reason` is missing, blank, longer than 255 characters or holds HTML; the new person's name is missing or invalid; their e-mail or WhatsApp number is missing or invalid, is the signer's own, or belongs to a contact of the workspace; another save of the same e-mail or number is still running (`Error create or update signer. Please try again.`); the workspace lacks the credits for the new invitation (`InsufficientCredits`); a user's token or key was sent without an access code; the signer's step has not started yet (sequential signing), their code or identity check is not done yet (`EmailVerificationRequired`, `WhatsappVerificationRequired`, `IdentityVerificationRequired`), or a digital-certificate signer has not confirmed their data (`SignerDataUnconfirmed`) or accepted the terms (`TermsNotAccepted`).",
       "content": {
         "application/json": {
           "schema": {
@@ -19333,7 +19387,8 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "apiKeyAuth": []
     }
-  ]
+  ],
+  "description": ""
 }
 ```
 
@@ -19564,7 +19619,8 @@ All schemas, parameters, examples, security requirements, and response codes are
     {
       "apiKeyAuth": []
     }
-  ]
+  ],
+  "description": ""
 }
 ```
 
@@ -21598,11 +21654,12 @@ All schemas, parameters, examples, security requirements, and response codes are
               ]
             },
             "tags": {
-              "description": "Tag names to attach to the new document. Names that don't exist are auto-created; one a new tag can't take (over 64 characters once trimmed, each run of whitespace counted as one space) answers `400` with `errors`, before any document is made; the entry names the field `name`. The template's default-document-tags are always applied; values here are merged on top (duplicates removed).",
+              "description": "Tag names to attach to the new document. Names that don't exist are auto-created; one a new tag can't take (over 64 characters once trimmed, each run of whitespace counted as one space) answers `400` with `errors`, before any document is made; the entry names the field `name`. The template's default-document-tags are always applied; values here are merged on top (duplicates removed), and only they count toward the 1,000 names a request takes: more answer `400` with `errors` naming `tags`.",
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "maxItems": 1000
             },
             "team_id": {
               "description": "Files the document under a team you belong to (owners: any team of the workspace); its members see it, as the team is set up. Left out, `null` or an empty string, no team: everyone in the workspace sees it, as before. A template filed under a team files every document sent from it under that team instead, one the sender must belong to (owners: any): leave `team_id` out or name that team; another team answers `400`.",
@@ -22370,7 +22427,7 @@ All schemas, parameters, examples, security requirements, and response codes are
               ]
             },
             "is_active": {
-              "description": "Whether events should be delivered to the webhook. `1`, `\"true\"`, `\"1\"` and `\"yes\"` also count as `true`.",
+              "description": "Whether events should be delivered to the webhook. `1`, `\"true\"`, `\"1\"` and `\"yes\"` also count as `true`; `0`, `\"0\"`, `\"false\"`, `\"no\"` and `\"off\"` in any case, an empty text and `null` as `false`. A value that is neither, such as `\"TRUE\"`, `\"on\"`, `2` or a list, is refused with `400`.",
               "type": "boolean",
               "example": true
             },
@@ -23502,7 +23559,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     "Webhooks"
   ],
   "summary": "Rotate webhook endpoint signing secret",
-  "description": "Replace the endpoint's signing secret and return the new one. The old secret stops working immediately, so update your receiver right away; or send `keep_previous: true` to keep it signing deliveries beside the new one for 24 hours (`previous_secret_expires_at`): during that time `webhook-signature` carries both signatures, so your receiver can switch to the new secret without failing verification. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before. Two rotations sent at once take effect one after the other, each answering the secret it set. Returns `400` when signing is disabled or `keep_previous` is not a boolean. Requires the `webhooks:write` OAuth scope.",
+  "description": "Replace the endpoint's signing secret and return the new one. The old secret stops working immediately, so update your receiver right away; or send `keep_previous: true` to keep it signing deliveries beside the new one for 24 hours (`previous_secret_expires_at`): during that time `webhook-signature` carries both signatures, so your receiver can switch to the new secret without failing verification. Only the secret just replaced is kept: rotating again within those 24 hours stops the one kept before. Two rotations sent at once take effect one after the other, each answering the secret it set. Returns `400`, and the secret stays, when signing is disabled, `keep_previous` is not a boolean, or the body has anything else in it. Requires the `webhooks:write` OAuth scope.",
   "operationId": "b2b6f38f1e0ed2795e48b90533236a6f",
   "parameters": [
     {
@@ -23577,7 +23634,7 @@ All schemas, parameters, examples, security requirements, and response codes are
     },
     "400": {
       "$ref": "#/components/responses/ValidationError",
-      "description": "Signing is not enabled for this endpoint, or `keep_previous` is not a boolean."
+      "description": "Signing is not enabled for this endpoint; `keep_previous` is not a boolean; a body that is a text, a number or a boolean, or one with another key (`UnknownField`, in `errors`). An empty list or `null` counts as no body."
     },
     "403": {
       "$ref": "#/components/responses/Forbidden",
@@ -24859,6 +24916,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "menu"
     },
     "regex": {
+      "description": "A pattern, which must compile whatever the type. Only the values of `text`, `personName` and `companyName` fields are checked against it; with one, a value over 10,000 characters is not valid.",
       "type": [
         "string",
         "null"
@@ -27651,7 +27709,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "scheduled"
     },
     "will_retry": {
-      "description": "Whether another attempt follows this one. `false` on a delivered entry and on the last attempt of a failed one.",
+      "description": "Whether another attempt follows this one. `false` on a delivered entry and on the last attempt of a failed one. It can stay `true` on the last entry when an attempt could not be prepared on our side: that one counts, but leaves no entry.",
       "type": "boolean",
       "example": true
     },
@@ -27680,7 +27738,7 @@ All schemas, parameters, examples, security requirements, and response codes are
       "example": "OK"
     },
     "error": {
-      "description": "Delivery error message, if any.",
+      "description": "Delivery error message, if any. For an owner of the workspace it can quote the endpoint's response.",
       "type": [
         "string",
         "null"
@@ -27749,11 +27807,21 @@ All schemas, parameters, examples, security requirements, and response codes are
       "description": "Where the action came from, when it was triggered by a request.",
       "properties": {
         "ip": {
-          "type": "string",
+          "description": "`null` when the request carried no client address.",
+          "type": [
+            "string",
+            "null"
+          ],
           "example": "203.0.113.7"
         },
+        "location": {
+          "$ref": "#/components/schemas/RequestLocation"
+        },
         "user-agent": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "example": "Mozilla/5.0"
         }
       },
@@ -28047,6 +28115,57 @@ All schemas, parameters, examples, security requirements, and response codes are
 }
 ```
 
+### Schema: RequestLocation
+
+```json
+{
+  "description": "Where the address is, when known: any of the keys below.",
+  "properties": {
+    "city": {
+      "type": "string",
+      "example": "Florianópolis"
+    },
+    "region": {
+      "type": "string",
+      "example": "Santa Catarina"
+    },
+    "region_code": {
+      "type": "string",
+      "example": "SC"
+    },
+    "postal_code": {
+      "type": "string",
+      "example": "88000-000"
+    },
+    "country": {
+      "type": "string",
+      "example": "BR"
+    },
+    "continent": {
+      "type": "string",
+      "example": "SA"
+    },
+    "latitude": {
+      "type": "string",
+      "example": "-27.59"
+    },
+    "longitude": {
+      "type": "string",
+      "example": "-48.54"
+    },
+    "timezone": {
+      "type": "string",
+      "example": "America/Sao_Paulo"
+    },
+    "metro_code": {
+      "type": "string",
+      "example": "807"
+    }
+  },
+  "type": "object"
+}
+```
+
 ### Schema: DocumentActivity
 
 ```json
@@ -28089,50 +28208,7 @@ All schemas, parameters, examples, security requirements, and response codes are
           "example": "172.19.0.1"
         },
         "location": {
-          "description": "Where the address is, when known: any of the keys below.",
-          "properties": {
-            "city": {
-              "type": "string",
-              "example": "Florianópolis"
-            },
-            "region": {
-              "type": "string",
-              "example": "Santa Catarina"
-            },
-            "region_code": {
-              "type": "string",
-              "example": "SC"
-            },
-            "postal_code": {
-              "type": "string",
-              "example": "88000-000"
-            },
-            "country": {
-              "type": "string",
-              "example": "BR"
-            },
-            "continent": {
-              "type": "string",
-              "example": "SA"
-            },
-            "latitude": {
-              "type": "string",
-              "example": "-27.59"
-            },
-            "longitude": {
-              "type": "string",
-              "example": "-48.54"
-            },
-            "timezone": {
-              "type": "string",
-              "example": "America/Sao_Paulo"
-            },
-            "metro_code": {
-              "type": "string",
-              "example": "807"
-            }
-          },
-          "type": "object"
+          "$ref": "#/components/schemas/RequestLocation"
         },
         "user-agent": {
           "type": "string"

@@ -45,7 +45,7 @@ Targets `net10.0` (.NET 10 LTS). It authenticates with an API key or an OAuth ac
 ## Installation
 
 ```bash
-dotnet add package Assinafy.Sdk --version 3.6.0
+dotnet add package Assinafy.Sdk --version 3.7.0
 ```
 
 The package requires .NET 10 (LTS, supported until November 2028); it also runs on .NET 11.
@@ -266,12 +266,21 @@ because a client keeps the token it was constructed with:
 ```csharp
 var sent = await LoadRefreshTokenAsync(connectionId);   // under this connection's refresh lock
 
-var refreshed = await oauth.OAuth.RefreshTokenAsync(new OAuthRefreshRequest
+OAuthTokenResult refreshed;
+try
 {
-    RefreshToken = sent,
-    ClientId = clientId,
-    ClientSecret = clientSecret,
-});
+    refreshed = await oauth.OAuth.RefreshTokenAsync(new OAuthRefreshRequest
+    {
+        RefreshToken = sent,
+        ClientId = clientId,
+        ClientSecret = clientSecret,
+    });
+}
+catch (OAuthException ex) when (ex.Error == "invalid_grant")
+{
+    // The grant is spent or the user reconnected with different permissions.
+    return Redirect(BuildReconnectUrl(null));
+}
 
 await SaveTokensAsync(connectionId, refreshed);   // do this FIRST: refresh tokens rotate
 
@@ -311,11 +320,6 @@ catch (OAuthException ex) when (ex.Error == "insufficient_scope" && ex.Scope is 
 {
     // Reconnect requesting ex.Scope — do not retry, the answer will not change.
     return Redirect(BuildReconnectUrl(ex.Scope));
-}
-catch (OAuthException ex) when (ex.Error == "invalid_grant")
-{
-    // The grant is spent or the user reconnected with different permissions.
-    return Redirect(BuildReconnectUrl(null));
 }
 ```
 
@@ -442,7 +446,8 @@ Then inject `AssinafyClient` anywhere. Four details matter:
 
 Resilience policies and extra handlers chain onto the `IHttpClientBuilder` as usual. Limit retries
 to safe methods: the standard handler retries every method by default, and repeating a `POST` can,
-for example, upload the same document twice:
+for example, upload the same document twice. Install `Microsoft.Extensions.Http.Resilience` in your
+application to use it:
 
 ```csharp
 using Microsoft.Extensions.Http.Resilience;   // 9.8+: older versions still retry timeouts
@@ -556,7 +561,7 @@ Every SDK-specific exception derives from `AssinafyException`:
 
 | Exception | Raised when | Key members |
 |---|---|---|
-| `ValidationException` | The SDK rejects input before any HTTP call | `Code` (when present), `Details` (field-level) |
+| `ValidationException` | The SDK rejects input before sending it, or a multi-step helper stops: earlier steps of `UploadAndRequestSignaturesAsync` can have created contacts, and `WaitUntilReadyAsync` reports terminal statuses and timeouts | `Code` (when present), `Details` (field-level) |
 | `ApiException` | The API returned an error status or envelope | `StatusCode`, `ApiMessage`, `Code` (API error code), `Details`, rate-limit headers |
 | `OAuthException` | The failure carries a machine-readable OAuth error code, from an OAuth endpoint or an `insufficient_scope` challenge on any endpoint. Derives from `ApiException` | `Error`, `ErrorDescription`, `Scope` |
 | `NetworkException` | Connection, DNS, or TLS failure, a timeout, or a cancellation the caller did not request | `InnerException` |
@@ -777,7 +782,9 @@ required flag the document was sent with. Signature, initials and signature-date
 Envelope documents accept the same two properties.
 
 When the signers do not exist yet, `UploadAndRequestSignaturesAsync` exposes `EntriesFactory`,
-which receives their IDs after contact resolution. The helper validates the resulting fields before upload.
+which receives their IDs after contact resolution. The helper validates the resulting fields before upload
+and requires every field to belong to a listed signer. The callback runs before the upload, so it cannot read
+the new document's page IDs: when you need them, upload, wait, place the fields and call `Assignments.CreateAsync`.
 
 ```csharp
 EntriesFactory = signerIds =>
@@ -1662,7 +1669,7 @@ application origin once through `Embed.AddOriginAsync("https://example.com")`; l
 remove registrations through `ListOriginsAsync`, `UpdateOriginAsync`, and `DeleteOriginAsync`.
 Origins cannot contain paths, queries, fragments, user information, or wildcards. HTTPS is required,
 except HTTP for localhost or 127.0.0.1 development. A workspace allows ten origins; duplicate origins
-return 400. Origin management is unavailable to third-party OAuth applications.
+return 400. Creating sessions needs the credential of a workspace owner or organizer (403 otherwise). Origin management is unavailable to third-party OAuth applications.
 
 Set `Embedded = true` on the assignment `SignerRef`, template `TemplateSigner`, or
 `EnvelopeSignerRequest`. The returned `SigningUrl` has `Embedded = true` and a null `Url`.
@@ -1684,8 +1691,8 @@ Return this URL only to that user's page and set it as the iframe `src` on a reg
 Each URL is single-use and expires after five minutes: mint a new one for another opening, and never
 log or persist it in browser storage. The Assinafy iframe performs the token exchange and enforces
 the allowed parent origin; `ExchangeSessionAsync` implements that page protocol. An exchange consumes
-the token even when signing is not ready (409). Session creation allows thirty attempts per signer
-per hour (429), and returns 409 when the assignment is unavailable, pending, completed, or lacks
+the token even when signing is not ready (409). Session creation allows thirty sessions per hour
+for each signer of an assignment (429, wait `ApiException.RetryAfter`), and returns 409 when the assignment is unavailable, pending, completed, or lacks
 registered origins. Keep API credentials and signer access codes out of the embedding application page.
 
 ## Scheduled sends, watchers and delivery status
@@ -1791,6 +1798,7 @@ var rotated = await client.Webhooks.RotateEndpointSecretWithOptionsAsync(
 var testDelivery = await client.Webhooks.TestEndpointAsync(endpoint.Id);
 
 // Delivery history (optionally for one endpoint) and replay to that entry's endpoint.
+// An owner can read each entry's event with Payload?.Deserialize<WebhookEvent>().
 var history = await client.Webhooks.ListDispatchesAsync(new ListDispatchesParams
 {
     EndpointId = endpoint.Id,
@@ -1865,12 +1873,14 @@ app.MapPost("/webhooks/assinafy", async (HttpRequest request) =>
 `Verify` uses a constant-time comparison, accepts any of several space-separated `v1,` signatures,
 and rejects timestamps more than five minutes from the local clock (pass `tolerance` to change it).
 The body is `{ id, event, message, payload, origin, created_at, subject, object, account_id }`, not
-the REST envelope. `subject` and `object` are polymorphic — read their `type` property — and carry
+the REST envelope. `origin` carries `ip` and `user-agent`, each possibly null, and for some events a
+`location` with the keys that are known; it is personal data, so store only what you need. `subject` and `object` are polymorphic — read their `type` property — and carry
 Unix-second timestamps. Answer with a `2xx` quickly: each event gets up to six attempts about ten
 minutes apart, and ten consecutive failed deliveries pause the endpoint until one succeeds. An
 object deleted before delivery retains its deletion-time fields with empty relationships; a deleted
 subject contains only `type`. `assignment_created` and `document_metadata_ready` have no guaranteed
-ordering, and unknown fields are forward-compatible additions. The event catalog and delivery
+ordering. Skip a `webhook-id` you already processed and answer it with `2xx`: retries, including
+`RetryDispatchAsync`, repeat the ID with a valid signature. Unknown fields are forward-compatible additions. The event catalog and delivery
 contract are in [docs/API.md](docs/API.md#webhook-payloads).
 
 ## Teams and workspace identity
@@ -1948,7 +1958,8 @@ await client.Users.UpdateNotificationPreferencesAsync(new UpdateNotificationPref
 ```
 
 `Users.GetSelfAsync` returns `IsMfaEnabled` and the user's `Accounts` when present. Use
-`OAuth.GetUserInfoAsync` for OAuth. An owner can set `UpdateAccountRequest.RequireMfa` with
+`OAuth.GetUserInfoAsync` for OAuth. Reset brand colors to the defaults with
+`UpdateAccountRequest.ClearPrimaryColor` and `ClearSecondaryColor`. An owner can set `UpdateAccountRequest.RequireMfa` with
 `Accounts.UpdateAsync` to require two-factor authentication in Assinafy apps. Enable it on the
 owner's account first to avoid `409 OwnerMfaRequired`. API keys and third-party OAuth tokens are
 unaffected. Use `Accounts.UploadLogoWithResultAsync` to read `MimeType`, `Version` and `UpdatedAt`

@@ -98,6 +98,7 @@ public sealed class UploadAndRequestSignaturesOptions
     /// Creates field placements from the newly created signer IDs, in the same order as
     /// <see cref="Signers"/>. Use this instead of <see cref="Entries"/> when collect entries
     /// must reference those IDs; the callback must return at least one entry.
+    /// It runs before the upload, so the new document's page IDs are not available to it.
     /// </summary>
     public Func<IReadOnlyList<string>, IReadOnlyList<AssignmentEntry>>? EntriesFactory { get; set; }
 

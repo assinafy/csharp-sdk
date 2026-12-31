@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using Assinafy.Sdk.Exceptions;
@@ -56,8 +57,8 @@ public sealed class OAuthResource : BaseResource
     /// <returns>A verifier and its S256 challenge.</returns>
     public static OAuthPkcePair CreatePkcePair()
     {
-        var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
-        var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var verifier = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        var challenge = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         return new OAuthPkcePair { CodeVerifier = verifier, CodeChallenge = challenge };
     }
 
@@ -66,7 +67,7 @@ public sealed class OAuthResource : BaseResource
     /// in the user's session and reject any redirect whose <c>state</c> differs.
     /// </summary>
     /// <returns>A URL-safe random string.</returns>
-    public static string CreateState() => Base64Url(RandomNumberGenerator.GetBytes(16));
+    public static string CreateState() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16));
 
     /// <summary>
     /// Build the authorization URL to send the user's browser to, as a full page navigation
@@ -110,7 +111,7 @@ public sealed class OAuthResource : BaseResource
             ["nonce"] = request.Nonce,
         };
 
-        return new Uri(AppendQueryString(endpointUri.GetLeftPart(UriPartial.Path), parameters));
+        return new Uri(AppendQueryString(endpointUri.GetLeftPart(UriPartial.Query), parameters));
     }
 
     /// <summary>
@@ -384,8 +385,4 @@ public sealed class OAuthResource : BaseResource
             throw new ValidationException(
                 "CodeVerifier must contain only the characters A-Z a-z 0-9 - . _ ~ (RFC 7636).");
     }
-
-    /// <summary>Base64url without padding, per RFC 4648 §5 — the encoding PKCE and OAuth require.</summary>
-    private static string Base64Url(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.7.0] - 2026-12-31
+
+### Added
+
+- `UpdateAccountRequest.ClearPrimaryColor` and `ClearSecondaryColor` reset the workspace brand colors.
+
+### Changed
+
+- `UploadAndRequestSignaturesAsync` rejects an unknown assignment method, and assignments with approvers but no
+  listed signer are rejected, before any request is sent.
+- `UploadAndRequestSignaturesAsync` requires the e-mail or WhatsApp number of each signer's channel before any
+  request, and rejects collect fields owned by someone who is not a listed signer.
+- `Documents.WaitUntilReadyAsync` waits for `Retry-After` when it is longer than the poll interval.
+- `Embed.ExchangeSessionAsync` accepts any reported parent origin of up to 255 characters.
+- The API reference covers the 1,000-tag limit per request, embedded session permissions and limits, request
+  locations in events and the 409 response when a verification code no longer counts.
+
+### Fixed
+
+- `WhatsAppNotification.ToString()` no longer includes the message, which can carry a verification code.
+- `WebhookEvent` deserializes the payloads returned by `Webhooks.ListDispatchesAsync`.
+- `OAuthResource.BuildAuthorizationUrl` keeps the query of a custom authorization endpoint.
+- A `Documents.WaitUntilReadyAsync` timeout no longer reports an error that later reads recovered from.
+- `WebhookSignature.Verify` rejects negative tolerances shorter than one second.
+
 ## [3.6.0] - 2026-12-29
 
 ### Added
@@ -155,10 +180,6 @@
 ### Fixed
 
 - Accept DOC, DOCX and ODT uploads with their correct content types for server-side PDF conversion.
-
-### Changed
-
-- Update test dependencies and document the new request/response payloads and application flows.
 
 ## [2.8.0] - 2026-11-11
 
@@ -527,7 +548,6 @@
   preferences, typed field display settings, and stricter request/response models.
 - Added package compatibility validation, deterministic documentation builds, the complete HTTP
   API reference, and the checked-in production OpenAPI snapshot.
-- Expanded the sandbox lifecycle suite and the multi-target CI/package workflows.
 
 ## 1.3.0
 
@@ -620,7 +640,6 @@
   `DocumentDetails`/`TemplateDetails` extend their list counterparts and document
   and template pages share a `PageBase`; exception leaf types are `sealed`.
 - **Packaging:** deterministic / CI builds for reproducible symbol packages.
-- Coverage expanded to 91 unit tests plus an opt-in `LiveIntegrationTests` suite.
 
 ## 1.1.1
 
@@ -642,7 +661,6 @@
     and `message` fields.
   - `AssignmentSigner` now includes `step` (signing order), `notified`, and
     `notification_history`.
-- Added regression tests for the tag resource and CPF field validation.
 
 ## 1.0.1
 
@@ -661,7 +679,6 @@
   Both targeted endpoints (`PUT /documents/{id}` and
   `GET /documents/{id}/assignments`) are not part of the documented API
   and return `404` on the live service.
-- Added regression tests covering the snake_case/camelCase fixes above.
 
 ## 1.0.0
 

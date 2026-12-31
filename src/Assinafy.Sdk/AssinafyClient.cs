@@ -342,11 +342,13 @@ public sealed class AssinafyClient : IDisposable
     /// second contact with the same e-mail. The supplied name, WhatsApp number and CPF/CNPJ must match the
     /// stored contact (ignoring case and formatting; omitted values are not compared), otherwise a
     /// <see cref="ValidationException"/> is thrown and nothing is uploaded: the helper never updates or
-    /// silently replaces a contact's identity. Signers without an e-mail are created. No request is retried.
+    /// silently replaces a contact's identity. Signers without an e-mail are created and need a WhatsApp number and channel. No request is retried.
     /// The API has no transaction spanning these calls. If a later request fails, earlier documents
     /// and signers remain available to inspect or delete; the SDK does not destroy them automatically.
     /// For collect assignments whose entries reference signers created by this helper, use
-    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are resolved and before upload.
+    /// <see cref="UploadAndRequestSignaturesOptions.EntriesFactory"/>; it runs after all signers are resolved and before upload,
+    /// so it cannot read the new document's page IDs. When those are needed, upload, wait, place the fields and call
+    /// <see cref="AssignmentResource.CreateAsync"/> instead.
     /// </remarks>
     /// <param name="options">File, signer, assignment, and optional account configuration for the operation.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -372,17 +374,25 @@ public sealed class AssinafyClient : IDisposable
             .DistinctBy(s => (Email: s.Email?.Trim().ToUpperInvariant(), Contact: string.IsNullOrWhiteSpace(s.Email) ? s : null))
             .Select(s => (s.Step, s.VerificationMethod)));
         foreach (var signer in options.Signers)
+        {
             AssignmentResource.ValidateChannels(signer.VerificationMethod, signer.NotificationMethods, signer.Embedded);
+            // A signer found by e-mail can already have the WhatsApp number stored.
+            var whatsApp = (signer.NotificationMethods?.FirstOrDefault() ?? signer.VerificationMethod) == SignerChannels.Whatsapp;
+            if (string.IsNullOrWhiteSpace(signer.Email) && (!whatsApp || string.IsNullOrWhiteSpace(signer.WhatsAppPhoneNumber)))
+                throw new ValidationException("Every signer needs the e-mail or WhatsApp number of their notification channel.");
+        }
         if (options.Entries is not null && options.EntriesFactory is not null)
             throw new ValidationException("Specify either Entries or EntriesFactory, not both.");
-        if (string.Equals(options.Method, AssignmentMethods.Collect, StringComparison.OrdinalIgnoreCase) &&
+        if (options.Method is not (null or AssignmentMethods.Virtual or AssignmentMethods.Collect))
+            throw new ValidationException("Assignment method must be virtual or collect.");
+        if (options.Method == AssignmentMethods.Collect &&
             options.Entries is not { Count: > 0 } && options.EntriesFactory is null)
             throw new ValidationException("Collect assignments require field entries.");
 
         AssignmentResource.ValidateEntries(options.Entries, requireDisplaySettings: options.Method == AssignmentMethods.Collect);
-        // File checks are local; run them before any signer is looked up or created.
         AssignmentResource.ValidateVisibility(options.HideSigners, options.HideSignerCount,
             options.Signers.Select(signer => signer.VerificationMethod));
+        // File checks are local; run them before any signer is looked up or created.
         BaseResource.ValidateUpload(options.FileStream, options.FileName, "Document", allowOffice: true);
 
         var signerIds = new List<string>(options.Signers.Count);
@@ -433,6 +443,10 @@ public sealed class AssinafyClient : IDisposable
         }
 
         AssignmentResource.ValidateSigners(signerRefs, options.Method == AssignmentMethods.Collect ? entries : null);
+        // The API adds the owner of any placed field as a signer.
+        if (entries?.SelectMany(entry => entry.Fields)
+                .Any(field => !signerIds.Contains(field.SignerId.TrimEnd(), StringComparer.OrdinalIgnoreCase)) == true)
+            throw new ValidationException("Every field must belong to a listed signer.");
 
         var document = await Documents.UploadCoreAsync(
             options.FileStream,

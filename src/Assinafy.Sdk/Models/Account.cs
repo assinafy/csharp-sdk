@@ -128,8 +128,16 @@ public sealed class UpdateAccountRequest
     /// <summary>Primary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to leave unchanged.</summary>
     public string? PrimaryColor { get; set; }
 
+    /// <summary>When <see langword="true"/>, clear the primary color by sending <c>"primary_color": null</c>. Cannot be combined with <see cref="PrimaryColor"/>.</summary>
+    [JsonIgnore]
+    public bool ClearPrimaryColor { get; set; }
+
     /// <summary>Secondary brand color as six hexadecimal characters without <c>#</c>, or <see langword="null"/> to leave unchanged.</summary>
     public string? SecondaryColor { get; set; }
+
+    /// <summary>When <see langword="true"/>, clear the secondary color by sending <c>"secondary_color": null</c>. Cannot be combined with <see cref="SecondaryColor"/>.</summary>
+    [JsonIgnore]
+    public bool ClearSecondaryColor { get; set; }
 
     /// <summary>Owner-only member login policy. Enabling requires MFA on the owner's account (409 OwnerMfaRequired). Null leaves it unchanged.</summary>
     public bool? RequireMfa { get; set; }

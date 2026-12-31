@@ -76,6 +76,9 @@ public sealed class AccountResourceTests
         });
 
         result.Name.Should().Be("New Co");
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.Method.Should().Be(HttpMethod.Post);
+        request.RequestUri!.PathAndQuery.Should().Be("/v1/accounts");
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
         body.RootElement.GetProperty("name").GetString().Should().Be("New Co");
         body.RootElement.GetProperty("notification_sender_type").GetString().Should().Be("Account");

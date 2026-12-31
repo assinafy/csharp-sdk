@@ -186,10 +186,12 @@ public sealed class TagResourceTests
             FakeHttpMessageHandler.ApiOk(new[] { Tag("t1", "Contracts") }));
 
         var resource = CreateResource(handler);
-        await resource.AddToDocumentAsync("doc-1", ["t1"]);
+        var result = await resource.AddToDocumentAsync("doc-1", ["Contracts"]);
+
+        result.Should().ContainSingle().Which.Id.Should().Be("t1");
 
         var body = JsonDocument.Parse(handler.RequestBodies.Last(b => b.Length > 0));
-        body.RootElement.GetProperty("tags").EnumerateArray().Single().GetString().Should().Be("t1");
+        body.RootElement.GetProperty("tags").EnumerateArray().Single().GetString().Should().Be("Contracts");
         handler.Requests.Should().Contain(r => r.Method == HttpMethod.Post);
     }
 

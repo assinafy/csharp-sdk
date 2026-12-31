@@ -109,6 +109,7 @@ public sealed class ReliabilityRegressionTests
             new EmbedSession { Url = secret },
             new EmbedSessionExchange { SignerAccessCode = secret },
             new WhatsAppNotificationButton { Url = secret },
+            new WhatsAppNotification { Body = secret },
             new DocumentListItem { SigningUrl = secret },
             new DocumentDetails { SigningUrl = secret },
             new DocumentEnvelope { SigningUrls = [new SigningUrl { Url = secret }] },

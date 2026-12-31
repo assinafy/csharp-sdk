@@ -187,7 +187,7 @@ public sealed class TagResource : BaseResource
 
     /// <summary><c>POST /accounts/{account_id}/documents/{document_id}/tags</c> — attach tags to a document by name, keeping any already attached.</summary>
     /// <param name="documentId">Document to attach tags to.</param>
-    /// <param name="tags">Tag names, not IDs. A name matches an existing tag regardless of case and accents; a missing one is created.</param>
+    /// <param name="tags">Tag names, not IDs. A name matches an existing tag regardless of case and accents; a missing one is created. At most 1,000 per request.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document's attached tags after the additions.</returns>
@@ -202,7 +202,7 @@ public sealed class TagResource : BaseResource
 
     /// <summary><c>PUT /accounts/{account_id}/documents/{document_id}/tags</c> — replace a document's tags with exactly the supplied set (pass an empty list to clear all).</summary>
     /// <param name="documentId">Document whose tags to replace.</param>
-    /// <param name="tags">Exact set of tag names, not IDs; missing tags are created. Pass an empty list to clear all.</param>
+    /// <param name="tags">Exact set of tag names, not IDs; missing tags are created. At most 1,000 per request. Pass an empty list to clear all.</param>
     /// <param name="accountId">Workspace (account) ID; falls back to the client's configured default when <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The document's complete replacement set of tags.</returns>
